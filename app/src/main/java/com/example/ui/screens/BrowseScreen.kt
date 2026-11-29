@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,15 +23,21 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +68,8 @@ import com.example.data.model.BrowseTab
 import com.example.ui.components.SonicBloomTopBar
 import com.example.ui.components.StudioEmptyState
 import com.example.ui.components.TrackArtwork
+import com.example.ui.components.TrackRowItem
+import com.example.ui.util.FolderTreeBuilder
 import com.example.ui.util.formatDurationMs
 import com.example.ui.viewmodel.LibraryUiState
 
@@ -68,6 +77,8 @@ private sealed interface BrowseSelection {
     data class Album(val key: String) : BrowseSelection
     data class Artist(val name: String) : BrowseSelection
     data class Folder(val name: String) : BrowseSelection
+    data class FolderPath(val relativePath: String, val label: String) : BrowseSelection
+    data class Genre(val name: String) : BrowseSelection
 }
 
 @Composable
@@ -81,6 +92,7 @@ fun BrowseScreen(
     onOpenArtist: (String) -> Unit,
     onOpenFolder: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenGenre: (String) -> Unit = {},
     currentTrackId: String? = null,
     isPlaying: Boolean = false,
     onPlayTracks: (List<AudioTrack>, Int) -> Unit = { _, _ -> },
@@ -93,19 +105,32 @@ fun BrowseScreen(
     onClearSelection: () -> Unit = {},
     onBatchPlayNext: (List<AudioTrack>) -> Unit = {},
     onBatchAddToQueue: (List<AudioTrack>) -> Unit = {},
-    onBatchOpenPlaylistPicker: () -> Unit = {}
+    onBatchOpenPlaylistPicker: () -> Unit = {},
+    onOpenGlobalSearch: (() -> Unit)? = null,
+    onBatchEditTags: ((List<AudioTrack>) -> Unit)? = null,
+    onOpenFolderPath: ((folderName: String, relativePath: String) -> Unit)? = null
 ) {
-    val activeSubtitle = "${libraryState.albums.size} albums • ${libraryState.artists.size} artists • ${libraryState.folders.size} folders"
+    val activeSubtitle = "${libraryState.albums.size} albums • ${libraryState.artists.size} artists • ${libraryState.genres.size} genres"
     var paneSelection by remember { mutableStateOf<BrowseSelection?>(null) }
+    var currentFolderPath by remember { mutableStateOf("") }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val useTwoPane = maxWidth >= 840.dp
+        val showCountsInTabs = maxWidth >= 540.dp
 
         val effectiveSelection: BrowseSelection? = if (useTwoPane) {
             paneSelection ?: when (libraryState.browseTab) {
                 BrowseTab.ALBUMS -> libraryState.albums.firstOrNull()?.let { BrowseSelection.Album(it.key) }
                 BrowseTab.ARTISTS -> libraryState.artists.firstOrNull()?.let { BrowseSelection.Artist(it.name) }
-                BrowseTab.FOLDERS -> libraryState.folders.firstOrNull()?.let { BrowseSelection.Folder(it.name) }
+                BrowseTab.FOLDERS -> {
+                    if (libraryState.folderTreeRoot.totalTrackCount > 0) {
+                        val node = FolderTreeBuilder.findNode(libraryState.folderTreeRoot, currentFolderPath)
+                        BrowseSelection.FolderPath(node.fullPath, node.name)
+                    } else {
+                        libraryState.folders.firstOrNull()?.let { BrowseSelection.Folder(it.name) }
+                    }
+                }
+                BrowseTab.GENRES -> libraryState.genres.firstOrNull()?.let { BrowseSelection.Genre(it.name) }
             }
         } else null
 
@@ -116,7 +141,8 @@ fun BrowseScreen(
                     subtitle = activeSubtitle,
                     themeMode = libraryState.themeMode,
                     onCycleTheme = onCycleTheme,
-                    onOpenSettings = onOpenSettings
+                    onOpenSettings = onOpenSettings,
+                    onOpenGlobalSearch = onOpenGlobalSearch
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -170,9 +196,18 @@ fun BrowseScreen(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 val tabs = listOf(
-                    BrowseTab.ALBUMS to "${stringResource(R.string.browse_tab_albums)} (${libraryState.albums.size})",
-                    BrowseTab.ARTISTS to "${stringResource(R.string.browse_tab_artists)} (${libraryState.artists.size})",
-                    BrowseTab.FOLDERS to "${stringResource(R.string.browse_tab_folders)} (${libraryState.folders.size})"
+                    BrowseTab.ALBUMS to if (showCountsInTabs) {
+                        "${stringResource(R.string.browse_tab_albums)} (${libraryState.albums.size})"
+                    } else stringResource(R.string.browse_tab_albums),
+                    BrowseTab.ARTISTS to if (showCountsInTabs) {
+                        "${stringResource(R.string.browse_tab_artists)} (${libraryState.artists.size})"
+                    } else stringResource(R.string.browse_tab_artists),
+                    BrowseTab.FOLDERS to if (showCountsInTabs) {
+                        "${stringResource(R.string.browse_tab_folders)} (${libraryState.folders.size})"
+                    } else stringResource(R.string.browse_tab_folders),
+                    BrowseTab.GENRES to if (showCountsInTabs) {
+                        "${stringResource(R.string.browse_tab_genres)} (${libraryState.genres.size})"
+                    } else stringResource(R.string.browse_tab_genres)
                 )
 
                 SingleChoiceSegmentedButtonRow(
@@ -193,7 +228,13 @@ fun BrowseScreen(
                             ),
                             modifier = Modifier.testTag("browse_tab_${tab.name}")
                         ) {
-                            Text(label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -276,7 +317,11 @@ fun BrowseScreen(
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                                 Text(
-                                                    text = "${album.artist} • ${album.trackCount} tracks",
+                                                    text = if (album.year > 0) {
+                                                        "${album.artist} • ${album.year} • ${album.trackCount}"
+                                                    } else {
+                                                        "${album.artist} • ${album.trackCount} tracks"
+                                                    },
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     maxLines = 1,
@@ -371,7 +416,236 @@ fun BrowseScreen(
                     }
 
                     BrowseTab.FOLDERS -> {
-                        if (libraryState.folders.isEmpty()) {
+                        val hasTree = libraryState.folderTreeRoot.totalTrackCount > 0
+                        if (hasTree) {
+                            val currentNode = FolderTreeBuilder.findNode(libraryState.folderTreeRoot, currentFolderPath)
+                            val segments = remember(currentNode.fullPath) {
+                                currentNode.fullPath.split('/').filter { it.isNotBlank() }
+                            }
+                            val bq = libraryState.browseSearchQuery.trim().lowercase()
+                            val visibleChildren = remember(currentNode.childFolders, bq) {
+                                if (bq.isEmpty()) currentNode.childFolders
+                                else currentNode.childFolders.filter { child ->
+                                    child.name.lowercase().contains(bq) ||
+                                        FolderTreeBuilder.collectTracksRecursive(child).any { t ->
+                                            t.title.lowercase().contains(bq) || t.artist.lowercase().contains(bq)
+                                        }
+                                }
+                            }
+                            val visibleTracks = remember(currentNode.tracks, bq) {
+                                if (bq.isEmpty()) currentNode.tracks
+                                else currentNode.tracks.filter {
+                                    it.title.lowercase().contains(bq) ||
+                                        it.artist.lowercase().contains(bq) ||
+                                        it.album.lowercase().contains(bq)
+                                }
+                            }
+                            val recursiveTracks = remember(currentNode) {
+                                FolderTreeBuilder.collectTracksRecursive(currentNode)
+                            }
+
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .horizontalScroll(rememberScrollState()),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = if (currentNode.fullPath.isEmpty()) {
+                                                MaterialTheme.colorScheme.primaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceContainerLow
+                                            },
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .clickable {
+                                                    currentFolderPath = ""
+                                                    if (useTwoPane) {
+                                                        paneSelection = BrowseSelection.FolderPath("", "Library")
+                                                    }
+                                                }
+                                                .testTag("browse_folder_breadcrumb_root")
+                                        ) {
+                                            Text(
+                                                text = "Library",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = if (currentNode.fullPath.isEmpty()) {
+                                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                },
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                        segments.forEachIndexed { idx, seg ->
+                                            Icon(
+                                                imageVector = Icons.Filled.ChevronRight,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            val segPath = segments.take(idx + 1).joinToString("/")
+                                            val isLast = idx == segments.lastIndex
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = if (isLast) {
+                                                    MaterialTheme.colorScheme.primaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.surfaceContainerLow
+                                                },
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(999.dp))
+                                                    .clickable {
+                                                        currentFolderPath = segPath
+                                                        if (useTwoPane) {
+                                                            paneSelection = BrowseSelection.FolderPath(segPath, seg)
+                                                        }
+                                                    }
+                                                    .testTag("browse_folder_breadcrumb_$idx")
+                                            ) {
+                                                Text(
+                                                    text = seg,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = if (isLast) {
+                                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurface
+                                                    },
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    if (recursiveTracks.isNotEmpty()) {
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        FilledTonalButton(
+                                            onClick = { onPlayTracks(recursiveTracks, 0) },
+                                            modifier = Modifier
+                                                .height(40.dp)
+                                                .testTag("browse_folder_play_all")
+                                        ) {
+                                            Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Play", maxLines = 1)
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(8.dp))
+
+                                if (visibleChildren.isEmpty() && visibleTracks.isEmpty()) {
+                                    StudioEmptyState(
+                                        icon = {
+                                            Icon(
+                                                Icons.Filled.FolderOpen,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                        },
+                                        title = "No matching folders",
+                                        subtitle = stringResource(R.string.empty_search_subtitle)
+                                    )
+                                } else {
+                                    LazyColumn(
+                                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        items(visibleChildren, key = { "sub_${it.fullPath}" }) { child ->
+                                            val isPaneSelected = (effectiveSelection as? BrowseSelection.FolderPath)?.relativePath == child.fullPath
+                                            Surface(
+                                                color = if (isPaneSelected) {
+                                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+                                                } else {
+                                                    MaterialTheme.colorScheme.surface
+                                                },
+                                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                                shape = RoundedCornerShape(16.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .border(
+                                                        1.dp,
+                                                        if (isPaneSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                                        RoundedCornerShape(16.dp)
+                                                    )
+                                                    .clip(RoundedCornerShape(16.dp))
+                                                    .clickable {
+                                                        currentFolderPath = child.fullPath
+                                                        if (useTwoPane) {
+                                                            paneSelection = BrowseSelection.FolderPath(child.fullPath, child.name)
+                                                        } else if (child.childFolders.isEmpty() && onOpenFolderPath != null) {
+                                                            onOpenFolderPath(child.name, child.fullPath)
+                                                        }
+                                                    }
+                                                    .testTag("browse_subfolder_${child.name}")
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(14.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.FolderOpen,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.secondary,
+                                                        modifier = Modifier.size(28.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(14.dp))
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = child.name,
+                                                            style = MaterialTheme.typography.titleMedium,
+                                                            color = MaterialTheme.colorScheme.onSurface,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        val subLabel = if (child.childFolders.isNotEmpty()) {
+                                                            "${child.childFolders.size} folders • ${child.totalTrackCount} tracks"
+                                                        } else {
+                                                            "${child.totalTrackCount} tracks"
+                                                        }
+                                                        Text(
+                                                            text = subLabel,
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                    Icon(
+                                                        imageVector = Icons.Filled.ChevronRight,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        itemsIndexed(
+                                            visibleTracks,
+                                            key = { _, track -> "folder_track_${track.id}" }
+                                        ) { index, track ->
+                                            TrackRowItem(
+                                                track = track,
+                                                isCurrentTrack = track.id == currentTrackId,
+                                                isPlaying = isPlaying && track.id == currentTrackId,
+                                                onClick = { onPlayTracks(visibleTracks, index) },
+                                                onToggleFavorite = { onToggleFavorite(track) },
+                                                onMoreClick = { onTrackMoreClick(track, null) },
+                                                onSwipeQueueNext = onSwipeQueueNext?.let { fn -> { fn(track) } },
+                                                onSwipeSecondaryAction = { onToggleFavorite(track) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (libraryState.folders.isEmpty()) {
                             StudioEmptyState(
                                 icon = {
                                     Icon(
@@ -450,6 +724,86 @@ fun BrowseScreen(
                             }
                         }
                     }
+
+                    BrowseTab.GENRES -> {
+                        if (libraryState.genres.isEmpty()) {
+                            StudioEmptyState(
+                                icon = {
+                                    Icon(
+                                        Icons.Filled.Category,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                },
+                                title = "No matching genres",
+                                subtitle = if (libraryState.browseSearchQuery.isNotBlank()) {
+                                    stringResource(R.string.empty_search_subtitle)
+                                } else {
+                                    stringResource(R.string.empty_library_subtitle)
+                                }
+                            )
+                        } else {
+                            LazyColumn(
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(libraryState.genres, key = { it.name }) { genre ->
+                                    val isPaneSelected = (effectiveSelection as? BrowseSelection.Genre)?.name == genre.name
+                                    Surface(
+                                        color = if (isPaneSelected) {
+                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+                                        } else {
+                                            MaterialTheme.colorScheme.surface
+                                        },
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .border(
+                                                1.dp,
+                                                if (isPaneSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                                RoundedCornerShape(16.dp)
+                                            )
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .clickable {
+                                                if (useTwoPane) {
+                                                    paneSelection = BrowseSelection.Genre(genre.name)
+                                                } else {
+                                                    onOpenGenre(genre.name)
+                                                }
+                                            }
+                                            .testTag("genre_card_${genre.name}")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            TrackArtwork(
+                                                albumArtUri = genre.coverArtUri,
+                                                size = 48.dp,
+                                                shape = RoundedCornerShape(12.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(14.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = genre.name,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "${genre.trackCount} tracks • ${formatDurationMs(genre.totalDurationMs)}",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -476,7 +830,15 @@ fun BrowseScreen(
                 ) {
                     when (effectiveSelection) {
                         is BrowseSelection.Album -> {
-                            val tracks = libraryState.allTracks.filter { "${it.album}||${it.artist}" == effectiveSelection.key }
+                            val tracks = libraryState.allTracks
+                                .filter { "${it.album}||${it.artist}" == effectiveSelection.key }
+                                .sortedWith(
+                                    compareBy<AudioTrack>(
+                                        { it.discNumber },
+                                        { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE },
+                                        { it.title.lowercase() }
+                                    )
+                                )
                             val album = libraryState.albums.find { it.key == effectiveSelection.key }
                             CollectionDetailScreen(
                                 title = album?.title ?: "Album",
@@ -497,8 +859,11 @@ fun BrowseScreen(
                                 onBatchPlayNext = onBatchPlayNext,
                                 onBatchAddToQueue = onBatchAddToQueue,
                                 onBatchOpenPlaylistPicker = onBatchOpenPlaylistPicker,
+                                onBatchEditTags = onBatchEditTags,
                                 onSwipeQueueNext = onSwipeQueueNext,
-                                onSwipeToggleFavorite = onToggleFavorite
+                                onSwipeToggleFavorite = onToggleFavorite,
+                                albumYear = album?.year ?: 0,
+                                showTrackNumbers = true
                             )
                         }
                         is BrowseSelection.Artist -> {
@@ -522,6 +887,7 @@ fun BrowseScreen(
                                 onBatchPlayNext = onBatchPlayNext,
                                 onBatchAddToQueue = onBatchAddToQueue,
                                 onBatchOpenPlaylistPicker = onBatchOpenPlaylistPicker,
+                                onBatchEditTags = onBatchEditTags,
                                 onSwipeQueueNext = onSwipeQueueNext,
                                 onSwipeToggleFavorite = onToggleFavorite
                             )
@@ -547,6 +913,62 @@ fun BrowseScreen(
                                 onBatchPlayNext = onBatchPlayNext,
                                 onBatchAddToQueue = onBatchAddToQueue,
                                 onBatchOpenPlaylistPicker = onBatchOpenPlaylistPicker,
+                                onBatchEditTags = onBatchEditTags,
+                                onSwipeQueueNext = onSwipeQueueNext,
+                                onSwipeToggleFavorite = onToggleFavorite
+                            )
+                        }
+                        is BrowseSelection.FolderPath -> {
+                            val node = FolderTreeBuilder.findNode(libraryState.folderTreeRoot, effectiveSelection.relativePath)
+                            val tracks = FolderTreeBuilder.collectTracksRecursive(node)
+                            CollectionDetailScreen(
+                                title = effectiveSelection.label,
+                                subtitle = if (effectiveSelection.relativePath.isBlank()) "Library Root" else effectiveSelection.relativePath,
+                                coverArtUri = tracks.firstNotNullOfOrNull { it.albumArtUri },
+                                tracks = tracks,
+                                currentTrackId = currentTrackId,
+                                isPlaying = isPlaying,
+                                showBackButton = false,
+                                onNavigateBack = {},
+                                onPlayTracks = onPlayTracks,
+                                onToggleFavorite = onToggleFavorite,
+                                onTrackMoreClick = onTrackMoreClick,
+                                selectedTrackIds = selectedTrackIds,
+                                onToggleSelectTrack = onToggleSelectTrack,
+                                onSelectAllTracks = onSelectAllTracks,
+                                onClearSelection = onClearSelection,
+                                onBatchPlayNext = onBatchPlayNext,
+                                onBatchAddToQueue = onBatchAddToQueue,
+                                onBatchOpenPlaylistPicker = onBatchOpenPlaylistPicker,
+                                onBatchEditTags = onBatchEditTags,
+                                onSwipeQueueNext = onSwipeQueueNext,
+                                onSwipeToggleFavorite = onToggleFavorite
+                            )
+                        }
+                        is BrowseSelection.Genre -> {
+                            val tracks = libraryState.allTracks.filter {
+                                it.genre.ifBlank { "Other / Unlabeled" } == effectiveSelection.name
+                            }
+                            CollectionDetailScreen(
+                                title = effectiveSelection.name,
+                                subtitle = "Genre Collection",
+                                coverArtUri = tracks.firstNotNullOfOrNull { it.albumArtUri },
+                                tracks = tracks,
+                                currentTrackId = currentTrackId,
+                                isPlaying = isPlaying,
+                                showBackButton = false,
+                                onNavigateBack = {},
+                                onPlayTracks = onPlayTracks,
+                                onToggleFavorite = onToggleFavorite,
+                                onTrackMoreClick = onTrackMoreClick,
+                                selectedTrackIds = selectedTrackIds,
+                                onToggleSelectTrack = onToggleSelectTrack,
+                                onSelectAllTracks = onSelectAllTracks,
+                                onClearSelection = onClearSelection,
+                                onBatchPlayNext = onBatchPlayNext,
+                                onBatchAddToQueue = onBatchAddToQueue,
+                                onBatchOpenPlaylistPicker = onBatchOpenPlaylistPicker,
+                                onBatchEditTags = onBatchEditTags,
                                 onSwipeQueueNext = onSwipeQueueNext,
                                 onSwipeToggleFavorite = onToggleFavorite
                             )
@@ -560,7 +982,7 @@ fun BrowseScreen(
                                         tint = MaterialTheme.colorScheme.primary
                                     )
                                 },
-                                title = "Select an album, artist, or folder",
+                                title = "Select an album, artist, folder, or genre",
                                 subtitle = stringResource(R.string.empty_library_subtitle)
                             )
                         }

@@ -1,17 +1,34 @@
 package com.example.playback
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import kotlin.math.sqrt
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -46,10 +63,117 @@ class SonicBloomPlaybackService : MediaSessionService() {
     private var favoriteTrackIds: Set<String> = emptySet()
     private var crossfadeSeconds: Int = 0
     private var normalizationEnabled: Boolean = false
+    private var skipSilenceEnabled: Boolean = false
+    private var playbackSpeed: Float = 1.0f
+    private var playbackPitch: Float = 1.0f
+    private var bluetoothAutoPlayEnabled: Boolean = false
+    private var shakeToSkipEnabled: Boolean = false
+    private var zeroGapAlbumMode: Boolean = true
+    private var softResumeFadeIn: Boolean = true
+    private var audioManager: AudioManager? = null
+    private var sensorManager: SensorManager? = null
+    private var accelerometer: Sensor? = null
+    private var shakeListenerRegistered: Boolean = false
+    private var lastShakePeakElapsedMs: Long = 0L
+    private var lastShakeSkipElapsedMs: Long = 0L
+    private var serviceCreatedElapsedMs: Long = 0L
     private var crossfadeMonitorJob: Job? = null
     private var activeCrossfadeJob: Job? = null
+    private var resumeFadeJob: Job? = null
+    private var wasPreviouslyPaused: Boolean = false
     private var isCrossfading: Boolean = false
     private var suppressNextTransitionCancel: Boolean = false
+
+    private val shakeListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent?) {
+            if (!shakeToSkipEnabled || event == null) return
+            val player = activePlayer ?: return
+            if (!player.isPlaying) return
+
+            val x = event.values.getOrElse(0) { 0f }
+            val y = event.values.getOrElse(1) { 0f }
+            val z = event.values.getOrElse(2) { 0f }
+            val magnitude = sqrt((x * x + y * y + z * z).toDouble()).toFloat()
+            val netAccel = kotlin.math.abs(magnitude - SensorManager.GRAVITY_EARTH)
+            if (netAccel > 14.5f) {
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastShakeSkipElapsedMs < 1800L) return
+                if (now - lastShakePeakElapsedMs in 80L..450L) {
+                    lastShakeSkipElapsedMs = now
+                    lastShakePeakElapsedMs = 0L
+                    if (player.hasNextMediaItem()) {
+                        player.seekToNextMediaItem()
+                        player.prepare()
+                        player.play()
+                    } else if (player.mediaItemCount > 0) {
+                        player.seekTo(0, 0L)
+                        player.prepare()
+                        player.play()
+                    }
+                    pushWidgetUpdate()
+                } else {
+                    lastShakePeakElapsedMs = now
+                }
+            }
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
+
+    private fun updateShakeSensorRegistration() {
+        val manager = sensorManager ?: return
+        val sensor = accelerometer ?: return
+        val shouldListen = shakeToSkipEnabled && activePlayer?.isPlaying == true
+        if (shouldListen && !shakeListenerRegistered) {
+            manager.registerListener(shakeListener, sensor, SensorManager.SENSOR_DELAY_UI)
+            shakeListenerRegistered = true
+        } else if (!shouldListen && shakeListenerRegistered) {
+            manager.unregisterListener(shakeListener)
+            shakeListenerRegistered = false
+        }
+    }
+
+    private val audioDeviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+            if (!bluetoothAutoPlayEnabled || addedDevices.isNullOrEmpty()) return
+            // Ignore initial callback delivery right after service startup
+            if (SystemClock.elapsedRealtime() - serviceCreatedElapsedMs < 800L) return
+            val hasExternalAudioSink = addedDevices.any { device ->
+                device.isSink && isExternalPlaybackDeviceType(device.type)
+            }
+            if (!hasExternalAudioSink) return
+            serviceScope.launch {
+                val player = activePlayer ?: return@launch
+                if (player.isPlaying) return@launch
+                if (player.mediaItemCount == 0) {
+                    restoreSavedQueueIntoPlayer(player)
+                }
+                if (player.mediaItemCount > 0) {
+                    if (player.playbackState == Player.STATE_IDLE) {
+                        player.prepare()
+                    }
+                    player.play()
+                    pushWidgetUpdate()
+                }
+            }
+        }
+    }
+
+    private fun isExternalPlaybackDeviceType(type: Int): Boolean {
+        if (type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+            type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+            type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+            type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+            type == AudioDeviceInfo.TYPE_USB_HEADSET
+        ) {
+            return true
+        }
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            type == AudioDeviceInfo.TYPE_BLE_HEADSET || type == AudioDeviceInfo.TYPE_BLE_SPEAKER
+        } else {
+            false
+        }
+    }
 
     private val audioSessionListener = object : Player.Listener {
         override fun onAudioSessionIdChanged(audioSessionId: Int) {
@@ -58,14 +182,25 @@ class SonicBloomPlaybackService : MediaSessionService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (!isPlaying && isCrossfading) {
-                cancelActiveCrossfade()
+            if (!isPlaying) {
+                wasPreviouslyPaused = true
+                resumeFadeJob?.cancel()
+                if (isCrossfading) {
+                    cancelActiveCrossfade()
+                } else {
+                    activePlayer?.volume = 1f
+                }
             }
             if (isPlaying) {
+                if (softResumeFadeIn && wasPreviouslyPaused && !isCrossfading) {
+                    triggerSoftResumeFadeIn(activePlayer)
+                }
+                wasPreviouslyPaused = false
                 startCrossfadeMonitor()
             } else {
                 crossfadeMonitorJob?.cancel()
             }
+            updateShakeSensorRegistration()
             pushWidgetUpdate()
         }
 
@@ -146,6 +281,13 @@ class SonicBloomPlaybackService : MediaSessionService() {
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
+        serviceCreatedElapsedMs = SystemClock.elapsedRealtime()
+        audioManager = (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.also { manager ->
+            manager.registerAudioDeviceCallback(audioDeviceCallback, Handler(Looper.getMainLooper()))
+        }
+        sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+
         val player = buildConfiguredPlayer()
         player.addListener(audioSessionListener)
         if (player.audioSessionId != C.AUDIO_SESSION_ID_UNSET) {
@@ -172,19 +314,42 @@ class SonicBloomPlaybackService : MediaSessionService() {
         updateCustomLayout()
     }
 
+    @OptIn(UnstableApi::class)
     private fun buildConfiguredPlayer(): ExoPlayer {
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-        return ExoPlayer.Builder(this)
+        val balanceProcessor = (application as? SonicBloomApplication)?.container?.stereoBalanceAudioProcessor
+        val renderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink {
+                val builder = DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                if (balanceProcessor != null) {
+                    builder.setAudioProcessors(arrayOf(balanceProcessor))
+                }
+                return builder.build()
+            }
+        }
+
+        return ExoPlayer.Builder(this, renderersFactory)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
+            .apply {
+                skipSilenceEnabled = this@SonicBloomPlaybackService.skipSilenceEnabled
+                playbackParameters = PlaybackParameters(playbackSpeed, playbackPitch)
+            }
     }
 
+    @OptIn(UnstableApi::class)
     private fun observeAppPreferencesAndFavorites() {
         val container = (application as? SonicBloomApplication)?.container ?: return
         serviceScope.launch {
@@ -200,6 +365,32 @@ class SonicBloomPlaybackService : MediaSessionService() {
             container.preferencesRepository.preferences.collect { prefs ->
                 crossfadeSeconds = prefs.crossfadeSeconds
                 normalizationEnabled = prefs.volumeNormalizationEnabled
+                skipSilenceEnabled = prefs.skipSilenceEnabled
+                playbackSpeed = prefs.playbackSpeed
+                playbackPitch = prefs.playbackPitch
+                bluetoothAutoPlayEnabled = prefs.bluetoothAutoPlayEnabled
+                shakeToSkipEnabled = prefs.shakeToSkipEnabled
+                zeroGapAlbumMode = prefs.zeroGapAlbumMode
+                softResumeFadeIn = prefs.softResumeFadeIn
+
+                container.stereoBalanceAudioProcessor.setBalance(prefs.stereoBalance)
+                container.stereoBalanceAudioProcessor.setPreampDb(prefs.preampGainDb)
+                container.stereoBalanceAudioProcessor.setMonoDownmix(prefs.monoDownmixEnabled)
+                container.stereoBalanceAudioProcessor.setDspBandLevelsMb(prefs.dspBandLevelsMb)
+                container.stereoBalanceAudioProcessor.setStereoWidth(prefs.stereoWidth)
+                updateShakeSensorRegistration()
+                activePlayer?.let { player ->
+                    player.skipSilenceEnabled = prefs.skipSilenceEnabled
+                    val targetParams = PlaybackParameters(prefs.playbackSpeed, prefs.playbackPitch)
+                    if (player.playbackParameters != targetParams) {
+                        player.playbackParameters = targetParams
+                    }
+                }
+                stagingPlayer?.let { staging ->
+                    staging.skipSilenceEnabled = prefs.skipSilenceEnabled
+                    staging.playbackParameters = PlaybackParameters(prefs.playbackSpeed, prefs.playbackPitch)
+                }
+
                 container.audioEffectManager.setNormalizationEnabled(prefs.volumeNormalizationEnabled)
                 if (prefs.volumeNormalizationEnabled) {
                     updateTrackNormalization(activePlayer?.currentMediaItem?.mediaId)
@@ -231,6 +422,27 @@ class SonicBloomPlaybackService : MediaSessionService() {
         }
     }
 
+    private fun triggerSoftResumeFadeIn(player: ExoPlayer?) {
+        if (player == null) return
+        resumeFadeJob?.cancel()
+        resumeFadeJob = serviceScope.launch {
+            try {
+                val steps = 7
+                val stepMs = 50L
+                for (step in 0..steps) {
+                    if (!player.isPlaying || isCrossfading) return@launch
+                    val t = step.toFloat() / steps.toFloat()
+                    player.volume = (0.15f + 0.85f * t).coerceIn(0.15f, 1.0f)
+                    if (step < steps) delay(stepMs)
+                }
+            } finally {
+                if (!isCrossfading) {
+                    player.volume = 1.0f
+                }
+            }
+        }
+    }
+
     private fun startCrossfadeMonitor() {
         crossfadeMonitorJob?.cancel()
         if (crossfadeSeconds <= 0) return
@@ -244,7 +456,14 @@ class SonicBloomPlaybackService : MediaSessionService() {
                         val dur = player.duration
                         val pos = player.currentPosition
                         val cfWindowMs = cfSec * 1000L
+                        val outAlbum = player.currentMediaItem?.mediaMetadata?.albumTitle?.toString()
+                        val inAlbum = if (nextIdx != C.INDEX_UNSET && nextIdx in 0 until player.mediaItemCount) {
+                            player.getMediaItemAt(nextIdx).mediaMetadata.albumTitle?.toString()
+                        } else {
+                            null
+                        }
                         if (nextIdx != C.INDEX_UNSET &&
+                            !shouldSkipCrossfadeForAlbum(zeroGapAlbumMode, outAlbum, inAlbum) &&
                             dur > cfWindowMs * 2L &&
                             (dur - pos) in 250L..cfWindowMs
                         ) {
@@ -274,6 +493,7 @@ class SonicBloomPlaybackService : MediaSessionService() {
                 incoming.volume = 0f
                 incoming.repeatMode = outgoing.repeatMode
                 incoming.shuffleModeEnabled = outgoing.shuffleModeEnabled
+                incoming.skipSilenceEnabled = skipSilenceEnabled
                 incoming.playbackParameters = outgoing.playbackParameters
                 incoming.setMediaItems(items, nextIndex, 0L)
                 incoming.prepare()
@@ -484,8 +704,17 @@ class SonicBloomPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback)
+        audioManager = null
+        if (shakeListenerRegistered) {
+            sensorManager?.unregisterListener(shakeListener)
+            shakeListenerRegistered = false
+        }
+        sensorManager = null
+        accelerometer = null
         crossfadeMonitorJob?.cancel()
         activeCrossfadeJob?.cancel()
+        resumeFadeJob?.cancel()
         serviceScope.cancel()
         (application as? SonicBloomApplication)?.container?.audioEffectManager?.releaseEffects()
         mediaSession?.run {
@@ -507,5 +736,18 @@ class SonicBloomPlaybackService : MediaSessionService() {
 
         const val CUSTOM_CMD_TOGGLE_FAVORITE = "com.example.action.TOGGLE_FAVORITE"
         const val CUSTOM_CMD_CYCLE_REPEAT = "com.example.action.CYCLE_REPEAT"
+
+        fun shouldSkipCrossfadeForAlbum(
+            zeroGapAlbumMode: Boolean,
+            outgoingAlbum: String?,
+            incomingAlbum: String?
+        ): Boolean {
+            if (!zeroGapAlbumMode) return false
+            val outNorm = outgoingAlbum?.trim().orEmpty()
+            val inNorm = incomingAlbum?.trim().orEmpty()
+            if (outNorm.isEmpty() || inNorm.isEmpty()) return false
+            if (outNorm.equals("Single / Unknown Album", ignoreCase = true)) return false
+            return outNorm.equals(inNorm, ignoreCase = true)
+        }
     }
 }

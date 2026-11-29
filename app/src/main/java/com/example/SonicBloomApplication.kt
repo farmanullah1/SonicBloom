@@ -7,6 +7,7 @@ import com.example.data.local.SonicBloomDatabase
 import com.example.data.repository.MusicLibraryRepository
 import com.example.playback.AudioEffectManager
 import com.example.playback.PlaybackController
+import com.example.playback.StereoBalanceAudioProcessor
 
 class AppContainer(application: Application) {
     val appContext: Context = application.applicationContext
@@ -16,11 +17,14 @@ class AppContainer(application: Application) {
         context = application,
         dao = database.sonicBloomDao()
     )
-    val audioEffectManager: AudioEffectManager = AudioEffectManager()
+    val stereoBalanceAudioProcessor: StereoBalanceAudioProcessor = StereoBalanceAudioProcessor()
+    val audioEffectManager: AudioEffectManager = AudioEffectManager(stereoBalanceAudioProcessor)
     val playbackController: PlaybackController = PlaybackController(
         context = application,
         libraryRepository = musicLibraryRepository,
-        preferencesRepository = preferencesRepository
+        preferencesRepository = preferencesRepository,
+        stereoBalanceAudioProcessor = stereoBalanceAudioProcessor,
+        audioEffectManager = audioEffectManager
     )
 }
 

@@ -14,6 +14,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import com.example.ui.SonicBloomApp
 import com.example.ui.theme.SonicBloomTheme
 import com.example.ui.theme.resolveIsDarkTheme
@@ -22,10 +25,12 @@ import com.example.ui.viewmodel.SonicBloomViewModel
 class MainActivity : ComponentActivity() {
 
     private var incomingAudioUri by mutableStateOf<Uri?>(null)
+    private var incomingShortcutAction by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        extractAudioUri(intent)?.let { incomingAudioUri = it }
+        handleIncomingIntent(intent)
+        publishDynamicShortcuts()
 
         val container = (application as SonicBloomApplication).container
         setContent {
@@ -50,11 +55,17 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            SonicBloomTheme(darkTheme = isDarkTheme) {
+            SonicBloomTheme(
+                darkTheme = isDarkTheme,
+                useMaterialYou = libraryState.useMaterialYou,
+                accentPreset = libraryState.studioAccentPreset
+            ) {
                 SonicBloomApp(
                     viewModel = vm,
                     incomingAudioUri = incomingAudioUri,
-                    onConsumedIncomingUri = { incomingAudioUri = null }
+                    onConsumedIncomingUri = { incomingAudioUri = null },
+                    incomingShortcutAction = incomingShortcutAction,
+                    onConsumedShortcutAction = { incomingShortcutAction = null }
                 )
             }
         }
@@ -62,13 +73,62 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        extractAudioUri(intent)?.let { incomingAudioUri = it }
+        handleIncomingIntent(intent)
     }
 
-    private fun extractAudioUri(intent: Intent?): Uri? {
+    private fun handleIncomingIntent(intent: Intent?) {
         if (intent?.action == Intent.ACTION_VIEW) {
-            return intent.data
+            incomingAudioUri = intent.data
         }
-        return null
+        val shortcutAction = intent?.getStringExtra(EXTRA_SHORTCUT_ACTION)
+        if (!shortcutAction.isNullOrBlank()) {
+            incomingShortcutAction = shortcutAction
+        }
+    }
+
+    private fun publishDynamicShortcuts() {
+        runCatching {
+            val favoritesIntent = Intent(this, MainActivity::class.java).apply {
+                action = Intent.ACTION_VIEW
+                putExtra(EXTRA_SHORTCUT_ACTION, SHORTCUT_PLAY_FAVORITES)
+            }
+            val shuffleIntent = Intent(this, MainActivity::class.java).apply {
+                action = Intent.ACTION_VIEW
+                putExtra(EXTRA_SHORTCUT_ACTION, SHORTCUT_SHUFFLE_ALL)
+            }
+            val driveIntent = Intent(this, MainActivity::class.java).apply {
+                action = Intent.ACTION_VIEW
+                putExtra(EXTRA_SHORTCUT_ACTION, SHORTCUT_DRIVE_MODE)
+            }
+
+            val shortcuts = listOf(
+                ShortcutInfoCompat.Builder(this, SHORTCUT_PLAY_FAVORITES)
+                    .setShortLabel(getString(R.string.shortcut_favorites_short))
+                    .setLongLabel(getString(R.string.shortcut_favorites_long))
+                    .setIcon(IconCompat.createWithResource(this, R.drawable.ic_notif_fav_filled))
+                    .setIntent(favoritesIntent)
+                    .build(),
+                ShortcutInfoCompat.Builder(this, SHORTCUT_SHUFFLE_ALL)
+                    .setShortLabel(getString(R.string.shortcut_shuffle_short))
+                    .setLongLabel(getString(R.string.shortcut_shuffle_long))
+                    .setIcon(IconCompat.createWithResource(this, R.drawable.ic_widget_play))
+                    .setIntent(shuffleIntent)
+                    .build(),
+                ShortcutInfoCompat.Builder(this, SHORTCUT_DRIVE_MODE)
+                    .setShortLabel(getString(R.string.drive_mode_label))
+                    .setLongLabel(getString(R.string.drive_mode_label))
+                    .setIcon(IconCompat.createWithResource(this, R.drawable.ic_widget_next))
+                    .setIntent(driveIntent)
+                    .build()
+            )
+            ShortcutManagerCompat.setDynamicShortcuts(this, shortcuts)
+        }
+    }
+
+    companion object {
+        const val EXTRA_SHORTCUT_ACTION = "com.example.EXTRA_SHORTCUT_ACTION"
+        const val SHORTCUT_PLAY_FAVORITES = "shortcut_play_favorites"
+        const val SHORTCUT_SHUFFLE_ALL = "shortcut_shuffle_all"
+        const val SHORTCUT_DRIVE_MODE = "shortcut_drive_mode"
     }
 }

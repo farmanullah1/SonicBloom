@@ -4,15 +4,20 @@ import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
 import android.media.audiofx.Virtualizer
+import com.example.data.model.AudioOutputRoute
 import com.example.data.model.CustomEqPreset
+import com.example.data.model.DeviceEqProfile
 import com.example.data.model.EqualizerBandUi
 import com.example.data.model.EqualizerState
+import com.example.data.model.STUDIO_10_BAND_FREQS_HZ
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.roundToInt
 
-class AudioEffectManager {
+class AudioEffectManager(
+    private val stereoProcessor: StereoBalanceAudioProcessor? = null
+) {
 
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
@@ -203,12 +208,69 @@ class AudioEffectManager {
         }
     }
 
+    fun setDspBandLevel(bandIndex: Int, levelMb: Int) {
+        if (bandIndex !in STUDIO_10_BAND_FREQS_HZ.indices) return
+        val clamped = levelMb.coerceIn(-1500, 1500)
+        val updated = _state.value.dspBands.map { band ->
+            if (band.index == bandIndex) band.copy(levelMb = clamped) else band
+        }
+        stereoProcessor?.setDspBandLevelsMb(updated.map { it.levelMb })
+        _state.value = _state.value.copy(
+            dspBands = updated,
+            activePreset = "Custom"
+        )
+    }
+
+    fun setDspBandLevels(levelsMb: List<Int>, presetName: String? = null) {
+        val updated = STUDIO_10_BAND_FREQS_HZ.mapIndexed { idx, freq ->
+            EqualizerBandUi(
+                index = idx,
+                centerFreqHz = freq,
+                levelMb = levelsMb.getOrElse(idx) { 0 }.coerceIn(-1500, 1500)
+            )
+        }
+        stereoProcessor?.setDspBandLevelsMb(updated.map { it.levelMb })
+        _state.value = _state.value.copy(
+            dspBands = updated,
+            activePreset = presetName ?: _state.value.activePreset
+        )
+    }
+
+    fun resetDspBands() {
+        setDspBandLevels(List(STUDIO_10_BAND_FREQS_HZ.size) { 0 }, presetName = "Flat")
+    }
+
+    fun setStereoWidth(width: Float) {
+        val clamped = width.coerceIn(0.0f, 2.0f)
+        stereoProcessor?.setStereoWidth(clamped)
+        _state.value = _state.value.copy(stereoWidth = clamped)
+    }
+
+    fun setActiveOutputRoute(route: AudioOutputRoute) {
+        _state.value = _state.value.copy(activeOutputRoute = route)
+    }
+
+    fun setAutoSwitchByOutput(enabled: Boolean) {
+        _state.value = _state.value.copy(autoSwitchByOutput = enabled)
+    }
+
+    fun applyDeviceProfile(profile: DeviceEqProfile) {
+        setDspBandLevels(profile.dspBandLevelsMb)
+        setStereoWidth(profile.stereoWidth)
+        setBassBoost(profile.bassBoostStrength)
+        setVirtualizerStrength(profile.virtualizerStrength)
+        _state.value = _state.value.copy(activeOutputRoute = profile.route)
+    }
+
     fun applyPreset(presetName: String) {
         val custom = customPresetsMap[presetName]
         val eq = equalizer
         val currentBands = _state.value.bands
 
         if (custom != null) {
+            if (custom.bandLevelsMb.size == STUDIO_10_BAND_FREQS_HZ.size) {
+                setDspBandLevels(custom.bandLevelsMb, presetName)
+            }
             if (eq != null && currentBands.isNotEmpty()) {
                 val minMb = _state.value.minLevelMb
                 val maxMb = _state.value.maxLevelMb
@@ -228,6 +290,16 @@ class AudioEffectManager {
             setVirtualizerStrength(custom.virtualizerStrength)
             return
         }
+
+        val dspPresetMb = when (presetName) {
+            "Bass Boost" -> listOf(750, 600, 400, 150, 0, 0, 50, 100, 150, 200)
+            "Acoustic" -> listOf(250, 200, 100, 150, 200, 250, 350, 450, 350, 250)
+            "Electronic" -> listOf(650, 500, 250, -100, -150, 100, 300, 450, 600, 650)
+            "Vocal" -> listOf(-300, -200, 50, 250, 500, 550, 450, 250, 100, -100)
+            "Late Night" -> listOf(-350, -200, 100, 250, 300, 250, 150, 50, -150, -300)
+            else -> List(STUDIO_10_BAND_FREQS_HZ.size) { 0 }
+        }
+        setDspBandLevels(dspPresetMb, presetName)
 
         if (eq == null || currentBands.isEmpty()) {
             _state.value = _state.value.copy(activePreset = presetName)

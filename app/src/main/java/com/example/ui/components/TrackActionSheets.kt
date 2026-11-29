@@ -10,10 +10,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
@@ -21,23 +25,33 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -445,17 +459,31 @@ fun MultiTrackPickerDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TrackDetailsDialog(
     track: AudioTrack,
     onDismiss: () -> Unit,
     onSaveMetadataOverride: ((title: String, artist: String, album: String) -> Unit)? = null,
-    onResetMetadataOverride: (() -> Unit)? = null
+    onResetMetadataOverride: (() -> Unit)? = null,
+    onSaveExtendedTags: ((title: String, artist: String, album: String, genre: String, year: Int) -> Unit)? = null,
+    onChooseCustomArt: (() -> Unit)? = null,
+    onResetCustomArt: (() -> Unit)? = null,
+    onSetRating: ((Int) -> Unit)? = null,
+    onSetMoodTags: ((List<String>) -> Unit)? = null
 ) {
     var isEditing by remember(track.id) { mutableStateOf(false) }
     var editTitle by remember(track.id, track.title) { mutableStateOf(track.title) }
     var editArtist by remember(track.id, track.artist) { mutableStateOf(track.artist) }
     var editAlbum by remember(track.id, track.album) { mutableStateOf(track.album) }
+    var editGenre by remember(track.id, track.genre) { mutableStateOf(track.genre) }
+    var editYear by remember(track.id, track.year) {
+        mutableStateOf(if (track.year > 0) track.year.toString() else "")
+    }
+    var localRating by remember(track.id, track.rating) { mutableIntStateOf(track.rating) }
+    var localMoods by remember(track.id, track.moodTags) { mutableStateOf(track.moodTags) }
+    var customMoodText by remember(track.id) { mutableStateOf("") }
+    val presetMoods = listOf("Chill", "Focus", "Workout", "Late Night", "Euphoric", "Acoustic")
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -470,7 +498,10 @@ fun TrackDetailsDialog(
         },
         text = {
             if (isEditing) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     OutlinedTextField(
                         value = editTitle,
                         onValueChange = { editTitle = it },
@@ -498,15 +529,59 @@ fun TrackDetailsDialog(
                             .fillMaxWidth()
                             .testTag("edit_tag_album_input")
                     )
+                    OutlinedTextField(
+                        value = editGenre,
+                        onValueChange = { editGenre = it },
+                        label = { Text("Genre") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("edit_tag_genre_input")
+                    )
+                    OutlinedTextField(
+                        value = editYear,
+                        onValueChange = { input ->
+                            editYear = input.filter { it.isDigit() }.take(4)
+                        },
+                        label = { Text("Release Year") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("edit_tag_year_input")
+                    )
                 }
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     DetailRow("Title", track.title)
                     DetailRow("Artist", track.artist)
                     DetailRow("Album", track.album)
+                    if (track.genre.isNotBlank()) {
+                        DetailRow("Genre", track.genre)
+                    }
+                    if (track.year > 0) {
+                        DetailRow("Year", track.year.toString())
+                    }
+                    track.trackAndDiscBadge?.let { badge ->
+                        DetailRow("Track #", badge)
+                    }
                     DetailRow("Folder", track.folderName)
                     DetailRow("Duration", formatDurationMs(track.durationMs))
                     DetailRow("Format", track.formatLabel)
+                    track.sampleRateLabel?.let { sr ->
+                        DetailRow("Sample Rate", sr)
+                    }
+                    track.channelLayoutLabel?.let { ch ->
+                        DetailRow("Channels", ch)
+                    }
+                    track.replayGainDb?.let { rg ->
+                        DetailRow("ReplayGain", String.format(java.util.Locale.US, "%+.2f dB", rg))
+                    }
                     DetailRow("Size", formatFileSize(track.sizeBytes))
                     DetailRow("Plays", track.playCount.toString())
                     if (track.isMetadataOverridden) {
@@ -517,6 +592,150 @@ fun TrackDetailsDialog(
                             modifier = Modifier.padding(top = 4.dp)
                         )
                     }
+                    if (onChooseCustomArt != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    onDismiss()
+                                    onChooseCustomArt()
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("track_details_choose_art_button")
+                            ) {
+                                Icon(Icons.Filled.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(stringResource(R.string.action_choose_artwork), maxLines = 1)
+                            }
+                            if (track.hasCustomArtwork && onResetCustomArt != null) {
+                                TextButton(
+                                    onClick = {
+                                        onResetCustomArt()
+                                        onDismiss()
+                                    },
+                                    modifier = Modifier.testTag("track_details_reset_art_button")
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.action_reset_artwork),
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (onSetRating != null || localRating > 0) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.track_rating_label),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            (1..5).forEach { star ->
+                                val filled = star <= localRating
+                                IconButton(
+                                    enabled = onSetRating != null,
+                                    onClick = {
+                                        val next = if (localRating == star) 0 else star
+                                        localRating = next
+                                        onSetRating?.invoke(next)
+                                    },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("track_rating_star_$star")
+                                ) {
+                                    Icon(
+                                        imageVector = if (filled) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                                        contentDescription = "Rate $star stars",
+                                        tint = if (filled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (onSetMoodTags != null || localMoods.isNotEmpty()) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.track_mood_tags_label),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        val allMoodOptions = remember(localMoods) {
+                            (presetMoods + localMoods).distinct()
+                        }
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            allMoodOptions.forEach { tag ->
+                                val active = localMoods.any { it.equals(tag, ignoreCase = true) }
+                                FilterChip(
+                                    selected = active,
+                                    enabled = onSetMoodTags != null,
+                                    onClick = {
+                                        val next = if (active) {
+                                            localMoods.filterNot { it.equals(tag, ignoreCase = true) }
+                                        } else {
+                                            localMoods + tag
+                                        }
+                                        localMoods = next
+                                        onSetMoodTags?.invoke(next)
+                                    },
+                                    label = { Text(tag, maxLines = 1) },
+                                    modifier = Modifier.testTag("track_mood_chip_$tag")
+                                )
+                            }
+                        }
+                        if (onSetMoodTags != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = customMoodText,
+                                    onValueChange = { customMoodText = it },
+                                    placeholder = { Text(stringResource(R.string.track_mood_custom_hint)) },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("track_mood_custom_input")
+                                )
+                                TextButton(
+                                    enabled = customMoodText.trim().isNotEmpty(),
+                                    onClick = {
+                                        val clean = customMoodText.trim()
+                                        if (clean.isNotEmpty() && localMoods.none { it.equals(clean, ignoreCase = true) }) {
+                                            val next = localMoods + clean
+                                            localMoods = next
+                                            onSetMoodTags.invoke(next)
+                                        }
+                                        customMoodText = ""
+                                    },
+                                    modifier = Modifier.testTag("track_mood_add_button")
+                                ) {
+                                    Text("Add")
+                                }
+                            }
+                        }
+                    }
                 }
             }
         },
@@ -525,7 +744,22 @@ fun TrackDetailsDialog(
                 TextButton(
                     enabled = editTitle.trim().isNotEmpty(),
                     onClick = {
-                        onSaveMetadataOverride?.invoke(editTitle.trim(), editArtist.trim(), editAlbum.trim())
+                        val parsedYear = editYear.trim().toIntOrNull()?.coerceIn(0, 2999) ?: 0
+                        if (onSaveExtendedTags != null) {
+                            onSaveExtendedTags.invoke(
+                                editTitle.trim(),
+                                editArtist.trim(),
+                                editAlbum.trim(),
+                                editGenre.trim(),
+                                parsedYear
+                            )
+                        } else {
+                            onSaveMetadataOverride?.invoke(
+                                editTitle.trim(),
+                                editArtist.trim(),
+                                editAlbum.trim()
+                            )
+                        }
                         onDismiss()
                     },
                     modifier = Modifier.testTag("track_details_save_tags_button")
@@ -548,7 +782,7 @@ fun TrackDetailsDialog(
                             )
                         }
                     }
-                    if (onSaveMetadataOverride != null) {
+                    if (onSaveExtendedTags != null || onSaveMetadataOverride != null) {
                         TextButton(
                             onClick = { isEditing = true },
                             modifier = Modifier.testTag("track_details_edit_tags_button")

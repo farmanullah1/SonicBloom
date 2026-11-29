@@ -94,7 +94,10 @@ fun CollectionDetailScreen(
     onSwipeToggleFavorite: ((AudioTrack) -> Unit)? = null,
     onRemoveTrackFromPlaylist: ((Long, String) -> Unit)? = null,
     onReorderPlaylistTracks: ((Long, Int, Int) -> Unit)? = null,
-    onExportM3u: (() -> Unit)? = null
+    onExportM3u: (() -> Unit)? = null,
+    albumYear: Int = 0,
+    showTrackNumbers: Boolean = false,
+    onBatchEditTags: ((List<AudioTrack>) -> Unit)? = null
 ) {
     val totalDurationMs = tracks.sumOf { it.durationMs }
     var multiSelectToggle by remember(title, playlistContextId) { mutableStateOf(false) }
@@ -244,6 +247,7 @@ fun CollectionDetailScreen(
                     onBatchAddToQueue(tracks)
                 },
                 onAddToPlaylist = onBatchOpenPlaylistPicker,
+                onEditTags = onBatchEditTags?.let { fn -> { fn(tracks) } },
                 onRemoveFromPlaylist = if (playlistContextId != null && onBatchRemoveFromPlaylist != null) {
                     {
                         multiSelectToggle = false
@@ -322,7 +326,7 @@ fun CollectionDetailScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = subtitle,
+                                text = if (albumYear > 0) "$subtitle • $albumYear" else subtitle,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -461,6 +465,7 @@ fun CollectionDetailScreen(
                         onSwipeQueueNext = onSwipeQueueNext?.let { fn -> { fn(track) } },
                         onSwipeSecondaryAction = secondaryAction,
                         swipeSecondaryIsRemove = playlistContextId != null && onRemoveTrackFromPlaylist != null,
+                        showTrackNumberBadge = showTrackNumbers,
                         dragHandle = handleComposable
                     )
                 }

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -60,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.AudioTrack
+import com.example.data.model.CustomSmartPlaylist
 import com.example.data.model.PlaylistInfo
 import com.example.data.model.SmartPlaylistType
 import com.example.ui.components.PlaylistNameDialog
@@ -71,6 +73,7 @@ import com.example.ui.viewmodel.LibraryUiState
 private sealed interface PlaylistSelection {
     data class Smart(val type: SmartPlaylistType) : PlaylistSelection
     data class Custom(val id: Long) : PlaylistSelection
+    data class CustomSmart(val id: Long) : PlaylistSelection
 }
 
 @Composable
@@ -103,7 +106,12 @@ fun PlaylistsScreen(
     onBatchOpenPlaylistPicker: () -> Unit = {},
     onBatchRemoveFromPlaylist: ((Long) -> Unit)? = null,
     onImportM3uClick: () -> Unit = {},
-    onExportPlaylistM3u: ((PlaylistInfo) -> Unit)? = null
+    onExportPlaylistM3u: ((PlaylistInfo) -> Unit)? = null,
+    onOpenGlobalSearch: (() -> Unit)? = null,
+    onBatchEditTags: ((List<AudioTrack>) -> Unit)? = null,
+    onCreateSmartMix: (() -> Unit)? = null,
+    onEditSmartMix: ((CustomSmartPlaylist) -> Unit)? = null,
+    onOpenCustomSmartPlaylist: ((Long) -> Unit)? = null
 ) {
     var showCreateDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<PlaylistInfo?>(null) }
@@ -119,11 +127,14 @@ fun PlaylistsScreen(
                     subtitle = "${libraryState.playlists.size} custom • 5 smart mixes",
                     themeMode = libraryState.themeMode,
                     onCycleTheme = onCycleTheme,
-                    onOpenSettings = onOpenSettings
+                    onOpenSettings = onOpenSettings,
+                    onOpenGlobalSearch = onOpenGlobalSearch
                 )
 
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("playlists_lazy_list"),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -212,6 +223,112 @@ fun PlaylistsScreen(
                                     }
                                 }
                             )
+                        }
+                    }
+
+                    if (onCreateSmartMix != null || libraryState.customSmartPlaylists.isNotEmpty()) {
+                        item {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Custom Smart Mixes",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (onCreateSmartMix != null) {
+                                    FilledTonalButton(
+                                        onClick = onCreateSmartMix,
+                                        modifier = Modifier
+                                            .height(44.dp)
+                                            .testTag("playlists_new_smart_mix_button")
+                                    ) {
+                                        Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(stringResource(R.string.smart_mix_new), maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+
+                        items(libraryState.customSmartPlaylists, key = { "csmart_${it.id}" }) { smart ->
+                            val isSelected = useTwoPane && paneSelection == PlaylistSelection.CustomSmart(smart.id)
+                            Surface(
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+                                } else {
+                                    MaterialTheme.colorScheme.surface
+                                },
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(
+                                        1.dp,
+                                        if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                        RoundedCornerShape(16.dp)
+                                    )
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable {
+                                        if (useTwoPane) {
+                                            paneSelection = PlaylistSelection.CustomSmart(smart.id)
+                                        } else {
+                                            onOpenCustomSmartPlaylist?.invoke(smart.id)
+                                        }
+                                    }
+                                    .testTag("custom_smart_playlist_card_${smart.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.AutoAwesome,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.secondary
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(14.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = smart.name,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${smart.trackIds.size} tracks • ${smart.ruleSet.rules.size} rule(s)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (onEditSmartMix != null) {
+                                        IconButton(
+                                            onClick = { onEditSmartMix(smart) },
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("custom_smart_edit_${smart.id}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Edit,
+                                                contentDescription = "Edit Smart Mix",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -473,6 +590,7 @@ fun PlaylistsScreen(
                                 onBatchPlayNext = onBatchPlayNext,
                                 onBatchAddToQueue = onBatchAddToQueue,
                                 onBatchOpenPlaylistPicker = onBatchOpenPlaylistPicker,
+                                onBatchEditTags = onBatchEditTags,
                                 onSwipeQueueNext = onSwipeQueueNext,
                                 onSwipeToggleFavorite = onToggleFavorite
                             )
@@ -502,6 +620,7 @@ fun PlaylistsScreen(
                                 onBatchPlayNext = onBatchPlayNext,
                                 onBatchAddToQueue = onBatchAddToQueue,
                                 onBatchOpenPlaylistPicker = onBatchOpenPlaylistPicker,
+                                onBatchEditTags = onBatchEditTags,
                                 onBatchRemoveFromPlaylist = onBatchRemoveFromPlaylist,
                                 onSwipeQueueNext = onSwipeQueueNext,
                                 onSwipeToggleFavorite = onToggleFavorite,
@@ -510,6 +629,34 @@ fun PlaylistsScreen(
                                 onExportM3u = if (playlist != null && onExportPlaylistM3u != null && tracks.isNotEmpty()) {
                                     { onExportPlaylistM3u(playlist) }
                                 } else null
+                            )
+                        }
+                        is PlaylistSelection.CustomSmart -> {
+                            val smart = libraryState.customSmartPlaylists.find { it.id == active.id }
+                            val byId = libraryState.allTracks.associateBy { it.id }
+                            val tracks = smart?.trackIds?.mapNotNull { byId[it] }.orEmpty()
+                            CollectionDetailScreen(
+                                title = smart?.name ?: "Smart Mix",
+                                subtitle = "Custom Smart Mix (${smart?.ruleSet?.rules?.size ?: 0} rules)",
+                                coverArtUri = tracks.firstNotNullOfOrNull { it.albumArtUri },
+                                tracks = tracks,
+                                currentTrackId = currentTrackId,
+                                isPlaying = isPlaying,
+                                showBackButton = false,
+                                onNavigateBack = {},
+                                onPlayTracks = onPlayTracks,
+                                onToggleFavorite = onToggleFavorite,
+                                onTrackMoreClick = onTrackMoreClick,
+                                selectedTrackIds = selectedTrackIds,
+                                onToggleSelectTrack = onToggleSelectTrack,
+                                onSelectAllTracks = onSelectAllTracks,
+                                onClearSelection = onClearSelection,
+                                onBatchPlayNext = onBatchPlayNext,
+                                onBatchAddToQueue = onBatchAddToQueue,
+                                onBatchOpenPlaylistPicker = onBatchOpenPlaylistPicker,
+                                onBatchEditTags = onBatchEditTags,
+                                onSwipeQueueNext = onSwipeQueueNext,
+                                onSwipeToggleFavorite = onToggleFavorite
                             )
                         }
                     }

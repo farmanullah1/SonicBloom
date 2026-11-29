@@ -28,14 +28,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -46,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,8 +64,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.AudioTrack
+import com.example.data.model.HomeSectionKey
 import com.example.data.model.SleepTimerState
 import com.example.data.model.SmartPlaylistType
+import com.example.data.model.defaultHomeLayout
+import com.example.ui.components.ListeningInsightsCard
 import com.example.ui.components.SonicBloomTopBar
 import com.example.ui.components.StudioEmptyState
 import com.example.ui.components.StudioErrorBanner
@@ -97,8 +104,42 @@ fun HomeScreen(
     onNavigateToTracks: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenSmartPlaylist: (SmartPlaylistType) -> Unit = {},
-    onSwipeQueueNext: ((AudioTrack) -> Unit)? = null
+    onSwipeQueueNext: ((AudioTrack) -> Unit)? = null,
+    onOpenInsights: () -> Unit = {},
+    onOpenDriveMode: () -> Unit = {},
+    onOpenGlobalSearch: (() -> Unit)? = null,
+    currentTrack: AudioTrack? = null,
+    currentPositionMs: Long = 0L,
+    onResumeQuickTrack: ((AudioTrack) -> Unit)? = null,
+    onOpenCustomizeHome: (() -> Unit)? = null
 ) {
+    val orderedVisibleSections = remember(libraryState.homeLayoutConfig) {
+        val base = if (libraryState.homeLayoutConfig.isEmpty()) {
+            defaultHomeLayout()
+        } else {
+            libraryState.homeLayoutConfig
+        }
+        val merged = base.mapNotNull { cfg ->
+            HomeSectionKey.entries.find { it.name == cfg.key }?.let { it to cfg.visible }
+        }.toMutableList()
+        HomeSectionKey.entries.forEach { key ->
+            if (merged.none { it.first == key }) {
+                merged.add(key to true)
+            }
+        }
+        merged.filter { it.second }.map { it.first }
+    }
+
+    val quickResumeCandidate = remember(
+        currentTrack,
+        libraryState.allTracks,
+        libraryState.recentlyPlayed
+    ) {
+        currentTrack
+            ?: libraryState.allTracks.filter { it.resumePositionMs > 0L }.maxByOrNull { it.lastPlayedAt }
+            ?: libraryState.recentlyPlayed.firstOrNull()
+    }
+
     Column(modifier = modifier.fillMaxSize()) {
         SonicBloomTopBar(
             title = stringResource(R.string.app_name),
@@ -113,7 +154,8 @@ fun HomeScreen(
             },
             themeMode = libraryState.themeMode,
             onCycleTheme = onCycleTheme,
-            onOpenSettings = onOpenSettings
+            onOpenSettings = onOpenSettings,
+            onOpenGlobalSearch = onOpenGlobalSearch
         )
 
         LazyColumn(
@@ -140,51 +182,33 @@ fun HomeScreen(
                 )
             }
 
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    QuickStudioChip(
-                        icon = Icons.Filled.Shuffle,
-                        label = stringResource(R.string.action_shuffle_all),
-                        accentColor = MaterialTheme.colorScheme.primary,
-                        testTag = "home_chip_shuffle",
-                        onClick = onShuffleAll
-                    )
-                    QuickStudioChip(
-                        icon = Icons.Filled.AudioFile,
-                        label = stringResource(R.string.action_import_audio_files),
-                        accentColor = MaterialTheme.colorScheme.secondary,
-                        testTag = "home_chip_import",
-                        onClick = onImportAudioFiles
-                    )
-                    QuickStudioChip(
-                        icon = Icons.Filled.Equalizer,
-                        label = stringResource(R.string.action_equalizer),
-                        accentColor = MaterialTheme.colorScheme.tertiary,
-                        testTag = "home_chip_eq",
-                        onClick = onOpenEqualizer
-                    )
-                    QuickStudioChip(
-                        icon = Icons.Filled.Timer,
-                        label = if (sleepTimer.isActive) {
-                            if (sleepTimer.stopAfterCurrentTrack) "End of Track"
-                            else formatDurationMs(sleepTimer.remainingMs)
-                        } else {
-                            stringResource(R.string.action_sleep_timer)
-                        },
-                        accentColor = if (sleepTimer.isActive) {
-                            MaterialTheme.colorScheme.secondary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        testTag = "home_chip_sleep",
-                        onClick = onOpenSleepTimer
-                    )
+            if (onOpenCustomizeHome != null) {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Studio Feed",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        TextButton(
+                            onClick = onOpenCustomizeHome,
+                            modifier = Modifier.testTag("home_customize_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Tune,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(stringResource(R.string.home_customize_button))
+                        }
+                    }
                 }
             }
 
@@ -199,154 +223,260 @@ fun HomeScreen(
                 }
             }
 
-            if (libraryState.allTracks.isNotEmpty()) {
-                item {
-                    SectionHeader(title = "Smart Auto-Mixes")
-                    Spacer(modifier = Modifier.height(10.dp))
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        item(key = "mix_lossless") {
-                            HomeMixCard(
-                                title = stringResource(R.string.playlist_lossless_vault),
-                                count = libraryState.losslessVaultTracks.size,
-                                icon = Icons.Filled.HighQuality,
-                                accentColor = MaterialTheme.colorScheme.secondary,
-                                testTag = "home_mix_lossless",
-                                onClick = { onOpenSmartPlaylist(SmartPlaylistType.LOSSLESS_VAULT) }
-                            )
-                        }
-                        item(key = "mix_unplayed") {
-                            HomeMixCard(
-                                title = stringResource(R.string.playlist_unplayed_gems),
-                                count = libraryState.unplayedGemsTracks.size,
-                                icon = Icons.Filled.AutoAwesome,
-                                accentColor = MaterialTheme.colorScheme.tertiary,
-                                testTag = "home_mix_unplayed",
-                                onClick = { onOpenSmartPlaylist(SmartPlaylistType.UNPLAYED_GEMS) }
-                            )
-                        }
-                        item(key = "mix_most_played") {
-                            HomeMixCard(
-                                title = stringResource(R.string.playlist_most_played),
-                                count = libraryState.mostPlayedTracks.size,
-                                icon = Icons.AutoMirrored.Filled.TrendingUp,
-                                accentColor = MaterialTheme.colorScheme.primary,
-                                testTag = "home_mix_most_played",
-                                onClick = { onOpenSmartPlaylist(SmartPlaylistType.MOST_PLAYED) }
-                            )
-                        }
-                        item(key = "mix_recent") {
-                            HomeMixCard(
-                                title = stringResource(R.string.playlist_recently_added),
-                                count = libraryState.recentlyAddedTracks.size,
-                                icon = Icons.Filled.History,
-                                accentColor = MaterialTheme.colorScheme.secondary,
-                                testTag = "home_mix_recent",
-                                onClick = { onOpenSmartPlaylist(SmartPlaylistType.RECENTLY_ADDED) }
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (libraryState.recentlyPlayed.isNotEmpty()) {
-                item {
-                    SectionHeader(
-                        title = stringResource(R.string.home_recently_played),
-                        actionLabel = "See All",
-                        onAction = onNavigateToTracks
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        itemsIndexed(
-                            libraryState.recentlyPlayed,
-                            key = { _, item -> "recent_${item.id}" }
-                        ) { index, track ->
-                            RecentTrackCard(
-                                track = track,
-                                isCurrent = track.id == currentTrackId,
-                                onClick = { onPlayTracks(libraryState.recentlyPlayed, index) }
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (libraryState.favoriteTracks.isNotEmpty()) {
-                item {
-                    SectionHeader(
-                        title = stringResource(R.string.home_favorites_mix),
-                        actionLabel = "${libraryState.favoriteTracks.size} tracks",
-                        onAction = { onPlayTracks(libraryState.favoriteTracks, 0) }
-                    )
-                }
-                itemsIndexed(
-                    libraryState.favoriteTracks.take(5),
-                    key = { _, item -> "fav_${item.id}" }
-                ) { index, track ->
-                    TrackRowItem(
-                        track = track,
-                        isCurrentTrack = track.id == currentTrackId,
-                        isPlaying = isPlaying && track.id == currentTrackId,
-                        onClick = { onPlayTracks(libraryState.favoriteTracks, index) },
-                        onToggleFavorite = { onToggleFavorite(track) },
-                        onMoreClick = { onTrackMoreClick(track) },
-                        onSwipeQueueNext = onSwipeQueueNext?.let { fn -> { fn(track) } },
-                        onSwipeSecondaryAction = { onToggleFavorite(track) }
-                    )
-                }
-            }
-
-            if (libraryState.folders.isNotEmpty()) {
-                item {
-                    SectionHeader(title = stringResource(R.string.home_folders_overview))
-                    Spacer(modifier = Modifier.height(10.dp))
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(libraryState.folders, key = { "folder_${it.name}" }) { folder ->
-                            Surface(
-                                color = MaterialTheme.colorScheme.surface,
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                shape = RoundedCornerShape(18.dp),
+            orderedVisibleSections.forEach { sectionKey ->
+                when (sectionKey) {
+                    HomeSectionKey.QUICK_ACTIONS -> {
+                        item(key = "section_quick_actions") {
+                            Row(
                                 modifier = Modifier
-                                    .width(170.dp)
-                                    .border(
-                                        1.dp,
-                                        MaterialTheme.colorScheme.outlineVariant,
-                                        RoundedCornerShape(18.dp)
-                                    )
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .clickable { onOpenFolder(folder.name) }
-                                    .testTag("home_folder_${folder.name}")
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                QuickStudioChip(
+                                    icon = Icons.Filled.Shuffle,
+                                    label = stringResource(R.string.action_shuffle_all),
+                                    accentColor = MaterialTheme.colorScheme.primary,
+                                    testTag = "home_chip_shuffle",
+                                    onClick = onShuffleAll
+                                )
+                                QuickStudioChip(
+                                    icon = Icons.Filled.AudioFile,
+                                    label = stringResource(R.string.action_import_audio_files),
+                                    accentColor = MaterialTheme.colorScheme.secondary,
+                                    testTag = "home_chip_import",
+                                    onClick = onImportAudioFiles
+                                )
+                                QuickStudioChip(
+                                    icon = Icons.Filled.Equalizer,
+                                    label = stringResource(R.string.action_equalizer),
+                                    accentColor = MaterialTheme.colorScheme.tertiary,
+                                    testTag = "home_chip_eq",
+                                    onClick = onOpenEqualizer
+                                )
+                                QuickStudioChip(
+                                    icon = Icons.Filled.Timer,
+                                    label = if (sleepTimer.isActive) {
+                                        if (sleepTimer.stopAfterCurrentTrack) "End of Track"
+                                        else formatDurationMs(sleepTimer.remainingMs)
+                                    } else {
+                                        stringResource(R.string.action_sleep_timer)
+                                    },
+                                    accentColor = if (sleepTimer.isActive) {
+                                        MaterialTheme.colorScheme.secondary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    testTag = "home_chip_sleep",
+                                    onClick = onOpenSleepTimer
+                                )
+                                QuickStudioChip(
+                                    icon = Icons.Filled.DirectionsCar,
+                                    label = stringResource(R.string.drive_mode_label),
+                                    accentColor = MaterialTheme.colorScheme.primary,
+                                    testTag = "home_chip_drive_mode",
+                                    onClick = onOpenDriveMode
+                                )
+                            }
+                        }
+                    }
+
+                    HomeSectionKey.QUICK_RESUME -> {
+                        if (quickResumeCandidate != null) {
+                            item(key = "section_quick_resume") {
+                                val displayPos = if (quickResumeCandidate.id == currentTrackId && currentPositionMs > 0L) {
+                                    currentPositionMs
+                                } else {
+                                    quickResumeCandidate.resumePositionMs
+                                }
+                                QuickResumeCard(
+                                    track = quickResumeCandidate,
+                                    savedPositionMs = displayPos,
+                                    isPlaying = isPlaying && quickResumeCandidate.id == currentTrackId,
+                                    onResume = {
+                                        if (onResumeQuickTrack != null) {
+                                            onResumeQuickTrack(quickResumeCandidate)
+                                        } else {
+                                            onPlayTracks(listOf(quickResumeCandidate), 0)
+                                        }
+                                    },
+                                    modifier = Modifier.padding(horizontal = 16.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    HomeSectionKey.SMART_MIXES -> {
+                        if (libraryState.allTracks.isNotEmpty()) {
+                            item(key = "section_smart_mixes") {
+                                SectionHeader(title = "Smart Auto-Mixes")
+                                Spacer(modifier = Modifier.height(10.dp))
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.FolderOpen,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.secondary
-                                    )
-                                    Text(
-                                        text = folder.name,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "${folder.trackCount} tracks • ${formatDurationMs(folder.totalDurationMs)}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    item(key = "mix_lossless") {
+                                        HomeMixCard(
+                                            title = stringResource(R.string.playlist_lossless_vault),
+                                            count = libraryState.losslessVaultTracks.size,
+                                            icon = Icons.Filled.HighQuality,
+                                            accentColor = MaterialTheme.colorScheme.secondary,
+                                            testTag = "home_mix_lossless",
+                                            onClick = { onOpenSmartPlaylist(SmartPlaylistType.LOSSLESS_VAULT) }
+                                        )
+                                    }
+                                    item(key = "mix_unplayed") {
+                                        HomeMixCard(
+                                            title = stringResource(R.string.playlist_unplayed_gems),
+                                            count = libraryState.unplayedGemsTracks.size,
+                                            icon = Icons.Filled.AutoAwesome,
+                                            accentColor = MaterialTheme.colorScheme.tertiary,
+                                            testTag = "home_mix_unplayed",
+                                            onClick = { onOpenSmartPlaylist(SmartPlaylistType.UNPLAYED_GEMS) }
+                                        )
+                                    }
+                                    item(key = "mix_most_played") {
+                                        HomeMixCard(
+                                            title = stringResource(R.string.playlist_most_played),
+                                            count = libraryState.mostPlayedTracks.size,
+                                            icon = Icons.AutoMirrored.Filled.TrendingUp,
+                                            accentColor = MaterialTheme.colorScheme.primary,
+                                            testTag = "home_mix_most_played",
+                                            onClick = { onOpenSmartPlaylist(SmartPlaylistType.MOST_PLAYED) }
+                                        )
+                                    }
+                                    item(key = "mix_recent") {
+                                        HomeMixCard(
+                                            title = stringResource(R.string.playlist_recently_added),
+                                            count = libraryState.recentlyAddedTracks.size,
+                                            icon = Icons.Filled.History,
+                                            accentColor = MaterialTheme.colorScheme.secondary,
+                                            testTag = "home_mix_recent",
+                                            onClick = { onOpenSmartPlaylist(SmartPlaylistType.RECENTLY_ADDED) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    HomeSectionKey.INSIGHTS -> {
+                        if (libraryState.allTracks.isNotEmpty()) {
+                            item(key = "section_insights") {
+                                ListeningInsightsCard(
+                                    insights = libraryState.insights,
+                                    onOpenDetails = onOpenInsights,
+                                    modifier = Modifier.padding(horizontal = 16.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    HomeSectionKey.RECENTLY_PLAYED -> {
+                        if (libraryState.recentlyPlayed.isNotEmpty()) {
+                            item(key = "section_recently_played") {
+                                SectionHeader(
+                                    title = stringResource(R.string.home_recently_played),
+                                    actionLabel = "See All",
+                                    onAction = onNavigateToTracks
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    itemsIndexed(
+                                        libraryState.recentlyPlayed,
+                                        key = { _, item -> "recent_${item.id}" }
+                                    ) { index, track ->
+                                        RecentTrackCard(
+                                            track = track,
+                                            isCurrent = track.id == currentTrackId,
+                                            onClick = { onPlayTracks(libraryState.recentlyPlayed, index) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    HomeSectionKey.FAVORITES_MIX -> {
+                        if (libraryState.favoriteTracks.isNotEmpty()) {
+                            item(key = "section_favorites_header") {
+                                SectionHeader(
+                                    title = stringResource(R.string.home_favorites_mix),
+                                    actionLabel = "${libraryState.favoriteTracks.size} tracks",
+                                    onAction = { onPlayTracks(libraryState.favoriteTracks, 0) }
+                                )
+                            }
+                            itemsIndexed(
+                                libraryState.favoriteTracks.take(5),
+                                key = { _, item -> "fav_${item.id}" }
+                            ) { index, track ->
+                                TrackRowItem(
+                                    track = track,
+                                    isCurrentTrack = track.id == currentTrackId,
+                                    isPlaying = isPlaying && track.id == currentTrackId,
+                                    onClick = { onPlayTracks(libraryState.favoriteTracks, index) },
+                                    onToggleFavorite = { onToggleFavorite(track) },
+                                    onMoreClick = { onTrackMoreClick(track) },
+                                    onSwipeQueueNext = onSwipeQueueNext?.let { fn -> { fn(track) } },
+                                    onSwipeSecondaryAction = { onToggleFavorite(track) }
+                                )
+                            }
+                        }
+                    }
+
+                    HomeSectionKey.FOLDERS -> {
+                        if (libraryState.folders.isNotEmpty()) {
+                            item(key = "section_folders") {
+                                SectionHeader(title = stringResource(R.string.home_folders_overview))
+                                Spacer(modifier = Modifier.height(10.dp))
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    items(libraryState.folders, key = { "folder_${it.name}" }) { folder ->
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surface,
+                                            contentColor = MaterialTheme.colorScheme.onSurface,
+                                            shape = RoundedCornerShape(18.dp),
+                                            modifier = Modifier
+                                                .width(170.dp)
+                                                .border(
+                                                    1.dp,
+                                                    MaterialTheme.colorScheme.outlineVariant,
+                                                    RoundedCornerShape(18.dp)
+                                                )
+                                                .clip(RoundedCornerShape(18.dp))
+                                                .clickable { onOpenFolder(folder.name) }
+                                                .testTag("home_folder_${folder.name}")
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(14.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.FolderOpen,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.secondary
+                                                )
+                                                Text(
+                                                    text = folder.name,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "${folder.trackCount} tracks • ${formatDurationMs(folder.totalDurationMs)}",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -377,6 +507,83 @@ fun HomeScreen(
                         onSwipeSecondaryAction = { onToggleFavorite(track) }
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickResumeCard(
+    track: AudioTrack,
+    savedPositionMs: Long,
+    isPlaying: Boolean,
+    onResume: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shape = RoundedCornerShape(18.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onResume)
+            .testTag("home_quick_resume_card")
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            TrackArtwork(
+                albumArtUri = track.albumArtUri,
+                size = 56.dp,
+                shape = RoundedCornerShape(12.dp)
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.home_quick_resume_title),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = track.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val posSuffix = if (savedPositionMs > 0L) {
+                    " • ${formatDurationMs(savedPositionMs)} / ${formatDurationMs(track.durationMs)}"
+                } else {
+                    " • ${formatDurationMs(track.durationMs)}"
+                }
+                Text(
+                    text = "${track.artist}$posSuffix",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+                    .clickable(onClick = onResume)
+                    .testTag("home_quick_resume_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.PlayArrow,
+                    contentDescription = if (isPlaying) "Playing" else "Resume",
+                    tint = MaterialTheme.colorScheme.onPrimary
+                )
             }
         }
     }

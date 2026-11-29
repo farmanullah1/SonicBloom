@@ -92,9 +92,84 @@ interface SonicBloomDao {
     @Query("DELETE FROM custom_eq_presets WHERE name = :name")
     suspend fun deleteCustomEqPreset(name: String)
 
+    @Query("SELECT * FROM waveform_peaks")
+    fun observeAllWaveformPeaks(): Flow<List<WaveformPeakEntity>>
+
+    @Query("SELECT trackId FROM waveform_peaks")
+    suspend fun getCachedWaveformTrackIds(): List<String>
+
     @Query("SELECT * FROM waveform_peaks WHERE trackId = :trackId LIMIT 1")
     suspend fun getWaveformPeak(trackId: String): WaveformPeakEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertWaveformPeak(entity: WaveformPeakEntity)
+
+    @Query("UPDATE track_lyrics SET offsetMs = :offsetMs WHERE trackId = :trackId")
+    suspend fun updateLyricsOffset(trackId: String, offsetMs: Int)
+
+    @Query("SELECT * FROM playlist_tracks WHERE playlistId = :playlistId ORDER BY position ASC, addedAt ASC")
+    suspend fun getPlaylistTracksSnapshot(playlistId: Long): List<PlaylistTrackCrossRef>
+
+    @Query("SELECT * FROM track_bookmarks WHERE trackId = :trackId ORDER BY positionMs ASC, createdAt ASC")
+    fun observeBookmarksForTrack(trackId: String): Flow<List<TrackBookmarkEntity>>
+
+    @Query("SELECT * FROM track_bookmarks ORDER BY trackId ASC, positionMs ASC")
+    suspend fun getAllBookmarksSnapshot(): List<TrackBookmarkEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertBookmark(entity: TrackBookmarkEntity): Long
+
+    @Query("DELETE FROM track_bookmarks WHERE id = :bookmarkId")
+    suspend fun deleteBookmark(bookmarkId: Long)
+
+    @Query("SELECT * FROM track_lyrics")
+    suspend fun getAllLyricsSnapshot(): List<TrackLyricsEntity>
+
+    @Query("SELECT * FROM track_annotations")
+    fun observeTrackAnnotations(): Flow<List<TrackAnnotationEntity>>
+
+    @Query("SELECT * FROM track_annotations WHERE trackId = :trackId LIMIT 1")
+    suspend fun getTrackAnnotation(trackId: String): TrackAnnotationEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTrackAnnotation(entity: TrackAnnotationEntity)
+
+    @Query("SELECT * FROM track_annotations")
+    suspend fun getAllTrackAnnotationsSnapshot(): List<TrackAnnotationEntity>
+
+    @Query("SELECT * FROM custom_smart_playlists ORDER BY createdAt DESC")
+    fun observeCustomSmartPlaylists(): Flow<List<CustomSmartPlaylistEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCustomSmartPlaylist(entity: CustomSmartPlaylistEntity): Long
+
+    @Query("DELETE FROM custom_smart_playlists WHERE id = :id")
+    suspend fun deleteCustomSmartPlaylist(id: Long)
+
+    @Query("SELECT * FROM custom_smart_playlists ORDER BY createdAt DESC")
+    suspend fun getAllCustomSmartPlaylistsSnapshot(): List<CustomSmartPlaylistEntity>
+
+    @Query("SELECT * FROM daily_listening_stats ORDER BY epochDay ASC")
+    fun observeDailyListeningStats(): Flow<List<DailyListeningStatEntity>>
+
+    @Query("SELECT * FROM daily_listening_stats WHERE epochDay = :epochDay LIMIT 1")
+    suspend fun getDailyListeningStat(epochDay: Long): DailyListeningStatEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertDailyListeningStat(entity: DailyListeningStatEntity)
+
+    @Query("SELECT * FROM daily_listening_stats ORDER BY epochDay ASC")
+    suspend fun getAllDailyListeningStatsSnapshot(): List<DailyListeningStatEntity>
+
+    @Query("SELECT * FROM device_eq_profiles")
+    fun observeDeviceEqProfiles(): Flow<List<DeviceEqProfileEntity>>
+
+    @Query("SELECT * FROM device_eq_profiles WHERE routeType = :routeType LIMIT 1")
+    suspend fun getDeviceEqProfile(routeType: String): DeviceEqProfileEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertDeviceEqProfile(entity: DeviceEqProfileEntity)
+
+    @Query("SELECT * FROM device_eq_profiles")
+    suspend fun getAllDeviceEqProfilesSnapshot(): List<DeviceEqProfileEntity>
 }

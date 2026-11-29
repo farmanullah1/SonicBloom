@@ -70,6 +70,7 @@
     <string name="browse_tab_albums">Albums</string>
     <string name="browse_tab_artists">Artists</string>
     <string name="browse_tab_folders">Folders</string>
+    <string name="browse_tab_genres">Genres</string>
 
     <string name="playlist_liked_songs">Liked Songs</string>
     <string name="playlist_most_played">Most Played</string>
@@ -85,11 +86,15 @@
     <string name="lyrics_import_lrc">Import .lrc File</string>
     <string name="lyrics_empty_title">No lyrics attached yet</string>
     <string name="lyrics_empty_subtitle">Embedded ID3 lyrics appear automatically, or import a synced .lrc file for this track.</string>
+    <string name="lyrics_timing_offset">Timing Offset</string>
+    <string name="lyrics_offset_reset">Reset</string>
     <string name="action_select_tracks">Select</string>
     <string name="action_select_all">All</string>
     <string name="action_swipe_queue">Queue Next</string>
     <string name="action_swipe_like">Like</string>
     <string name="action_swipe_remove">Remove</string>
+    <string name="action_save_queue_playlist">Save as Playlist</string>
+    <string name="action_jump_to_playing">Jump to Playing</string>
     <string name="ab_loop_idle">A–B Loop</string>
     <string name="ab_loop_set_b">Tap for B</string>
 
@@ -100,6 +105,7 @@
     <string name="equalizer_title">Studio Equalizer</string>
     <string name="equalizer_bass_boost">Bass Boost</string>
     <string name="equalizer_virtualizer">Spatial Virtualizer</string>
+    <string name="equalizer_stereo_balance">Stereo L–R Balance</string>
     <string name="equalizer_save_preset">Save Preset</string>
     <string name="equalizer_unavailable">Hardware equalizer bands become available once an audio track begins playing on this device.</string>
     <string name="sleep_timer_title">Sleep Timer</string>
@@ -112,12 +118,27 @@
     <string name="theme_system">System</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
+    <string name="settings_material_you">Material You Wallpaper Colors</string>
+    <string name="settings_studio_accent">Studio Accent Palette</string>
     <string name="settings_audio_engine">Audio Engine</string>
     <string name="settings_crossfade">Crossfade</string>
     <string name="settings_normalization">Volume Normalization</string>
+    <string name="settings_bluetooth_autoplay">Bluetooth / Headset Auto-Play</string>
     <string name="settings_library_filters">Library Filters</string>
     <string name="settings_min_duration">Minimum Track Length</string>
     <string name="settings_excluded_folders">Excluded Folders</string>
+
+    <string name="insights_title">Listening Insights</string>
+    <string name="insights_see_details">View Breakdown</string>
+    <string name="insights_top_tracks">Top Played Tracks</string>
+    <string name="insights_top_artists">Top Artists</string>
+    <string name="insights_format_mix">Codec &amp; Quality Mix</string>
+
+    <string name="drive_mode_label">Drive Mode</string>
+    <string name="drive_mode_exit">Exit Drive Mode</string>
+    <string name="keep_screen_on_label">Keep Screen On</string>
+    <string name="skip_silence_label">Skip Silence</string>
+    <string name="pitch_control_label">Pitch Shift</string>
 
     <string name="cd_play_pause">Play or pause</string>
     <string name="cd_previous_track">Previous track</string>
@@ -136,4 +157,108 @@
     <string name="cd_sleep_timer">Open sleep timer</string>
     <string name="cd_theme_toggle">Switch theme appearance</string>
     <string name="cd_studio_settings">Open studio settings</string>
+    <string name="cd_drive_mode">Open Drive Mode</string>
+    <string name="cd_keep_screen_on">Toggle Keep Screen On</string>
+    <string name="cd_global_search">Open global search</string>
+    <string name="cd_bookmarks">Open track bookmarks</string>
+
+    <string name="equalizer_preamp">Preamp Gain</string>
+    <string name="equalizer_mono_downmix">Mono Audio Downmix</string>
+    <string name="sleep_timer_fade_out">Fade Out (15s)</string>
+    <string name="infinite_radio_label">Infinite Radio Auto-Mix</string>
+    <string name="infinite_radio_subtitle">Auto-queue similar tracks when playback reaches the end</string>
+    <string name="shake_to_skip_label">Shake to Skip Track</string>
+    <string name="shake_to_skip_subtitle">Gently shake your phone during playback to jump to the next track</string>
+
+    <string name="stage_mode_cover">Cover</string>
+    <string name="stage_mode_vinyl">Vinyl</string>
+    <string name="stage_mode_spectrum">Spectrum</string>
+
+    <string name="bookmarks_title">Track Bookmarks</string>
+    <string name="bookmarks_add_here">Drop Bookmark Here</string>
+    <string name="bookmarks_empty">No bookmarks saved for this track yet.</string>
+    <string name="bookmarks_empty_title">No bookmarks saved yet</string>
+    <string name="bookmarks_empty_subtitle">Tap the timestamp button above to mark drops, solos, or mix transitions.</string>
+    <string name="bookmarks_note_hint">Section note (optional)</string>
+
+    <string name="global_search_title">Studio Search</string>
+    <string name="global_search_hint">Search tracks, albums, artists, genres, playlists…</string>
+    <string name="recent_searches_label">Recent Searches</string>
+    <string name="global_search_recent">Recent Searches</string>
+    <string name="global_search_clear_recent">Clear</string>
+
+    <string name="action_choose_artwork">Choose Cover Art</string>
+    <string name="action_reset_artwork">Reset Cover Art</string>
+    <string name="action_batch_edit_tags">Batch Edit Tags</string>
+    <string name="batch_edit_tags_title">Edit Tags (%1$d tracks)</string>
+    <string name="duplicates_title">Duplicate Track Finder</string>
+    <string name="duplicates_empty">No duplicate audio files detected across folders.</string>
+    <string name="duplicates_empty_title">No duplicate tracks found</string>
+    <string name="duplicates_empty_subtitle">Your audio folders have no matching duplicate copies.</string>
+    <string name="duplicates_exclude_folder">Hide Folder</string>
+
+    <string name="backup_title">Library JSON Backup</string>
+    <string name="backup_subtitle">Export or restore playlists, favorites, EQ presets, lyrics, bookmarks, and tag edits.</string>
+    <string name="backup_export">Export JSON</string>
+    <string name="backup_restore">Restore JSON</string>
+    <string name="backup_export_json">Export JSON Backup</string>
+    <string name="backup_import_json">Restore JSON Backup</string>
+
+    <string name="shortcut_favorites_short">Favorites</string>
+    <string name="shortcut_favorites_long">Play Liked Songs</string>
+    <string name="shortcut_shuffle_short">Shuffle</string>
+    <string name="shortcut_shuffle_long">Shuffle Library</string>
+
+    <string name="equalizer_10band_title">Studio 10-Band DSP EQ</string>
+    <string name="equalizer_10band_subtitle">Precision biquad equalizer active across all routes</string>
+    <string name="equalizer_stereo_width">Stereo Width</string>
+    <string name="equalizer_reset_dsp">Flat DSP</string>
+    <string name="equalizer_output_routes">Output Route Profile</string>
+    <string name="equalizer_auto_switch_route">Auto-Switch by Output Device</string>
+    <string name="equalizer_auto_switch_subtitle">Automatically applies saved Speaker, Wired, or Bluetooth profiles</string>
+    <string name="equalizer_save_route_profile">Save Route</string>
+
+    <string name="queue_history_title">Session History</string>
+    <string name="queue_history_clear">Clear</string>
+
+    <string name="settings_zero_gap_album">Zero-Gap Album Mode</string>
+    <string name="settings_zero_gap_subtitle">Skip crossfade between consecutive tracks from the same album</string>
+    <string name="settings_soft_fade_in">Soft Fade-In on Resume</string>
+    <string name="settings_soft_fade_subtitle">Smoothly ramp volume over 350ms when resuming playback</string>
+    <string name="settings_customize_home">Customize Home Layout</string>
+    <string name="settings_customize_home_subtitle">Reorder or toggle sections shown on your Home screen</string>
+
+    <string name="smart_mix_new">New Smart Mix</string>
+    <string name="smart_mix_builder_title">Smart Mix Rule Builder</string>
+    <string name="smart_mix_name_hint">Smart Mix name</string>
+    <string name="smart_mix_add_rule">Add Rule</string>
+    <string name="smart_mix_match_all">Match All (AND)</string>
+    <string name="smart_mix_match_any">Match Any (OR)</string>
+
+    <string name="lyrics_sync_studio">Sync Studio</string>
+    <string name="lyrics_studio_title">Lyrics &amp; Sync Studio</string>
+    <string name="lyrics_studio_tab_edit">Edit Text</string>
+    <string name="lyrics_studio_tab_sync">Tap to Sync</string>
+    <string name="lyrics_studio_stamp_next">Stamp Next Line</string>
+    <string name="lyrics_studio_undo">Undo</string>
+    <string name="lyrics_studio_export">Export .lrc</string>
+
+    <string name="track_rating_label">Star Rating</string>
+    <string name="track_mood_tags_label">Mood Tags</string>
+    <string name="track_mood_custom_hint">Add mood tag…</string>
+
+    <string name="insights_streak_current">Day Streak</string>
+    <string name="insights_streak_best">Best Streak</string>
+    <string name="insights_heatmap_title">12-Week Activity</string>
+    <string name="insights_weekly_title">Last 7 Days</string>
+
+    <string name="home_quick_resume_title">Continue Listening</string>
+    <string name="home_customize_button">Customize</string>
+    <string name="home_customize_title">Customize Home Sections</string>
+    <string name="home_customize_reset">Reset Default</string>
+
+    <string name="np_start_over">Start Over</string>
+    <string name="np_resume_prompt">Resumed from saved position</string>
+    <string name="cd_output_route">Active audio output route</string>
+    <string name="cd_stage_fullscreen">Toggle full-bleed stage mode</string>
 </resources>

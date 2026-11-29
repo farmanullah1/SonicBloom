@@ -22,10 +22,19 @@ data class AlbumDetailRoute(val albumKey: String)
 data class ArtistDetailRoute(val artistName: String)
 
 @Serializable
-data class FolderDetailRoute(val folderName: String)
+data class FolderDetailRoute(
+    val folderName: String,
+    val relativePath: String = ""
+)
+
+@Serializable
+data class GenreDetailRoute(val genreName: String)
 
 @Serializable
 data class PlaylistDetailRoute(
     val playlistId: Long = -1L,
     val smartType: SmartPlaylistType? = null
 )
+
+@Serializable
+data class CustomSmartPlaylistDetailRoute(val playlistId: Long)

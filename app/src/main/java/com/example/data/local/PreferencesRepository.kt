@@ -10,9 +10,13 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.model.ArtworkStageMode
+import com.example.data.model.HomeSectionConfig
 import com.example.data.model.RepeatModeOption
+import com.example.data.model.StudioAccentPreset
 import com.example.data.model.ThemeMode
 import com.example.data.model.TrackSortOption
+import com.example.data.model.defaultHomeLayout
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
@@ -27,6 +31,9 @@ private val Context.sonicBloomDataStore: DataStore<Preferences> by preferencesDa
 
 data class PlayerPreferences(
     val playbackSpeed: Float = 1.0f,
+    val playbackPitch: Float = 1.0f,
+    val skipSilenceEnabled: Boolean = false,
+    val stereoBalance: Float = 0.0f,
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatModeOption = RepeatModeOption.OFF,
     val eqEnabled: Boolean = false,
@@ -34,12 +41,29 @@ data class PlayerPreferences(
     val bassBoostStrength: Int = 0,
     val virtualizerStrength: Int = 0,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val useMaterialYou: Boolean = false,
+    val studioAccentPreset: StudioAccentPreset = StudioAccentPreset.CORAL,
     val sortOption: TrackSortOption = TrackSortOption.TITLE,
     val sortAscending: Boolean = true,
     val crossfadeSeconds: Int = 0,
     val volumeNormalizationEnabled: Boolean = false,
     val minTrackDurationSec: Int = 0,
-    val excludedFolders: Set<String> = emptySet()
+    val excludedFolders: Set<String> = emptySet(),
+    val bluetoothAutoPlayEnabled: Boolean = false,
+    val keepScreenOnNowPlaying: Boolean = false,
+    val preampGainDb: Float = 0.0f,
+    val monoDownmixEnabled: Boolean = false,
+    val artworkStageMode: ArtworkStageMode = ArtworkStageMode.COVER,
+    val sleepTimerFadeOut: Boolean = true,
+    val infiniteRadioEnabled: Boolean = false,
+    val shakeToSkipEnabled: Boolean = false,
+    val recentSearchQueries: List<String> = emptyList(),
+    val dspBandLevelsMb: List<Int> = List(10) { 0 },
+    val stereoWidth: Float = 1.0f,
+    val autoSwitchDeviceEq: Boolean = true,
+    val zeroGapAlbumMode: Boolean = true,
+    val softResumeFadeIn: Boolean = true,
+    val homeLayoutConfig: List<HomeSectionConfig> = defaultHomeLayout()
 )
 
 data class PlaybackSessionSnapshot(
@@ -56,6 +80,9 @@ class PreferencesRepository(private val context: Context) {
 
     private object Keys {
         val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
+        val PLAYBACK_PITCH = floatPreferencesKey("playback_pitch")
+        val SKIP_SILENCE = booleanPreferencesKey("skip_silence_enabled")
+        val STEREO_BALANCE = floatPreferencesKey("stereo_balance")
         val SHUFFLE_ENABLED = booleanPreferencesKey("shuffle_enabled")
         val REPEAT_MODE = stringPreferencesKey("repeat_mode")
         val EQ_ENABLED = booleanPreferencesKey("eq_enabled")
@@ -63,6 +90,8 @@ class PreferencesRepository(private val context: Context) {
         val BASS_BOOST = intPreferencesKey("bass_boost")
         val VIRTUALIZER_STRENGTH = intPreferencesKey("virtualizer_strength")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val USE_MATERIAL_YOU = booleanPreferencesKey("use_material_you")
+        val STUDIO_ACCENT_PRESET = stringPreferencesKey("studio_accent_preset")
         val SORT_OPTION = stringPreferencesKey("sort_option")
         val SORT_ASCENDING = booleanPreferencesKey("sort_ascending")
 
@@ -70,6 +99,21 @@ class PreferencesRepository(private val context: Context) {
         val VOLUME_NORMALIZATION = booleanPreferencesKey("volume_normalization")
         val MIN_TRACK_DURATION_SEC = intPreferencesKey("min_track_duration_sec")
         val EXCLUDED_FOLDERS = stringPreferencesKey("excluded_folders_json")
+        val BLUETOOTH_AUTO_PLAY = booleanPreferencesKey("bluetooth_auto_play_enabled")
+        val KEEP_SCREEN_ON_NOW_PLAYING = booleanPreferencesKey("keep_screen_on_now_playing")
+        val PREAMP_GAIN_DB = floatPreferencesKey("preamp_gain_db")
+        val MONO_DOWNMIX = booleanPreferencesKey("mono_downmix_enabled")
+        val ARTWORK_STAGE_MODE = stringPreferencesKey("artwork_stage_mode")
+        val SLEEP_TIMER_FADE_OUT = booleanPreferencesKey("sleep_timer_fade_out")
+        val INFINITE_RADIO = booleanPreferencesKey("infinite_radio_enabled")
+        val SHAKE_TO_SKIP = booleanPreferencesKey("shake_to_skip_enabled")
+        val RECENT_SEARCHES = stringPreferencesKey("recent_searches_json")
+        val DSP_BAND_LEVELS = stringPreferencesKey("dsp_band_levels_csv")
+        val STEREO_WIDTH = floatPreferencesKey("stereo_width")
+        val AUTO_SWITCH_DEVICE_EQ = booleanPreferencesKey("auto_switch_device_eq")
+        val ZERO_GAP_ALBUM_MODE = booleanPreferencesKey("zero_gap_album_mode")
+        val SOFT_RESUME_FADE_IN = booleanPreferencesKey("soft_resume_fade_in")
+        val HOME_LAYOUT_CONFIG = stringPreferencesKey("home_layout_config_json")
 
         val SESSION_QUEUE_IDS = stringPreferencesKey("session_queue_ids")
         val SESSION_CURRENT_INDEX = intPreferencesKey("session_current_index")
@@ -109,8 +153,48 @@ class PreferencesRepository(private val context: Context) {
                 emptySet()
             }
 
+            val accentPreset = runCatching {
+                StudioAccentPreset.valueOf(prefs[Keys.STUDIO_ACCENT_PRESET] ?: StudioAccentPreset.CORAL.name)
+            }.getOrDefault(StudioAccentPreset.CORAL)
+
+            val stageMode = runCatching {
+                ArtworkStageMode.valueOf(prefs[Keys.ARTWORK_STAGE_MODE] ?: ArtworkStageMode.COVER.name)
+            }.getOrDefault(ArtworkStageMode.COVER)
+
+            val rawRecentSearches = prefs[Keys.RECENT_SEARCHES].orEmpty()
+            val recentSearches = if (rawRecentSearches.isNotBlank()) {
+                runCatching { Json.decodeFromString<List<String>>(rawRecentSearches) }
+                    .getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+
+            val rawDspBands = prefs[Keys.DSP_BAND_LEVELS].orEmpty()
+            val dspBands = if (rawDspBands.isNotBlank()) {
+                val parsed = rawDspBands.split(',').mapNotNull { it.trim().toIntOrNull() }
+                if (parsed.size == 10) parsed else List(10) { idx -> parsed.getOrElse(idx) { 0 } }
+            } else {
+                List(10) { 0 }
+            }
+
+            val rawHomeLayout = prefs[Keys.HOME_LAYOUT_CONFIG].orEmpty()
+            val homeLayout = if (rawHomeLayout.isNotBlank()) {
+                runCatching { Json.decodeFromString<List<HomeSectionConfig>>(rawHomeLayout) }
+                    .getOrElse { defaultHomeLayout() }
+                    .let { saved ->
+                        val existingKeys = saved.map { it.key }.toSet()
+                        val missing = defaultHomeLayout().filterNot { existingKeys.contains(it.key) }
+                        (saved + missing).ifEmpty { defaultHomeLayout() }
+                    }
+            } else {
+                defaultHomeLayout()
+            }
+
             PlayerPreferences(
-                playbackSpeed = prefs[Keys.PLAYBACK_SPEED] ?: 1.0f,
+                playbackSpeed = (prefs[Keys.PLAYBACK_SPEED] ?: 1.0f).coerceIn(0.5f, 2.0f),
+                playbackPitch = (prefs[Keys.PLAYBACK_PITCH] ?: 1.0f).coerceIn(0.5f, 2.0f),
+                skipSilenceEnabled = prefs[Keys.SKIP_SILENCE] ?: false,
+                stereoBalance = (prefs[Keys.STEREO_BALANCE] ?: 0.0f).coerceIn(-1.0f, 1.0f),
                 shuffleEnabled = prefs[Keys.SHUFFLE_ENABLED] ?: false,
                 repeatMode = repeatMode,
                 eqEnabled = prefs[Keys.EQ_ENABLED] ?: false,
@@ -118,12 +202,29 @@ class PreferencesRepository(private val context: Context) {
                 bassBoostStrength = (prefs[Keys.BASS_BOOST] ?: 0).coerceIn(0, 1000),
                 virtualizerStrength = (prefs[Keys.VIRTUALIZER_STRENGTH] ?: 0).coerceIn(0, 1000),
                 themeMode = themeMode,
+                useMaterialYou = prefs[Keys.USE_MATERIAL_YOU] ?: false,
+                studioAccentPreset = accentPreset,
                 sortOption = sortOption,
                 sortAscending = prefs[Keys.SORT_ASCENDING] ?: true,
                 crossfadeSeconds = (prefs[Keys.CROSSFADE_SECONDS] ?: 0).coerceIn(0, 12),
                 volumeNormalizationEnabled = prefs[Keys.VOLUME_NORMALIZATION] ?: false,
                 minTrackDurationSec = (prefs[Keys.MIN_TRACK_DURATION_SEC] ?: 0).coerceAtLeast(0),
-                excludedFolders = excludedFolders
+                excludedFolders = excludedFolders,
+                bluetoothAutoPlayEnabled = prefs[Keys.BLUETOOTH_AUTO_PLAY] ?: false,
+                keepScreenOnNowPlaying = prefs[Keys.KEEP_SCREEN_ON_NOW_PLAYING] ?: false,
+                preampGainDb = (prefs[Keys.PREAMP_GAIN_DB] ?: 0.0f).coerceIn(-12.0f, 12.0f),
+                monoDownmixEnabled = prefs[Keys.MONO_DOWNMIX] ?: false,
+                artworkStageMode = stageMode,
+                sleepTimerFadeOut = prefs[Keys.SLEEP_TIMER_FADE_OUT] ?: true,
+                infiniteRadioEnabled = prefs[Keys.INFINITE_RADIO] ?: false,
+                shakeToSkipEnabled = prefs[Keys.SHAKE_TO_SKIP] ?: false,
+                recentSearchQueries = recentSearches,
+                dspBandLevelsMb = dspBands,
+                stereoWidth = (prefs[Keys.STEREO_WIDTH] ?: 1.0f).coerceIn(0.0f, 2.0f),
+                autoSwitchDeviceEq = prefs[Keys.AUTO_SWITCH_DEVICE_EQ] ?: true,
+                zeroGapAlbumMode = prefs[Keys.ZERO_GAP_ALBUM_MODE] ?: true,
+                softResumeFadeIn = prefs[Keys.SOFT_RESUME_FADE_IN] ?: true,
+                homeLayoutConfig = homeLayout
             )
         }
 
@@ -239,6 +340,141 @@ class PreferencesRepository(private val context: Context) {
         val encoded = Json.encodeToString(folders.toList().sorted())
         context.sonicBloomDataStore.edit {
             it[Keys.EXCLUDED_FOLDERS] = encoded
+        }
+    }
+
+    suspend fun setPlaybackPitch(pitch: Float) {
+        context.sonicBloomDataStore.edit {
+            it[Keys.PLAYBACK_PITCH] = pitch.coerceIn(0.5f, 2.0f)
+        }
+    }
+
+    suspend fun setSkipSilenceEnabled(enabled: Boolean) {
+        context.sonicBloomDataStore.edit {
+            it[Keys.SKIP_SILENCE] = enabled
+        }
+    }
+
+    suspend fun setStereoBalance(balance: Float) {
+        context.sonicBloomDataStore.edit {
+            it[Keys.STEREO_BALANCE] = balance.coerceIn(-1.0f, 1.0f)
+        }
+    }
+
+    suspend fun setUseMaterialYou(enabled: Boolean) {
+        context.sonicBloomDataStore.edit {
+            it[Keys.USE_MATERIAL_YOU] = enabled
+        }
+    }
+
+    suspend fun setStudioAccentPreset(preset: StudioAccentPreset) {
+        context.sonicBloomDataStore.edit {
+            it[Keys.STUDIO_ACCENT_PRESET] = preset.name
+        }
+    }
+
+    suspend fun setBluetoothAutoPlayEnabled(enabled: Boolean) {
+        context.sonicBloomDataStore.edit {
+            it[Keys.BLUETOOTH_AUTO_PLAY] = enabled
+        }
+    }
+
+    suspend fun setKeepScreenOnNowPlaying(enabled: Boolean) {
+        context.sonicBloomDataStore.edit {
+            it[Keys.KEEP_SCREEN_ON_NOW_PLAYING] = enabled
+        }
+    }
+
+    suspend fun setPreampGainDb(gainDb: Float) {
+        context.sonicBloomDataStore.edit {
+            it[Keys.PREAMP_GAIN_DB] = gainDb.coerceIn(-12.0f, 12.0f)
+        }
+    }
+
+    suspend fun setMonoDownmixEnabled(enabled: Boolean) {
+        context.sonicBloomDataStore.edit {
+            it[Keys.MONO_DOWNMIX] = enabled
+        }
+    }
+
+    suspend fun setArtworkStageMode(mode: ArtworkStageMode) {
+        context.sonicBloomDataStore.edit {
+            it[Keys.ARTWORK_STAGE_MODE] = mode.name
+        }
+    }
+
+    suspend fun setSleepTimerFadeOut(enabled: Boolean) {
+        context.sonicBloomDataStore.edit {
+            it[Keys.SLEEP_TIMER_FADE_OUT] = enabled
+        }
+    }
+
+    suspend fun setInfiniteRadioEnabled(enabled: Boolean) {
+        context.sonicBloomDataStore.edit {
+            it[Keys.INFINITE_RADIO] = enabled
+        }
+    }
+
+    suspend fun setShakeToSkipEnabled(enabled: Boolean) {
+        context.sonicBloomDataStore.edit {
+            it[Keys.SHAKE_TO_SKIP] = enabled
+        }
+    }
+
+    suspend fun addRecentSearchQuery(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) return
+        context.sonicBloomDataStore.edit { prefs ->
+            val current = prefs[Keys.RECENT_SEARCHES]?.let { raw ->
+                runCatching { Json.decodeFromString<List<String>>(raw) }.getOrDefault(emptyList())
+            }.orEmpty()
+            val updated = (listOf(trimmed) + current.filterNot { it.equals(trimmed, ignoreCase = true) })
+                .take(8)
+            prefs[Keys.RECENT_SEARCHES] = Json.encodeToString(updated)
+        }
+    }
+
+    suspend fun clearRecentSearchQueries() {
+        context.sonicBloomDataStore.edit { prefs ->
+            prefs.remove(Keys.RECENT_SEARCHES)
+        }
+    }
+
+    suspend fun setDspBandLevelsMb(levelsMb: List<Int>) {
+        val normalized = List(10) { idx -> levelsMb.getOrElse(idx) { 0 }.coerceIn(-1500, 1500) }
+        context.sonicBloomDataStore.edit {
+            it[Keys.DSP_BAND_LEVELS] = normalized.joinToString(",")
+        }
+    }
+
+    suspend fun setStereoWidth(width: Float) {
+        context.sonicBloomDataStore.edit {
+            it[Keys.STEREO_WIDTH] = width.coerceIn(0.0f, 2.0f)
+        }
+    }
+
+    suspend fun setAutoSwitchDeviceEq(enabled: Boolean) {
+        context.sonicBloomDataStore.edit {
+            it[Keys.AUTO_SWITCH_DEVICE_EQ] = enabled
+        }
+    }
+
+    suspend fun setZeroGapAlbumMode(enabled: Boolean) {
+        context.sonicBloomDataStore.edit {
+            it[Keys.ZERO_GAP_ALBUM_MODE] = enabled
+        }
+    }
+
+    suspend fun setSoftResumeFadeIn(enabled: Boolean) {
+        context.sonicBloomDataStore.edit {
+            it[Keys.SOFT_RESUME_FADE_IN] = enabled
+        }
+    }
+
+    suspend fun setHomeLayoutConfig(layout: List<HomeSectionConfig>) {
+        val encoded = Json.encodeToString(layout)
+        context.sonicBloomDataStore.edit {
+            it[Keys.HOME_LAYOUT_CONFIG] = encoded
         }
     }
 }

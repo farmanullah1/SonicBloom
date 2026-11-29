@@ -1,7 +1,12 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,7 +23,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -28,6 +36,7 @@ import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -53,12 +62,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import com.example.R
 import com.example.data.model.AudioTrack
 import com.example.data.model.TrackFilterOption
@@ -98,11 +115,19 @@ fun TracksScreen(
     onBatchAddToQueue: (List<AudioTrack>) -> Unit = {},
     onBatchOpenPlaylistPicker: () -> Unit = {},
     onSwipeQueueNext: ((AudioTrack) -> Unit)? = null,
-    onSwipeToggleFavorite: ((AudioTrack) -> Unit)? = null
+    onSwipeToggleFavorite: ((AudioTrack) -> Unit)? = null,
+    onOpenGlobalSearch: (() -> Unit)? = null,
+    onBatchEditTags: ((List<AudioTrack>) -> Unit)? = null
 ) {
     var sortMenuExpanded by remember { mutableStateOf(false) }
     var multiSelectToggle by remember { mutableStateOf(false) }
     val isSelectionMode = selectedTrackIds.isNotEmpty() || multiSelectToggle
+    val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
+    val playingIndex = remember(libraryState.filteredTracks, currentTrackId) {
+        if (currentTrackId == null) -1
+        else libraryState.filteredTracks.indexOfFirst { it.id == currentTrackId }
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         SonicBloomTopBar(
@@ -111,6 +136,7 @@ fun TracksScreen(
             themeMode = libraryState.themeMode,
             onCycleTheme = onCycleTheme,
             onOpenSettings = onOpenSettings,
+            onOpenGlobalSearch = onOpenGlobalSearch,
             trailingAction = {
                 Row {
                     IconButton(
@@ -398,6 +424,9 @@ fun TracksScreen(
                 onAddToPlaylist = {
                     onBatchOpenPlaylistPicker()
                 },
+                onEditTags = onBatchEditTags?.let { fn ->
+                    { fn(libraryState.filteredTracks) }
+                },
                 onClearSelection = {
                     multiSelectToggle = false
                     onClearSelection()
@@ -499,39 +528,227 @@ fun TracksScreen(
                 )
             }
         } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)
+            val showFastScroll = libraryState.filteredTracks.size >= 8 &&
+                (libraryState.sortOption == TrackSortOption.TITLE || libraryState.sortOption == TrackSortOption.ARTIST)
+            val sectionIndexMap = remember(libraryState.filteredTracks, libraryState.sortOption) {
+                val map = LinkedHashMap<Char, Int>()
+                libraryState.filteredTracks.forEachIndexed { idx, track ->
+                    val rawKey = when (libraryState.sortOption) {
+                        TrackSortOption.ARTIST -> track.artist
+                        else -> track.title
+                    }
+                    val first = rawKey.trim().firstOrNull()?.uppercaseChar()
+                    val bucket = if (first != null && first in 'A'..'Z') first else '#'
+                    if (!map.containsKey(bucket)) {
+                        map[bucket] = idx
+                    }
+                }
+                map
+            }
+            var activeScrollLetter by remember { mutableStateOf<Char?>(null) }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
             ) {
-                itemsIndexed(
-                    libraryState.filteredTracks,
-                    key = { _, item -> item.id }
-                ) { index, track ->
-                    val selected = selectedTrackIds.contains(track.id)
-                    TrackRowItem(
-                        track = track,
-                        isCurrentTrack = track.id == currentTrackId,
-                        isPlaying = isPlaying && track.id == currentTrackId,
-                        onClick = {
-                            if (isSelectionMode) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        top = 4.dp,
+                        bottom = if (playingIndex >= 0) 76.dp else 24.dp,
+                        end = if (showFastScroll) 26.dp else 0.dp
+                    )
+                ) {
+                    itemsIndexed(
+                        libraryState.filteredTracks,
+                        key = { _, item -> item.id }
+                    ) { index, track ->
+                        val selected = selectedTrackIds.contains(track.id)
+                        TrackRowItem(
+                            track = track,
+                            isCurrentTrack = track.id == currentTrackId,
+                            isPlaying = isPlaying && track.id == currentTrackId,
+                            onClick = {
+                                if (isSelectionMode) {
+                                    onToggleSelectTrack(track.id)
+                                } else {
+                                    onPlayTracks(libraryState.filteredTracks, index)
+                                }
+                            },
+                            onToggleFavorite = { onToggleFavorite(track) },
+                            onMoreClick = { onTrackMoreClick(track) },
+                            selectionMode = isSelectionMode,
+                            isSelected = selected,
+                            onLongPress = {
+                                multiSelectToggle = true
                                 onToggleSelectTrack(track.id)
-                            } else {
-                                onPlayTracks(libraryState.filteredTracks, index)
+                            },
+                            onSwipeQueueNext = onSwipeQueueNext?.let { fn -> { fn(track) } },
+                            onSwipeSecondaryAction = onSwipeToggleFavorite?.let { fn -> { fn(track) } }
+                        )
+                    }
+                }
+
+                if (showFastScroll && sectionIndexMap.isNotEmpty()) {
+                    AlphabetFastScrollRail(
+                        letters = sectionIndexMap.keys.toList(),
+                        activeLetter = activeScrollLetter,
+                        onSelectLetter = { letter ->
+                            activeScrollLetter = letter
+                            sectionIndexMap[letter]?.let { idx ->
+                                coroutineScope.launch { listState.scrollToItem(idx) }
                             }
                         },
-                        onToggleFavorite = { onToggleFavorite(track) },
-                        onMoreClick = { onTrackMoreClick(track) },
-                        selectionMode = isSelectionMode,
-                        isSelected = selected,
-                        onLongPress = {
-                            multiSelectToggle = true
-                            onToggleSelectTrack(track.id)
-                        },
-                        onSwipeQueueNext = onSwipeQueueNext?.let { fn -> { fn(track) } },
-                        onSwipeSecondaryAction = onSwipeToggleFavorite?.let { fn -> { fn(track) } }
+                        onDragFinished = { activeScrollLetter = null },
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(end = 2.dp, top = 8.dp, bottom = 8.dp)
                     )
                 }
+
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = activeScrollLetter != null,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 44.dp)
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        shape = CircleShape,
+                        shadowElevation = 6.dp,
+                        modifier = Modifier.size(52.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = activeScrollLetter?.toString().orEmpty(),
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                if (playingIndex >= 0) {
+                    FilledTonalButton(
+                        onClick = {
+                            coroutineScope.launch {
+                                listState.animateScrollToItem(playingIndex)
+                            }
+                        },
+                        shape = RoundedCornerShape(999.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = if (showFastScroll) 34.dp else 16.dp, bottom = 14.dp)
+                            .height(48.dp)
+                            .testTag("tracks_jump_to_playing_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.GraphicEq,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.action_jump_to_playing),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun AlphabetFastScrollRail(
+    letters: List<Char>,
+    activeLetter: Char?,
+    onSelectLetter: (Char) -> Unit,
+    onDragFinished: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptics = LocalHapticFeedback.current
+    val latestLetters by rememberUpdatedState(letters)
+    val latestSelect by rememberUpdatedState(onSelectLetter)
+    val latestFinish by rememberUpdatedState(onDragFinished)
+    var lastHapticLetter by remember { mutableStateOf<Char?>(null) }
+
+    fun letterAtOffset(y: Float, height: Int): Char? {
+        val list = latestLetters
+        if (list.isEmpty() || height <= 0) return null
+        val index = ((y / height.toFloat()) * list.size).toInt().coerceIn(0, list.lastIndex)
+        return list[index]
+    }
+
+    Column(
+        modifier = modifier
+            .width(24.dp)
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(999.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.86f))
+            .pointerInput(letters) {
+                detectTapGestures { offset ->
+                    letterAtOffset(offset.y, size.height)?.let { chosen ->
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        latestSelect(chosen)
+                        latestFinish()
+                    }
+                }
+            }
+            .pointerInput(letters) {
+                detectVerticalDragGestures(
+                    onDragStart = { offset ->
+                        letterAtOffset(offset.y, size.height)?.let { chosen ->
+                            lastHapticLetter = chosen
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            latestSelect(chosen)
+                        }
+                    },
+                    onVerticalDrag = { change, _ ->
+                        change.consume()
+                        letterAtOffset(change.position.y, size.height)?.let { chosen ->
+                            if (chosen != lastHapticLetter) {
+                                lastHapticLetter = chosen
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            latestSelect(chosen)
+                        }
+                    },
+                    onDragEnd = {
+                        lastHapticLetter = null
+                        latestFinish()
+                    },
+                    onDragCancel = {
+                        lastHapticLetter = null
+                        latestFinish()
+                    }
+                )
+            }
+            .padding(vertical = 4.dp)
+            .testTag("tracks_fast_scroll_rail"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceEvenly
+    ) {
+        letters.forEach { letter ->
+            val selected = letter == activeLetter
+            Text(
+                text = letter.toString(),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
         }
     }
 }

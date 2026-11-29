@@ -7,8 +7,11 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -51,6 +54,7 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -75,33 +79,48 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.example.MainActivity
 import com.example.R
 import com.example.data.model.AudioTrack
+import com.example.data.model.CustomSmartPlaylist
 import com.example.data.model.SmartPlaylistType
 import com.example.ui.components.AddToPlaylistDialog
+import com.example.ui.components.BatchTagEditorDialog
+import com.example.ui.components.DuplicateTracksSheet
 import com.example.ui.components.EqualizerBottomSheet
+import com.example.ui.components.GlobalSearchSheet
+import com.example.ui.components.HomeCustomizeDialog
+import com.example.ui.components.ListeningInsightsSheet
+import com.example.ui.components.LyricsSyncStudioSheet
 import com.example.ui.components.MiniPlayerBar
 import com.example.ui.components.MultiTrackPickerDialog
 import com.example.ui.components.PlaybackSpeedDialog
 import com.example.ui.components.QueueBottomSheet
 import com.example.ui.components.SleepTimerDialog
+import com.example.ui.components.SmartPlaylistBuilderSheet
 import com.example.ui.components.StudioSettingsSheet
+import com.example.ui.components.TrackBookmarksSheet
 import com.example.ui.components.TrackDetailsDialog
 import com.example.ui.components.TrackOptionsBottomSheet
 import com.example.ui.navigation.AlbumDetailRoute
 import com.example.ui.navigation.ArtistDetailRoute
 import com.example.ui.navigation.BrowseRoute
+import com.example.ui.navigation.CustomSmartPlaylistDetailRoute
 import com.example.ui.navigation.FolderDetailRoute
+import com.example.ui.navigation.GenreDetailRoute
 import com.example.ui.navigation.HomeRoute
 import com.example.ui.navigation.PlaylistDetailRoute
 import com.example.ui.navigation.PlaylistsRoute
 import com.example.ui.navigation.TracksRoute
 import com.example.ui.screens.BrowseScreen
 import com.example.ui.screens.CollectionDetailScreen
+import com.example.ui.screens.DriveModeScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.NowPlayingScreen
 import com.example.ui.screens.PlaylistsScreen
 import com.example.ui.screens.TracksScreen
+import com.example.ui.util.LyricsSyncCodec
+import com.example.ui.util.SyncStudioLine
 import com.example.ui.viewmodel.SonicBloomViewModel
 import com.example.ui.viewmodel.UiEvent
 
@@ -113,11 +132,14 @@ private data class TopNavItem<T : Any>(
     val testTag: String
 )
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun SonicBloomApp(
     viewModel: SonicBloomViewModel,
     incomingAudioUri: Uri? = null,
-    onConsumedIncomingUri: () -> Unit = {}
+    onConsumedIncomingUri: () -> Unit = {},
+    incomingShortcutAction: String? = null,
+    onConsumedShortcutAction: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val navController = rememberNavController()
@@ -131,6 +153,11 @@ fun SonicBloomApp(
     val currentTrackLyrics by viewModel.currentTrackLyrics.collectAsStateWithLifecycle()
     val currentWaveform by viewModel.currentWaveform.collectAsStateWithLifecycle()
     val selectedTrackIds by viewModel.selectedTrackIds.collectAsStateWithLifecycle()
+    val liveAudioMeter by viewModel.liveAudioMeter.collectAsStateWithLifecycle()
+    val globalSearchQuery by viewModel.globalSearchQuery.collectAsStateWithLifecycle()
+    val globalSearchResults by viewModel.globalSearchResults.collectAsStateWithLifecycle()
+    val currentTrackBookmarks by viewModel.currentTrackBookmarks.collectAsStateWithLifecycle()
+    val duplicateGroups by viewModel.duplicateGroups.collectAsStateWithLifecycle()
 
     var showNowPlaying by remember { mutableStateOf(false) }
     var showEqualizer by remember { mutableStateOf(false) }
@@ -138,14 +165,26 @@ fun SonicBloomApp(
     var showSpeedDialog by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
+    var showInsightsSheet by remember { mutableStateOf(false) }
+    var showDriveMode by remember { mutableStateOf(false) }
+    var showGlobalSearch by remember { mutableStateOf(false) }
+    var showBookmarksSheet by remember { mutableStateOf(false) }
+    var showDuplicateFinder by remember { mutableStateOf(false) }
+    var showCustomizeHome by remember { mutableStateOf(false) }
+    var showSmartPlaylistBuilder by remember { mutableStateOf(false) }
+    var editingSmartPlaylist by remember { mutableStateOf<CustomSmartPlaylist?>(null) }
+    var showLyricsStudio by remember { mutableStateOf(false) }
 
     var sheetTrack by remember { mutableStateOf<AudioTrack?>(null) }
     var sheetPlaylistId by remember { mutableStateOf<Long?>(null) }
     var addToPlaylistTrack by remember { mutableStateOf<AudioTrack?>(null) }
     var showBatchAddPlaylistDialog by remember { mutableStateOf(false) }
+    var batchTagPool by remember { mutableStateOf<List<AudioTrack>?>(null) }
     var detailsTrack by remember { mutableStateOf<AudioTrack?>(null) }
     var batchPickerPlaylistId by remember { mutableStateOf<Long?>(null) }
     var pendingExportPayload by remember { mutableStateOf<Pair<String, List<AudioTrack>>?>(null) }
+    var pendingLyricsExportPayload by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingCustomArtTracks by remember { mutableStateOf<List<AudioTrack>>(emptyList()) }
 
     LaunchedEffect(systemDark) {
         viewModel.updateSystemDarkTheme(systemDark)
@@ -216,6 +255,46 @@ fun SonicBloomApp(
         }
     )
 
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+        onResult = { uri ->
+            val targets = pendingCustomArtTracks
+            pendingCustomArtTracks = emptyList()
+            if (uri != null && targets.isNotEmpty()) {
+                viewModel.applyCustomArtworkForTracks(targets, uri)
+            }
+        }
+    )
+
+    val jsonBackupExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+        onResult = { uri ->
+            if (uri != null) {
+                viewModel.exportLibraryBackupJson(uri)
+            }
+        }
+    )
+
+    val jsonBackupImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = { uri ->
+            if (uri != null) {
+                viewModel.importLibraryBackupJson(uri)
+            }
+        }
+    )
+
+    val lrcExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain"),
+        onResult = { uri ->
+            val payload = pendingLyricsExportPayload
+            pendingLyricsExportPayload = null
+            if (uri != null && payload != null) {
+                viewModel.exportLyricsToUri(payload.second, uri)
+            }
+        }
+    )
+
     LaunchedEffect(Unit) {
         val hasAudio = ContextCompat.checkSelfPermission(
             context,
@@ -232,16 +311,50 @@ fun SonicBloomApp(
         }
     }
 
+    LaunchedEffect(incomingShortcutAction, libraryState.allTracks) {
+        when (incomingShortcutAction) {
+            MainActivity.SHORTCUT_DRIVE_MODE -> {
+                showDriveMode = true
+                onConsumedShortcutAction()
+            }
+            MainActivity.SHORTCUT_PLAY_FAVORITES -> {
+                if (!libraryState.isScanning) {
+                    val favs = libraryState.favoriteTracks
+                    if (favs.isNotEmpty()) {
+                        viewModel.playTracks(favs, 0)
+                        showNowPlaying = true
+                    } else if (libraryState.allTracks.isNotEmpty()) {
+                        viewModel.playTracks(libraryState.allTracks, 0)
+                    }
+                    onConsumedShortcutAction()
+                }
+            }
+            MainActivity.SHORTCUT_SHUFFLE_ALL -> {
+                if (!libraryState.isScanning) {
+                    if (libraryState.allTracks.isNotEmpty()) {
+                        viewModel.shuffleAll()
+                        showNowPlaying = true
+                    }
+                    onConsumedShortcutAction()
+                }
+            }
+            else -> Unit
+        }
+    }
+
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
             when (event) {
                 is UiEvent.ShowMessage -> {
                     snackbarHostState.currentSnackbarData?.dismiss()
-                    snackbarHostState.showSnackbar(
+                    val result = snackbarHostState.showSnackbar(
                         message = event.message,
                         actionLabel = event.actionLabel,
-                        duration = SnackbarDuration.Short
+                        duration = if (event.onAction != null) SnackbarDuration.Long else SnackbarDuration.Short
                     )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        event.onAction?.invoke()
+                    }
                 }
             }
         }
@@ -331,6 +444,25 @@ fun SonicBloomApp(
             runCatching { m3uExportLauncher.launch("$sanitized.m3u") }
         }
     }
+    val launchPhotoPickerForTrack: (AudioTrack) -> Unit = { track ->
+        pendingCustomArtTracks = listOf(track)
+        runCatching {
+            photoPickerLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        }
+    }
+    val launchJsonBackupExport = {
+        runCatching { jsonBackupExportLauncher.launch("sonicbloom_backup.json") }
+    }
+    val launchJsonBackupImport = {
+        runCatching { jsonBackupImportLauncher.launch(arrayOf("application/json", "*/*")) }
+    }
+    val launchLrcExport: (String, String) -> Unit = { title, rawLrc ->
+        pendingLyricsExportPayload = title to rawLrc
+        val sanitized = title.replace(Regex("[^A-Za-z0-9_\\- ]"), "").trim().ifEmpty { "lyrics" }
+        runCatching { lrcExportLauncher.launch("$sanitized.lrc") }
+    }
     val launchPermission = {
         audioPermissionLauncher.launch(audioPermission)
     }
@@ -346,45 +478,49 @@ fun SonicBloomApp(
         }
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useRail = maxWidth >= 600.dp
+    SharedTransitionLayout {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val useRail = maxWidth >= 600.dp
 
-        Scaffold(
-            containerColor = MaterialTheme.colorScheme.background,
-            contentColor = MaterialTheme.colorScheme.onBackground,
-            contentWindowInsets = WindowInsets.safeDrawing,
-            snackbarHost = {
-                SnackbarHost(hostState = snackbarHostState) { data ->
-                    Snackbar(
-                        snackbarData = data,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        actionColor = MaterialTheme.colorScheme.primary
-                    )
-                }
-            },
-            bottomBar = {
-                if (!useRail) {
-                    Column {
-                        AnimatedVisibility(
-                            visible = playbackState.currentTrack != null,
-                            enter = slideInVertically(
-                                animationSpec = spring(
-                                    dampingRatio = 0.88f,
-                                    stiffness = Spring.StiffnessMediumLow
+            Scaffold(
+                containerColor = MaterialTheme.colorScheme.background,
+                contentColor = MaterialTheme.colorScheme.onBackground,
+                contentWindowInsets = WindowInsets.safeDrawing,
+                snackbarHost = {
+                    SnackbarHost(hostState = snackbarHostState) { data ->
+                        Snackbar(
+                            snackbarData = data,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            actionColor = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                },
+                bottomBar = {
+                    if (!useRail) {
+                        Column {
+                            AnimatedVisibility(
+                                visible = playbackState.currentTrack != null && !showNowPlaying,
+                                enter = slideInVertically(
+                                    animationSpec = spring(
+                                        dampingRatio = 0.88f,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                ) { it } + fadeIn(tween(200)),
+                                exit = slideOutVertically { it } + fadeOut(tween(150))
+                            ) {
+                                MiniPlayerBar(
+                                    playbackState = playbackState,
+                                    onOpenNowPlaying = { showNowPlaying = true },
+                                    onTogglePlayPause = viewModel::togglePlayPause,
+                                    onSkipNext = viewModel::skipNext,
+                                    onToggleFavorite = viewModel::toggleFavorite,
+                                    dynamicColors = dynamicColors,
+                                    onSkipPrevious = viewModel::skipPrevious,
+                                    sharedTransitionScope = this@SharedTransitionLayout,
+                                    animatedVisibilityScope = this
                                 )
-                            ) { it } + fadeIn(tween(200)),
-                            exit = slideOutVertically { it } + fadeOut(tween(150))
-                        ) {
-                            MiniPlayerBar(
-                                playbackState = playbackState,
-                                onOpenNowPlaying = { showNowPlaying = true },
-                                onTogglePlayPause = viewModel::togglePlayPause,
-                                onSkipNext = viewModel::skipNext,
-                                onToggleFavorite = viewModel::toggleFavorite,
-                                dynamicColors = dynamicColors
-                            )
-                        }
+                            }
                         HorizontalDivider(
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
                             thickness = 1.dp
@@ -511,7 +647,21 @@ fun SonicBloomApp(
                                 onOpenSmartPlaylist = { smartType ->
                                     navController.navigate(PlaylistDetailRoute(smartType = smartType))
                                 },
-                                onSwipeQueueNext = viewModel::playNext
+                                onSwipeQueueNext = viewModel::playNext,
+                                onOpenInsights = { showInsightsSheet = true },
+                                onOpenDriveMode = { showDriveMode = true },
+                                onOpenGlobalSearch = { showGlobalSearch = true },
+                                currentTrack = playbackState.currentTrack,
+                                currentPositionMs = playbackState.positionMs,
+                                onResumeQuickTrack = { track ->
+                                    if (playbackState.currentTrack?.id == track.id) {
+                                        if (!playbackState.isPlaying) viewModel.togglePlayPause()
+                                        showNowPlaying = true
+                                    } else {
+                                        viewModel.playTracks(listOf(track), 0)
+                                    }
+                                },
+                                onOpenCustomizeHome = { showCustomizeHome = true }
                             )
                         }
 
@@ -545,7 +695,9 @@ fun SonicBloomApp(
                                 onBatchAddToQueue = viewModel::batchAddToQueue,
                                 onBatchOpenPlaylistPicker = { showBatchAddPlaylistDialog = true },
                                 onSwipeQueueNext = viewModel::playNext,
-                                onSwipeToggleFavorite = viewModel::toggleFavorite
+                                onSwipeToggleFavorite = viewModel::toggleFavorite,
+                                onOpenGlobalSearch = { showGlobalSearch = true },
+                                onBatchEditTags = { pool -> batchTagPool = pool }
                             )
                         }
 
@@ -565,6 +717,9 @@ fun SonicBloomApp(
                                 onOpenFolder = { folderName ->
                                     navController.navigate(FolderDetailRoute(folderName))
                                 },
+                                onOpenGenre = { genreName ->
+                                    navController.navigate(GenreDetailRoute(genreName))
+                                },
                                 currentTrackId = playbackState.currentTrack?.id,
                                 isPlaying = playbackState.isPlaying,
                                 onPlayTracks = viewModel::playTracks,
@@ -580,7 +735,12 @@ fun SonicBloomApp(
                                 onClearSelection = viewModel::clearTrackSelection,
                                 onBatchPlayNext = viewModel::batchPlayNext,
                                 onBatchAddToQueue = viewModel::batchAddToQueue,
-                                onBatchOpenPlaylistPicker = { showBatchAddPlaylistDialog = true }
+                                onBatchOpenPlaylistPicker = { showBatchAddPlaylistDialog = true },
+                                onOpenGlobalSearch = { showGlobalSearch = true },
+                                onBatchEditTags = { pool -> batchTagPool = pool },
+                                onOpenFolderPath = { name, relPath ->
+                                    navController.navigate(FolderDetailRoute(folderName = name, relativePath = relPath))
+                                }
                             )
                         }
 
@@ -623,6 +783,19 @@ fun SonicBloomApp(
                                 onExportPlaylistM3u = { playlist ->
                                     val tracks = viewModel.getTracksForPlaylist(playlist.id)
                                     launchM3uExport(playlist.name, tracks)
+                                },
+                                onOpenGlobalSearch = { showGlobalSearch = true },
+                                onBatchEditTags = { pool -> batchTagPool = pool },
+                                onCreateSmartMix = {
+                                    editingSmartPlaylist = null
+                                    showSmartPlaylistBuilder = true
+                                },
+                                onEditSmartMix = { smart ->
+                                    editingSmartPlaylist = smart
+                                    showSmartPlaylistBuilder = true
+                                },
+                                onOpenCustomSmartPlaylist = { smartId ->
+                                    navController.navigate(CustomSmartPlaylistDetailRoute(smartId))
                                 }
                             )
                         }
@@ -653,7 +826,10 @@ fun SonicBloomApp(
                                 onBatchAddToQueue = viewModel::batchAddToQueue,
                                 onBatchOpenPlaylistPicker = { showBatchAddPlaylistDialog = true },
                                 onSwipeQueueNext = viewModel::playNext,
-                                onSwipeToggleFavorite = viewModel::toggleFavorite
+                                onSwipeToggleFavorite = viewModel::toggleFavorite,
+                                albumYear = album?.year ?: 0,
+                                showTrackNumbers = true,
+                                onBatchEditTags = { pool -> batchTagPool = pool }
                             )
                         }
 
@@ -682,16 +858,17 @@ fun SonicBloomApp(
                                 onBatchAddToQueue = viewModel::batchAddToQueue,
                                 onBatchOpenPlaylistPicker = { showBatchAddPlaylistDialog = true },
                                 onSwipeQueueNext = viewModel::playNext,
-                                onSwipeToggleFavorite = viewModel::toggleFavorite
+                                onSwipeToggleFavorite = viewModel::toggleFavorite,
+                                onBatchEditTags = { pool -> batchTagPool = pool }
                             )
                         }
 
                         composable<FolderDetailRoute> { entry ->
                             val route = entry.toRoute<FolderDetailRoute>()
-                            val tracks = viewModel.getTracksForFolder(route.folderName)
+                            val tracks = viewModel.getTracksForFolderPath(route.relativePath, route.folderName)
                             CollectionDetailScreen(
                                 title = route.folderName,
-                                subtitle = "Device Folder",
+                                subtitle = route.relativePath.ifBlank { "Device Folder" },
                                 coverArtUri = tracks.firstNotNullOfOrNull { it.albumArtUri },
                                 tracks = tracks,
                                 currentTrackId = playbackState.currentTrack?.id,
@@ -711,7 +888,38 @@ fun SonicBloomApp(
                                 onBatchAddToQueue = viewModel::batchAddToQueue,
                                 onBatchOpenPlaylistPicker = { showBatchAddPlaylistDialog = true },
                                 onSwipeQueueNext = viewModel::playNext,
-                                onSwipeToggleFavorite = viewModel::toggleFavorite
+                                onSwipeToggleFavorite = viewModel::toggleFavorite,
+                                onBatchEditTags = { pool -> batchTagPool = pool }
+                            )
+                        }
+
+                        composable<GenreDetailRoute> { entry ->
+                            val route = entry.toRoute<GenreDetailRoute>()
+                            val tracks = viewModel.getTracksForGenre(route.genreName)
+                            CollectionDetailScreen(
+                                title = route.genreName,
+                                subtitle = "Genre Collection",
+                                coverArtUri = tracks.firstNotNullOfOrNull { it.albumArtUri },
+                                tracks = tracks,
+                                currentTrackId = playbackState.currentTrack?.id,
+                                isPlaying = playbackState.isPlaying,
+                                onNavigateBack = { navController.popBackStack() },
+                                onPlayTracks = viewModel::playTracks,
+                                onToggleFavorite = viewModel::toggleFavorite,
+                                onTrackMoreClick = { track, pid ->
+                                    sheetTrack = track
+                                    sheetPlaylistId = pid
+                                },
+                                selectedTrackIds = selectedTrackIds,
+                                onToggleSelectTrack = viewModel::toggleTrackSelection,
+                                onSelectAllTracks = viewModel::selectAllTracks,
+                                onClearSelection = viewModel::clearTrackSelection,
+                                onBatchPlayNext = viewModel::batchPlayNext,
+                                onBatchAddToQueue = viewModel::batchAddToQueue,
+                                onBatchOpenPlaylistPicker = { showBatchAddPlaylistDialog = true },
+                                onSwipeQueueNext = viewModel::playNext,
+                                onSwipeToggleFavorite = viewModel::toggleFavorite,
+                                onBatchEditTags = { pool -> batchTagPool = pool }
                             )
                         }
 
@@ -774,14 +982,49 @@ fun SonicBloomApp(
                                 onReorderPlaylistTracks = viewModel::reorderPlaylistTracks,
                                 onExportM3u = if (tracks.isNotEmpty()) {
                                     { launchM3uExport(title, tracks) }
-                                } else null
+                                } else null,
+                                onBatchEditTags = { pool -> batchTagPool = pool }
+                            )
+                        }
+
+                        composable<CustomSmartPlaylistDetailRoute> { entry ->
+                            val route = entry.toRoute<CustomSmartPlaylistDetailRoute>()
+                            val smart = libraryState.customSmartPlaylists.find { it.id == route.playlistId }
+                            val tracks = viewModel.getTracksForCustomSmartPlaylist(route.playlistId)
+                            CollectionDetailScreen(
+                                title = smart?.name ?: "Smart Mix",
+                                subtitle = "Custom Smart Mix (${smart?.ruleSet?.rules?.size ?: 0} rules)",
+                                coverArtUri = tracks.firstNotNullOfOrNull { it.albumArtUri },
+                                tracks = tracks,
+                                currentTrackId = playbackState.currentTrack?.id,
+                                isPlaying = playbackState.isPlaying,
+                                onNavigateBack = { navController.popBackStack() },
+                                onPlayTracks = viewModel::playTracks,
+                                onToggleFavorite = viewModel::toggleFavorite,
+                                onTrackMoreClick = { track, pid ->
+                                    sheetTrack = track
+                                    sheetPlaylistId = pid
+                                },
+                                selectedTrackIds = selectedTrackIds,
+                                onToggleSelectTrack = viewModel::toggleTrackSelection,
+                                onSelectAllTracks = viewModel::selectAllTracks,
+                                onClearSelection = viewModel::clearTrackSelection,
+                                onBatchPlayNext = viewModel::batchPlayNext,
+                                onBatchAddToQueue = viewModel::batchAddToQueue,
+                                onBatchOpenPlaylistPicker = { showBatchAddPlaylistDialog = true },
+                                onSwipeQueueNext = viewModel::playNext,
+                                onSwipeToggleFavorite = viewModel::toggleFavorite,
+                                onExportM3u = if (tracks.isNotEmpty()) {
+                                    { launchM3uExport(smart?.name ?: "Smart Mix", tracks) }
+                                } else null,
+                                onBatchEditTags = { pool -> batchTagPool = pool }
                             )
                         }
                     }
 
                     if (useRail) {
                         androidx.compose.animation.AnimatedVisibility(
-                            visible = playbackState.currentTrack != null,
+                            visible = playbackState.currentTrack != null && !showNowPlaying,
                             enter = slideInVertically(
                                 animationSpec = spring(
                                     dampingRatio = 0.88f,
@@ -798,6 +1041,9 @@ fun SonicBloomApp(
                                 onSkipNext = viewModel::skipNext,
                                 onToggleFavorite = viewModel::toggleFavorite,
                                 dynamicColors = dynamicColors,
+                                onSkipPrevious = viewModel::skipPrevious,
+                                sharedTransitionScope = this@SharedTransitionLayout,
+                                animatedVisibilityScope = this,
                                 modifier = Modifier
                                     .navigationBarsPadding()
                                     .padding(horizontal = 16.dp, vertical = 12.dp)
@@ -844,8 +1090,42 @@ fun SonicBloomApp(
                 onClearLyrics = viewModel::clearLyricsForCurrentTrack,
                 waveform = currentWaveform,
                 onAbLoopClick = viewModel::onAbLoopClick,
-                onClearAbLoop = viewModel::clearAbLoop
+                onClearAbLoop = viewModel::clearAbLoop,
+                keepScreenOn = libraryState.keepScreenOnNowPlaying,
+                onToggleKeepScreenOn = {
+                    viewModel.setKeepScreenOnNowPlaying(!libraryState.keepScreenOnNowPlaying)
+                },
+                onOpenDriveMode = { showDriveMode = true },
+                onNudgeLyricsOffset = viewModel::nudgeLyricsOffset,
+                onResetLyricsOffset = viewModel::resetLyricsOffset,
+                onJumpToQueueIndex = viewModel::jumpToQueueIndex,
+                artworkStageMode = libraryState.artworkStageMode,
+                onSelectArtworkStageMode = viewModel::setArtworkStageMode,
+                liveAudioMeter = liveAudioMeter,
+                bookmarkCount = currentTrackBookmarks.size,
+                onOpenBookmarks = { showBookmarksSheet = true },
+                onOpenLyricsStudio = { showLyricsStudio = true },
+                onStartOver = viewModel::restartTrackFromBeginning,
+                onDismissResumePrompt = viewModel::dismissResumePrompt,
+                sharedTransitionScope = this@SharedTransitionLayout,
+                animatedVisibilityScope = this
             )
+        }
+
+        AnimatedVisibility(
+            visible = showDriveMode,
+            enter = fadeIn(tween(200)),
+            exit = fadeOut(tween(180))
+        ) {
+            DriveModeScreen(
+                playbackState = playbackState,
+                onClose = { showDriveMode = false },
+                onTogglePlayPause = viewModel::togglePlayPause,
+                onSkipPrevious = viewModel::skipPrevious,
+                onSkipNext = viewModel::skipNext,
+                onToggleFavorite = viewModel::toggleFavorite
+            )
+        }
         }
     }
 
@@ -896,6 +1176,20 @@ fun SonicBloomApp(
         )
     }
 
+    batchTagPool?.let { pool ->
+        if (selectedTrackIds.isNotEmpty()) {
+            BatchTagEditorDialog(
+                selectedCount = selectedTrackIds.size,
+                onDismiss = { batchTagPool = null },
+                onApply = { artist, album, genre, year ->
+                    viewModel.saveBatchMetadataOverrides(pool, artist, album, genre, year)
+                }
+            )
+        } else {
+            batchTagPool = null
+        }
+    }
+
     batchPickerPlaylistId?.let { pid ->
         val existingIds = libraryState.playlists.find { it.id == pid }?.trackIds?.toSet().orEmpty()
         MultiTrackPickerDialog(
@@ -914,9 +1208,23 @@ fun SonicBloomApp(
             onSaveMetadataOverride = { newTitle, newArtist, newAlbum ->
                 viewModel.saveTrackMetadataOverride(latestTrack.id, newTitle, newArtist, newAlbum)
             },
+            onSaveExtendedTags = { newTitle, newArtist, newAlbum, newGenre, newYear ->
+                viewModel.saveTrackMetadataOverride(
+                    trackId = latestTrack.id,
+                    title = newTitle,
+                    artist = newArtist,
+                    album = newAlbum,
+                    genre = newGenre,
+                    year = newYear
+                )
+            },
             onResetMetadataOverride = {
                 viewModel.clearTrackMetadataOverride(latestTrack.id)
-            }
+            },
+            onChooseCustomArt = { launchPhotoPickerForTrack(latestTrack) },
+            onResetCustomArt = { viewModel.clearCustomArtwork(latestTrack.id) },
+            onSetRating = { rating -> viewModel.setTrackRating(latestTrack.id, rating) },
+            onSetMoodTags = { tags -> viewModel.setTrackMoodTags(latestTrack.id, tags) }
         )
     }
 
@@ -933,7 +1241,23 @@ fun SonicBloomApp(
             onMinDurationChange = viewModel::setMinTrackDurationSec,
             onToggleExcludedFolder = viewModel::toggleExcludedFolder,
             onClearExcludedFolders = viewModel::clearExcludedFolders,
-            onClearArtworkCache = viewModel::clearArtworkCache
+            onClearArtworkCache = viewModel::clearArtworkCache,
+            onMaterialYouChange = viewModel::setUseMaterialYou,
+            onAccentPresetChange = viewModel::setStudioAccentPreset,
+            onBluetoothAutoPlayChange = viewModel::setBluetoothAutoPlayEnabled,
+            infiniteRadioEnabled = playbackState.infiniteRadioEnabled,
+            onInfiniteRadioChange = viewModel::setInfiniteRadioEnabled,
+            onShakeToSkipChange = viewModel::setShakeToSkipEnabled,
+            duplicateGroupCount = duplicateGroups.size,
+            onOpenDuplicateFinder = { showDuplicateFinder = true },
+            onExportJsonBackup = { launchJsonBackupExport() },
+            onImportJsonBackup = { launchJsonBackupImport() },
+            onZeroGapAlbumModeChange = viewModel::setZeroGapAlbumMode,
+            onSoftResumeFadeInChange = viewModel::setSoftResumeFadeIn,
+            onOpenCustomizeHome = {
+                showSettingsSheet = false
+                showCustomizeHome = true
+            }
         )
     }
 
@@ -947,8 +1271,20 @@ fun SonicBloomApp(
             onBandLevelChange = viewModel::setEqBandLevel,
             onBassBoostChange = viewModel::setBassBoost,
             onVirtualizerChange = viewModel::setVirtualizerStrength,
+            stereoBalance = playbackState.stereoBalance,
+            onStereoBalanceChange = viewModel::setStereoBalance,
+            preampGainDb = playbackState.preampGainDb,
+            onPreampGainChange = viewModel::setPreampGainDb,
+            monoDownmixEnabled = playbackState.monoDownmixEnabled,
+            onMonoDownmixChange = viewModel::setMonoDownmixEnabled,
             onSaveCustomPreset = viewModel::saveCustomEqPreset,
-            onDeleteCustomPreset = viewModel::deleteCustomEqPreset
+            onDeleteCustomPreset = viewModel::deleteCustomEqPreset,
+            onDspBandLevelChange = viewModel::setDspBandLevel,
+            onResetDspBands = viewModel::resetDspBands,
+            onStereoWidthChange = viewModel::setStereoWidth,
+            onSelectOutputRoute = viewModel::selectOutputProfileRoute,
+            onAutoSwitchOutputChange = viewModel::setAutoSwitchDeviceEq,
+            onSaveCurrentProfileForRoute = viewModel::saveCurrentProfileForRoute
         )
     }
 
@@ -958,7 +1294,8 @@ fun SonicBloomApp(
             onDismiss = { showSleepTimer = false },
             onSelectMinutes = viewModel::startSleepTimerMinutes,
             onSelectEndOfTrack = viewModel::startSleepAfterCurrentTrack,
-            onCancelTimer = viewModel::cancelSleepTimer
+            onCancelTimer = viewModel::cancelSleepTimer,
+            onToggleFadeOut = viewModel::setSleepTimerFadeOut
         )
     }
 
@@ -966,7 +1303,11 @@ fun SonicBloomApp(
         PlaybackSpeedDialog(
             currentSpeed = playbackState.playbackSpeed,
             onDismiss = { showSpeedDialog = false },
-            onSelectSpeed = viewModel::setPlaybackSpeed
+            onSelectSpeed = viewModel::setPlaybackSpeed,
+            currentPitch = playbackState.playbackPitch,
+            skipSilenceEnabled = playbackState.skipSilenceEnabled,
+            onSelectPitch = viewModel::setPlaybackPitch,
+            onToggleSkipSilence = viewModel::setSkipSilenceEnabled
         )
     }
 
@@ -979,7 +1320,114 @@ fun SonicBloomApp(
             onJumpToIndex = viewModel::jumpToQueueIndex,
             onMoveItem = viewModel::moveQueueItem,
             onRemoveIndex = viewModel::removeFromQueue,
-            onClearQueue = viewModel::clearQueue
+            onClearQueue = viewModel::clearQueue,
+            onSaveQueueAsPlaylist = viewModel::saveCurrentQueueAsPlaylist,
+            isDuplicatePlaylistName = { name -> viewModel.isPlaylistNameDuplicate(name) },
+            infiniteRadioEnabled = playbackState.infiniteRadioEnabled,
+            onToggleInfiniteRadio = viewModel::setInfiniteRadioEnabled,
+            queueHistory = playbackState.queueHistory,
+            onJumpToHistoryTrack = viewModel::jumpToHistoryTrack,
+            onClearHistory = viewModel::clearQueueHistory
+        )
+    }
+
+    if (showInsightsSheet) {
+        ListeningInsightsSheet(
+            insights = libraryState.insights,
+            onDismiss = { showInsightsSheet = false },
+            onPlayTrack = { track ->
+                val idx = libraryState.allTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                val list = if (libraryState.allTracks.isNotEmpty()) libraryState.allTracks else listOf(track)
+                viewModel.playTracks(list, idx)
+            }
+        )
+    }
+
+    if (showGlobalSearch) {
+        GlobalSearchSheet(
+            query = globalSearchQuery,
+            results = globalSearchResults,
+            recentQueries = libraryState.recentSearchQueries,
+            onQueryChange = viewModel::updateGlobalSearchQuery,
+            onCommitQuery = viewModel::commitRecentSearch,
+            onClearRecentQueries = viewModel::clearRecentSearches,
+            onDismiss = { showGlobalSearch = false },
+            onPlayTrack = { track ->
+                val idx = libraryState.allTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                val list = if (libraryState.allTracks.isNotEmpty()) libraryState.allTracks else listOf(track)
+                viewModel.playTracks(list, idx)
+            },
+            onOpenAlbum = { albumKey -> navController.navigate(AlbumDetailRoute(albumKey)) },
+            onOpenArtist = { artistName -> navController.navigate(ArtistDetailRoute(artistName)) },
+            onOpenGenre = { genreName -> navController.navigate(GenreDetailRoute(genreName)) },
+            onOpenPlaylist = { playlistId -> navController.navigate(PlaylistDetailRoute(playlistId = playlistId)) }
+        )
+    }
+
+    if (showBookmarksSheet && playbackState.currentTrack != null) {
+        TrackBookmarksSheet(
+            trackTitle = playbackState.currentTrack?.title.orEmpty(),
+            currentPositionMs = playbackState.positionMs,
+            bookmarks = currentTrackBookmarks,
+            onAddBookmark = viewModel::addBookmarkForCurrentTrack,
+            onSeekToBookmark = viewModel::seekTo,
+            onDeleteBookmark = viewModel::deleteBookmark,
+            onDismiss = { showBookmarksSheet = false }
+        )
+    }
+
+    if (showDuplicateFinder) {
+        DuplicateTracksSheet(
+            groups = duplicateGroups,
+            onPlayTrack = { track -> viewModel.playTracks(listOf(track), 0) },
+            onExcludeFolder = { folder -> viewModel.toggleExcludedFolder(folder) },
+            onDismiss = { showDuplicateFinder = false }
+        )
+    }
+
+    if (showCustomizeHome) {
+        HomeCustomizeDialog(
+            layoutConfig = libraryState.homeLayoutConfig,
+            onSaveLayout = viewModel::updateHomeLayout,
+            onResetDefault = viewModel::resetHomeLayout,
+            onDismiss = { showCustomizeHome = false }
+        )
+    }
+
+    if (showSmartPlaylistBuilder) {
+        SmartPlaylistBuilderSheet(
+            allTracks = libraryState.allTracks,
+            initialPlaylist = editingSmartPlaylist,
+            onSave = viewModel::saveCustomSmartPlaylist,
+            onDelete = viewModel::deleteCustomSmartPlaylist,
+            onDismiss = {
+                showSmartPlaylistBuilder = false
+                editingSmartPlaylist = null
+            }
+        )
+    }
+
+    if (showLyricsStudio && playbackState.currentTrack != null) {
+        val activeTrack = playbackState.currentTrack!!
+        val initialRaw = remember(activeTrack.id, currentTrackLyrics) {
+            currentTrackLyrics?.lines?.let { lines ->
+                LyricsSyncCodec.encodeLrc(lines.map { SyncStudioLine(it.text, it.timestampMs) })
+            }.orEmpty()
+        }
+        LyricsSyncStudioSheet(
+            trackTitle = activeTrack.title,
+            initialRawLyrics = initialRaw,
+            currentPositionMs = playbackState.positionMs,
+            isPlaying = playbackState.isPlaying,
+            onTogglePlayPause = viewModel::togglePlayPause,
+            onSeekTo = viewModel::seekTo,
+            onSaveLyrics = { rawLrc, isSynced ->
+                viewModel.saveEditedLyrics(activeTrack.id, rawLrc, isSynced)
+            },
+            onExportLrc = { rawLrc ->
+                launchLrcExport(activeTrack.title, rawLrc)
+            },
+            onDismiss = { showLyricsStudio = false }
         )
     }
 }

@@ -18,10 +18,17 @@ import kotlin.math.sqrt
 
 data class ExtractedWaveform(
     val amplitudes: List<Float>,
-    val suggestedGainDb: Float
+    val suggestedGainDb: Float,
+    val replayGainDb: Float? = null,
+    val sampleRateHz: Int? = null,
+    val channelCount: Int? = null
 )
 
 object WaveformExtractor {
+
+    fun resolveEffectiveGainDb(replayGainDb: Float?, rmsSuggestedGainDb: Float): Float {
+        return (replayGainDb ?: rmsSuggestedGainDb).coerceIn(-12.0f, 10.0f)
+    }
 
     const val DEFAULT_BUCKET_COUNT = 56
 
@@ -89,6 +96,13 @@ object WaveformExtractor {
             if (audioTrackIndex < 0 || audioFormat == null) return@withContext null
 
             val mime = audioFormat.getString(MediaFormat.KEY_MIME) ?: return@withContext null
+            val sampleRateHz = if (audioFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                audioFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE).takeIf { it > 0 }
+            } else null
+            val channelCount = if (audioFormat.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                audioFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT).takeIf { it > 0 }
+            } else null
+            val tagInfo = AudioTagInspector.extractReplayGainAndFormat(context, uri)
             val formatDurationUs = if (audioFormat.containsKey(MediaFormat.KEY_DURATION)) {
                 audioFormat.getLong(MediaFormat.KEY_DURATION)
             } else {
@@ -184,9 +198,14 @@ object WaveformExtractor {
                 0.2f
             }
 
+            val rmsGain = computeSuggestedGainDb(overallRms, globalPeak)
+            val effectiveGain = resolveEffectiveGainDb(tagInfo.replayGainDb, rmsGain)
             ExtractedWaveform(
                 amplitudes = normalizeBucketEnergies(buckets),
-                suggestedGainDb = computeSuggestedGainDb(overallRms, globalPeak)
+                suggestedGainDb = effectiveGain,
+                replayGainDb = tagInfo.replayGainDb,
+                sampleRateHz = sampleRateHz ?: tagInfo.sampleRateHz,
+                channelCount = channelCount ?: tagInfo.channelCount
             )
         } catch (_: Throwable) {
             null

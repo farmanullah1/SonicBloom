@@ -17,9 +17,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TrackLyricsEntity::class,
         TrackMetadataOverrideEntity::class,
         CustomEqPresetEntity::class,
-        WaveformPeakEntity::class
+        WaveformPeakEntity::class,
+        TrackBookmarkEntity::class,
+        TrackAnnotationEntity::class,
+        CustomSmartPlaylistEntity::class,
+        DailyListeningStatEntity::class,
+        DeviceEqProfileEntity::class
     ],
-    version = 3,
+    version = 6,
     exportSchema = false
 )
 abstract class SonicBloomDatabase : RoomDatabase() {
@@ -87,6 +92,87 @@ abstract class SonicBloomDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE track_lyrics ADD COLUMN offsetMs INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE waveform_peaks ADD COLUMN replayGainDb REAL")
+                db.execSQL("ALTER TABLE waveform_peaks ADD COLUMN sampleRateHz INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE waveform_peaks ADD COLUMN channelCount INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        internal val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE track_metadata_overrides ADD COLUMN genre TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE track_metadata_overrides ADD COLUMN year INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE track_metadata_overrides ADD COLUMN customArtUri TEXT")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `track_bookmarks` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `trackId` TEXT NOT NULL,
+                        `positionMs` INTEGER NOT NULL,
+                        `label` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_track_bookmarks_trackId` ON `track_bookmarks` (`trackId`)")
+            }
+        }
+
+        internal val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `track_annotations` (
+                        `trackId` TEXT NOT NULL,
+                        `rating` INTEGER NOT NULL DEFAULT 0,
+                        `moodTagsCsv` TEXT NOT NULL DEFAULT '',
+                        `resumePositionMs` INTEGER NOT NULL DEFAULT 0,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`trackId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `custom_smart_playlists` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `rulesJson` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `daily_listening_stats` (
+                        `epochDay` INTEGER NOT NULL,
+                        `playCount` INTEGER NOT NULL DEFAULT 0,
+                        `listeningMs` INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(`epochDay`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `device_eq_profiles` (
+                        `routeType` TEXT NOT NULL,
+                        `dspBandLevelsCsv` TEXT NOT NULL,
+                        `preampDb` REAL NOT NULL DEFAULT 0,
+                        `stereoWidth` REAL NOT NULL DEFAULT 1,
+                        `bassBoostStrength` INTEGER NOT NULL DEFAULT 0,
+                        `virtualizerStrength` INTEGER NOT NULL DEFAULT 0,
+                        `monoDownmix` INTEGER NOT NULL DEFAULT 0,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`routeType`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): SonicBloomDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -94,7 +180,7 @@ abstract class SonicBloomDatabase : RoomDatabase() {
                     SonicBloomDatabase::class.java,
                     "sonicbloom_library.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .fallbackToDestructiveMigration(dropAllTables = false)
                     .build()
                     .also { INSTANCE = it }

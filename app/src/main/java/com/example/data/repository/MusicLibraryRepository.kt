@@ -8,27 +8,46 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import com.example.data.local.CustomEqPresetEntity
+import com.example.data.local.CustomSmartPlaylistEntity
+import com.example.data.local.DailyListeningStatEntity
+import com.example.data.local.DeviceEqProfileEntity
 import com.example.data.local.FavoriteTrackEntity
 import com.example.data.local.ImportedTrackEntity
 import com.example.data.local.PlayHistoryEntity
 import com.example.data.local.PlaylistEntity
 import com.example.data.local.PlaylistTrackCrossRef
 import com.example.data.local.SonicBloomDao
+import com.example.data.local.TrackAnnotationEntity
+import com.example.data.local.TrackBookmarkEntity
 import com.example.data.local.TrackLyricsEntity
 import com.example.data.local.TrackMetadataOverrideEntity
 import com.example.data.local.WaveformPeakEntity
+import com.example.data.model.AudioOutputRoute
 import com.example.data.model.AudioTrack
 import com.example.data.model.CustomEqPreset
+import com.example.data.model.CustomSmartPlaylist
+import com.example.data.model.DeviceEqProfile
 import com.example.data.model.PlaylistInfo
+import com.example.data.model.SmartPlaylistRuleSet
+import com.example.data.model.TrackBookmark
 import com.example.data.model.TrackLyrics
 import com.example.data.model.WaveformData
+import com.example.ui.util.BackupRestoreSummary
+import com.example.ui.util.LibraryBackupCodec
+import com.example.ui.util.ListeningAnalytics
 import com.example.ui.util.ArtDiskCacheManager
 import com.example.ui.util.ArtworkColorExtractor
+import com.example.ui.util.AudioTagInspector
 import com.example.ui.util.LyricsParser
 import com.example.ui.util.M3uPlaylistCodec
+import com.example.ui.util.SmartPlaylistEvaluator
 import com.example.ui.util.WaveformExtractor
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,6 +59,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import kotlin.coroutines.coroutineContext
 
 sealed interface LibraryScanResult {
     data class Success(val count: Int) : LibraryScanResult
@@ -81,7 +101,7 @@ class MusicLibraryRepository(
         _artCacheSizeBytes.value = ArtDiskCacheManager.computeDirectorySizeBytes(artCacheDir())
     }
 
-    val allTracks: Flow<List<AudioTrack>> = combine(
+    private val baseTracksFlow: Flow<List<AudioTrack>> = combine(
         scannedMediaStoreTracks,
         dao.observeImportedTracks(),
         dao.observeFavorites(),
@@ -115,16 +135,87 @@ class MusicLibraryRepository(
         merged.map { track ->
             val hist = historyMap[track.id]
             val tagOverride = overrideMap[track.id]
+            val customArt = tagOverride?.customArtUri?.takeIf { it.isNotBlank() }
             track.copy(
                 title = tagOverride?.title?.takeIf { it.isNotBlank() } ?: track.title,
                 artist = tagOverride?.artist?.takeIf { it.isNotBlank() } ?: track.artist,
                 album = tagOverride?.album?.takeIf { it.isNotBlank() } ?: track.album,
+                genre = tagOverride?.genre?.takeIf { it.isNotBlank() } ?: track.genre,
+                year = tagOverride?.year?.takeIf { it > 1900 } ?: track.year,
+                albumArtUri = customArt ?: track.albumArtUri,
+                hasCustomArtwork = customArt != null,
                 isFavorite = favIds.contains(track.id),
                 playCount = hist?.playCount ?: 0,
                 lastPlayedAt = hist?.lastPlayedAt ?: 0L,
                 isMetadataOverridden = tagOverride != null
             )
         }
+    }
+
+    val allTracks: Flow<List<AudioTrack>> = combine(
+        baseTracksFlow,
+        dao.observeAllWaveformPeaks(),
+        dao.observeTrackAnnotations()
+    ) { tracks, cachedWaveforms, annotations ->
+        val wfMap = if (cachedWaveforms.isEmpty()) emptyMap() else cachedWaveforms.associateBy { it.trackId }
+        val annMap = if (annotations.isEmpty()) emptyMap() else annotations.associateBy { it.trackId }
+        if (wfMap.isEmpty() && annMap.isEmpty()) return@combine tracks
+
+        tracks.map { track ->
+            val wf = wfMap[track.id]
+            val ann = annMap[track.id]
+            val moods = ann?.moodTagsCsv
+                ?.split(',')
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                .orEmpty()
+            track.copy(
+                sampleRateHz = wf?.sampleRateHz?.takeIf { it > 0 } ?: track.sampleRateHz,
+                channelCount = wf?.channelCount?.takeIf { it > 0 } ?: track.channelCount,
+                replayGainDb = wf?.replayGainDb ?: track.replayGainDb,
+                rating = (ann?.rating ?: 0).coerceIn(0, 5),
+                moodTags = moods,
+                resumePositionMs = (ann?.resumePositionMs ?: 0L).coerceAtLeast(0L)
+            )
+        }
+    }
+
+    val customSmartPlaylists: Flow<List<CustomSmartPlaylist>> = combine(
+        dao.observeCustomSmartPlaylists(),
+        allTracks
+    ) { entities, tracks ->
+        entities.map { entity ->
+            val ruleSet = runCatching {
+                Json.decodeFromString<SmartPlaylistRuleSet>(entity.rulesJson)
+            }.getOrDefault(SmartPlaylistRuleSet())
+            val matched = SmartPlaylistEvaluator.matchingTracks(tracks, ruleSet)
+            CustomSmartPlaylist(
+                id = entity.id,
+                name = entity.name,
+                ruleSet = ruleSet,
+                trackIds = matched.map { it.id },
+                coverArtUri = matched.firstOrNull { it.albumArtUri != null }?.albumArtUri
+            )
+        }
+    }
+
+    val dailyListeningStats: Flow<List<DailyListeningStatEntity>> = dao.observeDailyListeningStats()
+
+    val deviceEqProfiles: Flow<Map<AudioOutputRoute, DeviceEqProfile>> = dao.observeDeviceEqProfiles().map { entities ->
+        entities.mapNotNull { e ->
+            val route = runCatching { AudioOutputRoute.valueOf(e.routeType) }.getOrNull() ?: return@mapNotNull null
+            val levels = e.dspBandLevelsCsv.split(',').mapNotNull { it.trim().toIntOrNull() }
+            val normalized = List(10) { idx -> levels.getOrElse(idx) { 0 }.coerceIn(-1500, 1500) }
+            route to DeviceEqProfile(
+                route = route,
+                dspBandLevelsMb = normalized,
+                preampDb = e.preampDb.coerceIn(-12f, 12f),
+                stereoWidth = e.stereoWidth.coerceIn(0f, 2f),
+                bassBoostStrength = e.bassBoostStrength.coerceIn(0, 1000),
+                virtualizerStrength = e.virtualizerStrength.coerceIn(0, 1000),
+                monoDownmix = e.monoDownmix
+            )
+        }.toMap()
     }
 
     val playlists: Flow<List<PlaylistInfo>> = combine(
@@ -203,6 +294,8 @@ class MusicLibraryRepository(
             add(MediaStore.Audio.Media.SIZE)
             add(MediaStore.Audio.Media.DATE_ADDED)
             add(MediaStore.Audio.Media.DISPLAY_NAME)
+            add(MediaStore.Audio.Media.TRACK)
+            add(MediaStore.Audio.Media.YEAR)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 add(MediaStore.Audio.Media.RELATIVE_PATH)
             } else {
@@ -211,6 +304,8 @@ class MusicLibraryRepository(
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 add(MediaStore.Audio.Media.BITRATE)
+                add(MediaStore.Audio.Media.GENRE)
+                add(MediaStore.Audio.Media.DISC_NUMBER)
             }
         }.toTypedArray()
 
@@ -234,6 +329,8 @@ class MusicLibraryRepository(
             val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
             val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
             val displayNameCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+            val trackCol = cursor.getColumnIndex(MediaStore.Audio.Media.TRACK)
+            val yearCol = cursor.getColumnIndex(MediaStore.Audio.Media.YEAR)
             val pathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
             } else {
@@ -242,6 +339,16 @@ class MusicLibraryRepository(
             }
             val bitrateCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 cursor.getColumnIndex(MediaStore.Audio.Media.BITRATE)
+            } else {
+                -1
+            }
+            val genreCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                cursor.getColumnIndex(MediaStore.Audio.Media.GENRE)
+            } else {
+                -1
+            }
+            val discCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                cursor.getColumnIndex(MediaStore.Audio.Media.DISC_NUMBER)
             } else {
                 -1
             }
@@ -277,6 +384,7 @@ class MusicLibraryRepository(
 
                 val rawPath = if (pathCol >= 0) cursor.getString(pathCol).orEmpty() else ""
                 val folderName = extractFolderName(rawPath)
+                val relativePath = extractRelativeFolderPath(rawPath, folderName)
 
                 val bitrateBps = if (bitrateCol >= 0 && !cursor.isNull(bitrateCol)) {
                     cursor.getInt(bitrateCol)
@@ -284,6 +392,17 @@ class MusicLibraryRepository(
                     0
                 }
                 val bitrateKbps = if (bitrateBps > 0) bitrateBps / 1000 else null
+
+                val rawTrackNum = if (trackCol >= 0 && !cursor.isNull(trackCol)) cursor.getInt(trackCol) else 0
+                val rawDiscNum = if (discCol >= 0 && !cursor.isNull(discCol)) cursor.getInt(discCol) else 0
+                val (parsedTrack, parsedDisc) = AudioTagInspector.parseTrackAndDiscNumber(rawTrackNum, rawDiscNum)
+                val year = if (yearCol >= 0 && !cursor.isNull(yearCol)) {
+                    cursor.getInt(yearCol).takeIf { it > 1900 } ?: 0
+                } else 0
+                val rawGenre = if (genreCol >= 0 && !cursor.isNull(genreCol)) {
+                    cursor.getString(genreCol).orEmpty().trim()
+                } else ""
+                val cleanGenre = if (rawGenre.equals("<unknown>", ignoreCase = true)) "" else rawGenre
 
                 result.add(
                     AudioTrack(
@@ -300,7 +419,12 @@ class MusicLibraryRepository(
                         bitrateKbps = bitrateKbps,
                         sizeBytes = cursor.getLong(sizeCol),
                         dateAddedSec = cursor.getLong(dateCol),
-                        isImported = false
+                        isImported = false,
+                        genre = cleanGenre,
+                        trackNumber = parsedTrack,
+                        discNumber = parsedDisc,
+                        year = year,
+                        relativeFolderPath = relativePath
                     )
                 )
             }
@@ -316,6 +440,20 @@ class MusicLibraryRepository(
             segments.lastOrNull() ?: "Music"
         } else {
             if (segments.size >= 2) segments[segments.size - 2] else "Music"
+        }
+    }
+
+    private fun extractRelativeFolderPath(rawPath: String, fallbackFolder: String): String {
+        val cleaned = rawPath.trim().replace('\\', '/').trim('/')
+        if (cleaned.isBlank()) return fallbackFolder
+        val segments = cleaned.split('/').filter { it.isNotBlank() }
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            segments.joinToString("/").ifBlank { fallbackFolder }
+        } else {
+            val dirSegments = if (segments.size >= 2) segments.dropLast(1) else listOf(fallbackFolder)
+            val musicIdx = dirSegments.indexOfFirst { it.equals("Music", ignoreCase = true) || it.equals("Download", ignoreCase = true) || it.equals("Podcasts", ignoreCase = true) }
+            val trimmed = if (musicIdx >= 0) dirSegments.drop(musicIdx) else dirSegments.takeLast(3)
+            trimmed.joinToString("/").ifBlank { fallbackFolder }
         }
     }
 
@@ -472,7 +610,13 @@ class MusicLibraryRepository(
                     trackId = track.id,
                     amplitudes = decoded,
                     isRealPcm = true,
-                    suggestedGainDb = cached.suggestedGainDb
+                    suggestedGainDb = WaveformExtractor.resolveEffectiveGainDb(
+                        cached.replayGainDb,
+                        cached.suggestedGainDb
+                    ),
+                    replayGainDb = cached.replayGainDb,
+                    sampleRateHz = cached.sampleRateHz.takeIf { it > 0 },
+                    channelCount = cached.channelCount.takeIf { it > 0 }
                 )
             }
         }
@@ -488,27 +632,67 @@ class MusicLibraryRepository(
                     trackId = track.id,
                     fileSignature = signature,
                     peaksCsv = WaveformExtractor.encodePeaksCsv(extracted.amplitudes),
-                    suggestedGainDb = extracted.suggestedGainDb
+                    suggestedGainDb = extracted.suggestedGainDb,
+                    replayGainDb = extracted.replayGainDb,
+                    sampleRateHz = extracted.sampleRateHz ?: 0,
+                    channelCount = extracted.channelCount ?: 0
                 )
             )
             WaveformData(
                 trackId = track.id,
                 amplitudes = extracted.amplitudes,
                 isRealPcm = true,
-                suggestedGainDb = extracted.suggestedGainDb
+                suggestedGainDb = extracted.suggestedGainDb,
+                replayGainDb = extracted.replayGainDb,
+                sampleRateHz = extracted.sampleRateHz,
+                channelCount = extracted.channelCount
             )
         } else {
+            val techInfo = AudioTagInspector.extractReplayGainAndFormat(
+                context = context,
+                uri = Uri.parse(track.contentUri)
+            )
             WaveformData(
                 trackId = track.id,
                 amplitudes = WaveformExtractor.fallbackAmplitudes(track.id),
                 isRealPcm = false,
-                suggestedGainDb = 0f
+                suggestedGainDb = techInfo.replayGainDb ?: 0f,
+                replayGainDb = techInfo.replayGainDb,
+                sampleRateHz = techInfo.sampleRateHz,
+                channelCount = techInfo.channelCount
             )
         }
     }
 
     suspend fun getTrackNormalizationGainDb(trackId: String): Float = withContext(Dispatchers.IO) {
-        dao.getWaveformPeak(trackId)?.suggestedGainDb ?: 0f
+        val peak = dao.getWaveformPeak(trackId) ?: return@withContext 0f
+        WaveformExtractor.resolveEffectiveGainDb(peak.replayGainDb, peak.suggestedGainDb)
+    }
+
+    suspend fun runIdleWaveformPreIndex(
+        tracks: List<AudioTrack>,
+        shouldPause: () -> Boolean,
+        onStatusChanged: (isRunning: Boolean) -> Unit
+    ) = withContext(Dispatchers.IO) {
+        if (tracks.isEmpty()) return@withContext
+        val cachedIds = dao.getCachedWaveformTrackIds().toSet()
+        val pending = tracks.filter { !cachedIds.contains(it.id) }.take(120)
+        if (pending.isEmpty()) return@withContext
+
+        onStatusChanged(true)
+        try {
+            for (track in pending) {
+                coroutineContext.ensureActive()
+                while (shouldPause()) {
+                    coroutineContext.ensureActive()
+                    delay(450L)
+                }
+                getOrExtractWaveform(track)
+                delay(180L)
+            }
+        } finally {
+            onStatusChanged(false)
+        }
     }
 
     suspend fun toggleFavorite(trackId: String, currentlyFavorite: Boolean) {
@@ -562,6 +746,27 @@ class MusicLibraryRepository(
                     position = pos++
                 )
             )
+        }
+    }
+
+    suspend fun getPlaylistTracksSnapshot(playlistId: Long): List<PlaylistTrackCrossRef> {
+        return dao.getPlaylistTracksSnapshot(playlistId)
+    }
+
+    suspend fun restorePlaylistTracksSnapshot(
+        playlistId: Long,
+        snapshot: List<PlaylistTrackCrossRef>
+    ) {
+        snapshot.forEach { ref ->
+            dao.insertPlaylistTrack(
+                PlaylistTrackCrossRef(
+                    playlistId = playlistId,
+                    trackId = ref.trackId,
+                    position = ref.position,
+                    addedAt = ref.addedAt
+                )
+            )
+            dao.updatePlaylistTrackPosition(playlistId, ref.trackId, ref.position)
         }
     }
 
@@ -632,20 +837,322 @@ class MusicLibraryRepository(
         trackId: String,
         title: String,
         artist: String,
-        album: String
+        album: String,
+        genre: String = "",
+        year: Int = 0
     ) {
+        val existing = dao.observeMetadataOverrides().first().find { it.trackId == trackId }
         dao.upsertMetadataOverride(
             TrackMetadataOverrideEntity(
                 trackId = trackId,
                 title = title.trim(),
                 artist = artist.trim(),
-                album = album.trim()
+                album = album.trim(),
+                genre = genre.trim(),
+                year = year,
+                customArtUri = existing?.customArtUri
             )
         )
     }
 
+    suspend fun saveBatchMetadataOverrides(
+        tracks: List<AudioTrack>,
+        artist: String?,
+        album: String?,
+        genre: String?,
+        year: Int?
+    ) {
+        val existingMap = dao.observeMetadataOverrides().first().associateBy { it.trackId }
+        tracks.forEach { track ->
+            val existing = existingMap[track.id]
+            dao.upsertMetadataOverride(
+                TrackMetadataOverrideEntity(
+                    trackId = track.id,
+                    title = existing?.title?.takeIf { it.isNotBlank() } ?: track.title,
+                    artist = artist?.trim()?.takeIf { it.isNotBlank() } ?: existing?.artist ?: track.artist,
+                    album = album?.trim()?.takeIf { it.isNotBlank() } ?: existing?.album ?: track.album,
+                    genre = genre?.trim()?.takeIf { it.isNotBlank() } ?: existing?.genre ?: track.genre,
+                    year = year?.takeIf { it > 1900 } ?: existing?.year ?: track.year,
+                    customArtUri = existing?.customArtUri
+                )
+            )
+        }
+    }
+
+    suspend fun saveCustomArtworkFromPicker(
+        tracks: List<AudioTrack>,
+        sourceUri: Uri
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val customDir = File(context.filesDir, "custom_artwork").apply { mkdirs() }
+            val bytes = context.contentResolver.openInputStream(sourceUri)?.use { it.readBytes() }
+                ?: error("Unable to open selected image.")
+            val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                ?: error("Selected file is not a supported image.")
+            val maxDim = 960
+            val scaled = if (decoded.width > maxDim || decoded.height > maxDim) {
+                val ratio = minOf(maxDim.toFloat() / decoded.width, maxDim.toFloat() / decoded.height)
+                Bitmap.createScaledBitmap(
+                    decoded,
+                    (decoded.width * ratio).toInt().coerceAtLeast(1),
+                    (decoded.height * ratio).toInt().coerceAtLeast(1),
+                    true
+                ).also { if (it !== decoded) decoded.recycle() }
+            } else {
+                decoded
+            }
+            val fileName = "custom_${System.currentTimeMillis()}_${sourceUri.toString().hashCode().toUInt()}.jpg"
+            val outFile = File(customDir, fileName)
+            outFile.outputStream().use { out ->
+                scaled.compress(Bitmap.CompressFormat.JPEG, 90, out)
+            }
+            scaled.recycle()
+            val storedUri = Uri.fromFile(outFile).toString()
+
+            val existingMap = dao.observeMetadataOverrides().first().associateBy { it.trackId }
+            tracks.forEach { track ->
+                val existing = existingMap[track.id]
+                dao.upsertMetadataOverride(
+                    TrackMetadataOverrideEntity(
+                        trackId = track.id,
+                        title = existing?.title ?: track.title,
+                        artist = existing?.artist ?: track.artist,
+                        album = existing?.album ?: track.album,
+                        genre = existing?.genre ?: track.genre,
+                        year = existing?.year ?: track.year,
+                        customArtUri = storedUri
+                    )
+                )
+            }
+            storedUri
+        }
+    }
+
+    suspend fun clearCustomArtwork(trackId: String) {
+        val existing = dao.observeMetadataOverrides().first().find { it.trackId == trackId } ?: return
+        if (existing.title.isBlank() && existing.artist.isBlank() && existing.album.isBlank() && existing.genre.isBlank() && existing.year <= 0) {
+            dao.deleteMetadataOverride(trackId)
+        } else {
+            dao.upsertMetadataOverride(existing.copy(customArtUri = null))
+        }
+    }
+
     suspend fun clearTrackMetadataOverride(trackId: String) {
         dao.deleteMetadataOverride(trackId)
+    }
+
+    fun observeBookmarksForTrack(trackId: String): Flow<List<TrackBookmark>> {
+        return dao.observeBookmarksForTrack(trackId).map { list ->
+            list.map {
+                TrackBookmark(
+                    id = it.id,
+                    trackId = it.trackId,
+                    positionMs = it.positionMs,
+                    label = it.label,
+                    createdAt = it.createdAt
+                )
+            }
+        }
+    }
+
+    suspend fun addTrackBookmark(trackId: String, positionMs: Long, label: String): Long {
+        val safeLabel = label.trim().ifBlank { "Bookmark" }
+        return dao.insertBookmark(
+            TrackBookmarkEntity(
+                trackId = trackId,
+                positionMs = positionMs.coerceAtLeast(0L),
+                label = safeLabel
+            )
+        )
+    }
+
+    suspend fun deleteTrackBookmark(bookmarkId: Long) {
+        dao.deleteBookmark(bookmarkId)
+    }
+
+    suspend fun exportLibraryBackupJson(targetUri: Uri): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val favs = dao.observeFavorites().first()
+            val playlistEntities = dao.observePlaylists().first()
+            val refs = dao.observeAllPlaylistTracks().first().groupBy { it.playlistId }
+            val playlistPairs = playlistEntities.map { pl ->
+                pl.name to refs[pl.id].orEmpty().sortedBy { it.position }.map { it.trackId }
+            }
+            val history = dao.observePlayHistory().first()
+            val bookmarks = dao.getAllBookmarksSnapshot()
+            val overrides = dao.observeMetadataOverrides().first()
+            val lyrics = dao.getAllLyricsSnapshot()
+            val eqPresets = dao.observeCustomEqPresets().first()
+            val annotations = dao.getAllTrackAnnotationsSnapshot()
+            val smartPlaylists = dao.getAllCustomSmartPlaylistsSnapshot()
+            val dailyStats = dao.getAllDailyListeningStatsSnapshot()
+            val deviceProfiles = dao.getAllDeviceEqProfilesSnapshot()
+
+            val snapshot = LibraryBackupCodec.buildSnapshot(
+                favorites = favs,
+                playlists = playlistPairs,
+                playHistory = history,
+                bookmarks = bookmarks,
+                overrides = overrides,
+                lyrics = lyrics,
+                eqPresets = eqPresets,
+                annotations = annotations,
+                smartPlaylists = smartPlaylists,
+                dailyStats = dailyStats,
+                deviceProfiles = deviceProfiles
+            )
+            val encoded = LibraryBackupCodec.encode(snapshot)
+            context.contentResolver.openOutputStream(targetUri)?.bufferedWriter()?.use { writer ->
+                writer.write(encoded)
+            } ?: error("Unable to open backup destination.")
+            playlistPairs.size + favs.size + bookmarks.size + overrides.size + annotations.size + smartPlaylists.size
+        }
+    }
+
+    suspend fun importLibraryBackupJson(sourceUri: Uri): Result<BackupRestoreSummary> = withContext(Dispatchers.IO) {
+        runCatching {
+            val raw = context.contentResolver.openInputStream(sourceUri)?.bufferedReader()?.use { it.readText() }
+                ?.takeIf { it.isNotBlank() }
+                ?: error("Backup file is empty or unreadable.")
+            val backup = LibraryBackupCodec.decode(raw).getOrThrow()
+
+            backup.favoriteTrackIds.forEach { trackId ->
+                dao.insertFavorite(FavoriteTrackEntity(trackId = trackId))
+            }
+            val existingPlaylistNames = dao.observePlaylists().first().map { it.name.trim().lowercase() }.toMutableSet()
+            var importedPlaylists = 0
+            backup.playlists.forEach { entry ->
+                val base = entry.name.trim().ifBlank { "Restored Playlist" }
+                var finalName = base
+                var suffix = 2
+                while (existingPlaylistNames.contains(finalName.lowercase())) {
+                    finalName = "$base ($suffix)"
+                    suffix++
+                }
+                existingPlaylistNames.add(finalName.lowercase())
+                val pid = dao.insertPlaylist(PlaylistEntity(name = finalName))
+                addTracksToPlaylist(pid, entry.trackIds)
+                importedPlaylists++
+            }
+            backup.playHistory.forEach { h ->
+                val current = dao.getPlayHistoryForTrack(h.trackId)
+                dao.upsertPlayHistory(
+                    PlayHistoryEntity(
+                        trackId = h.trackId,
+                        playCount = maxOf(current?.playCount ?: 0, h.playCount),
+                        lastPlayedAt = maxOf(current?.lastPlayedAt ?: 0L, h.lastPlayedAt)
+                    )
+                )
+            }
+            backup.bookmarks.forEach { bm ->
+                dao.insertBookmark(
+                    TrackBookmarkEntity(
+                        trackId = bm.trackId,
+                        positionMs = bm.positionMs,
+                        label = bm.label,
+                        createdAt = bm.createdAt
+                    )
+                )
+            }
+            backup.metadataOverrides.forEach { ov ->
+                dao.upsertMetadataOverride(
+                    TrackMetadataOverrideEntity(
+                        trackId = ov.trackId,
+                        title = ov.title,
+                        artist = ov.artist,
+                        album = ov.album,
+                        genre = ov.genre,
+                        year = ov.year,
+                        customArtUri = ov.customArtUri
+                    )
+                )
+            }
+            backup.lyrics.forEach { lyr ->
+                dao.upsertLyrics(
+                    TrackLyricsEntity(
+                        trackId = lyr.trackId,
+                        rawLyrics = lyr.rawLyrics,
+                        sourceLabel = lyr.sourceLabel,
+                        offsetMs = lyr.offsetMs
+                    )
+                )
+            }
+            backup.customEqPresets.forEach { eq ->
+                dao.upsertCustomEqPreset(
+                    CustomEqPresetEntity(
+                        name = eq.name,
+                        bandLevelsCsv = eq.bandLevelsCsv,
+                        bassBoostStrength = eq.bassBoostStrength,
+                        virtualizerStrength = eq.virtualizerStrength
+                    )
+                )
+            }
+            backup.trackAnnotations.forEach { ann ->
+                dao.upsertTrackAnnotation(
+                    TrackAnnotationEntity(
+                        trackId = ann.trackId,
+                        rating = ann.rating.coerceIn(0, 5),
+                        moodTagsCsv = ann.moodTagsCsv,
+                        resumePositionMs = ann.resumePositionMs.coerceAtLeast(0L)
+                    )
+                )
+            }
+            val existingSmartNames = dao.getAllCustomSmartPlaylistsSnapshot()
+                .map { it.name.trim().lowercase() }
+                .toMutableSet()
+            var importedSmartPlaylists = 0
+            backup.customSmartPlaylists.forEach { sp ->
+                val base = sp.name.trim().ifBlank { "Smart Mix" }
+                var finalName = base
+                var suffix = 2
+                while (existingSmartNames.contains(finalName.lowercase())) {
+                    finalName = "$base ($suffix)"
+                    suffix++
+                }
+                existingSmartNames.add(finalName.lowercase())
+                dao.upsertCustomSmartPlaylist(
+                    CustomSmartPlaylistEntity(
+                        name = finalName,
+                        rulesJson = sp.rulesJson,
+                        createdAt = if (sp.createdAt > 0L) sp.createdAt else System.currentTimeMillis()
+                    )
+                )
+                importedSmartPlaylists++
+            }
+            backup.dailyListeningStats.forEach { stat ->
+                val current = dao.getDailyListeningStat(stat.epochDay)
+                dao.upsertDailyListeningStat(
+                    DailyListeningStatEntity(
+                        epochDay = stat.epochDay,
+                        playCount = maxOf(current?.playCount ?: 0, stat.playCount),
+                        listeningMs = maxOf(current?.listeningMs ?: 0L, stat.listeningMs)
+                    )
+                )
+            }
+            backup.deviceEqProfiles.forEach { prof ->
+                dao.upsertDeviceEqProfile(
+                    DeviceEqProfileEntity(
+                        routeType = prof.routeType,
+                        dspBandLevelsCsv = prof.dspBandLevelsCsv,
+                        preampDb = prof.preampDb,
+                        stereoWidth = prof.stereoWidth,
+                        bassBoostStrength = prof.bassBoostStrength,
+                        virtualizerStrength = prof.virtualizerStrength,
+                        monoDownmix = prof.monoDownmix
+                    )
+                )
+            }
+
+            BackupRestoreSummary(
+                favoriteCount = backup.favoriteTrackIds.size,
+                playlistCount = importedPlaylists,
+                bookmarkCount = backup.bookmarks.size,
+                overrideCount = backup.metadataOverrides.size,
+                lyricsCount = backup.lyrics.size,
+                annotationCount = backup.trackAnnotations.size,
+                smartPlaylistCount = importedSmartPlaylists
+            )
+        }
     }
 
     suspend fun saveCustomEqPreset(
@@ -675,8 +1182,37 @@ class MusicLibraryRepository(
                     rawText = it.rawLyrics,
                     trackId = it.trackId,
                     sourceLabel = it.sourceLabel
-                )
+                ).copy(offsetMs = it.offsetMs)
             }
+        }
+    }
+
+    suspend fun saveLyricsOffset(track: AudioTrack, currentLyrics: TrackLyrics?, offsetMs: Int) {
+        val clamped = offsetMs.coerceIn(-30_000, 30_000)
+        val existing = dao.observeLyricsForTrack(track.id).first()
+        if (existing != null) {
+            dao.updateLyricsOffset(track.id, clamped)
+        } else if (currentLyrics != null) {
+            val raw = LyricsParser.extractEmbeddedId3Lyrics(context, Uri.parse(track.contentUri))
+                ?: currentLyrics.lines.joinToString("\n") { line ->
+                    val ts = line.timestampMs
+                    if (ts != null) {
+                        val m = ts / 60_000L
+                        val s = (ts % 60_000L) / 1000L
+                        val cs = (ts % 1000L) / 10L
+                        String.format(java.util.Locale.US, "[%02d:%02d.%02d]%s", m, s, cs, line.text)
+                    } else {
+                        line.text
+                    }
+                }
+            dao.upsertLyrics(
+                TrackLyricsEntity(
+                    trackId = track.id,
+                    rawLyrics = raw,
+                    sourceLabel = currentLyrics.sourceLabel,
+                    offsetMs = clamped
+                )
+            )
         }
     }
 
@@ -690,7 +1226,8 @@ class MusicLibraryRepository(
                 TrackLyricsEntity(
                     trackId = trackId,
                     rawLyrics = raw,
-                    sourceLabel = if (parsed.isSynced) "Synced .lrc" else "Text File"
+                    sourceLabel = if (parsed.isSynced) "Synced .lrc" else "Text File",
+                    offsetMs = 0
                 )
             )
             parsed
@@ -705,5 +1242,118 @@ class MusicLibraryRepository(
 
     suspend fun clearTrackLyrics(trackId: String) {
         dao.deleteLyrics(trackId)
+    }
+
+    suspend fun saveEditedLyrics(trackId: String, rawLrcText: String, isSynced: Boolean) {
+        dao.upsertLyrics(
+            TrackLyricsEntity(
+                trackId = trackId,
+                rawLyrics = rawLrcText,
+                sourceLabel = if (isSynced) "Synced .lrc" else "Studio Text",
+                offsetMs = 0
+            )
+        )
+    }
+
+    suspend fun exportLyricsToUri(rawLrcText: String, targetUri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            context.contentResolver.openOutputStream(targetUri)?.bufferedWriter()?.use { writer ->
+                writer.write(rawLrcText)
+            } ?: error("Unable to open lyrics export destination.")
+        }
+    }
+
+    suspend fun setTrackRating(trackId: String, rating: Int) {
+        val current = dao.getTrackAnnotation(trackId)
+        dao.upsertTrackAnnotation(
+            TrackAnnotationEntity(
+                trackId = trackId,
+                rating = rating.coerceIn(0, 5),
+                moodTagsCsv = current?.moodTagsCsv.orEmpty(),
+                resumePositionMs = current?.resumePositionMs ?: 0L
+            )
+        )
+    }
+
+    suspend fun setTrackMoodTags(trackId: String, moodTags: List<String>) {
+        val current = dao.getTrackAnnotation(trackId)
+        val csv = moodTags.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(",")
+        dao.upsertTrackAnnotation(
+            TrackAnnotationEntity(
+                trackId = trackId,
+                rating = current?.rating ?: 0,
+                moodTagsCsv = csv,
+                resumePositionMs = current?.resumePositionMs ?: 0L
+            )
+        )
+    }
+
+    suspend fun saveTrackResumePosition(trackId: String, positionMs: Long) {
+        val current = dao.getTrackAnnotation(trackId)
+        dao.upsertTrackAnnotation(
+            TrackAnnotationEntity(
+                trackId = trackId,
+                rating = current?.rating ?: 0,
+                moodTagsCsv = current?.moodTagsCsv.orEmpty(),
+                resumePositionMs = positionMs.coerceAtLeast(0L)
+            )
+        )
+    }
+
+    suspend fun recordDailyListening(durationMs: Long, incrementPlay: Boolean = true) {
+        val today = ListeningAnalytics.currentEpochDay()
+        val current = dao.getDailyListeningStat(today)
+        dao.upsertDailyListeningStat(
+            DailyListeningStatEntity(
+                epochDay = today,
+                playCount = (current?.playCount ?: 0) + if (incrementPlay) 1 else 0,
+                listeningMs = (current?.listeningMs ?: 0L) + durationMs.coerceAtLeast(0L)
+            )
+        )
+    }
+
+    suspend fun saveCustomSmartPlaylist(id: Long = 0L, name: String, ruleSet: SmartPlaylistRuleSet): Long {
+        val cleanName = name.trim().ifBlank { "Smart Mix" }
+        val encoded = Json.encodeToString(ruleSet)
+        return dao.upsertCustomSmartPlaylist(
+            CustomSmartPlaylistEntity(
+                id = id,
+                name = cleanName,
+                rulesJson = encoded
+            )
+        )
+    }
+
+    suspend fun deleteCustomSmartPlaylist(id: Long) {
+        dao.deleteCustomSmartPlaylist(id)
+    }
+
+    suspend fun getDeviceEqProfile(route: AudioOutputRoute): DeviceEqProfile? {
+        val entity = dao.getDeviceEqProfile(route.name) ?: return null
+        val levels = entity.dspBandLevelsCsv.split(',').mapNotNull { it.trim().toIntOrNull() }
+        return DeviceEqProfile(
+            route = route,
+            dspBandLevelsMb = List(10) { idx -> levels.getOrElse(idx) { 0 }.coerceIn(-1500, 1500) },
+            preampDb = entity.preampDb.coerceIn(-12f, 12f),
+            stereoWidth = entity.stereoWidth.coerceIn(0f, 2f),
+            bassBoostStrength = entity.bassBoostStrength.coerceIn(0, 1000),
+            virtualizerStrength = entity.virtualizerStrength.coerceIn(0, 1000),
+            monoDownmix = entity.monoDownmix
+        )
+    }
+
+    suspend fun saveDeviceEqProfile(profile: DeviceEqProfile) {
+        val normalized = List(10) { idx -> profile.dspBandLevelsMb.getOrElse(idx) { 0 }.coerceIn(-1500, 1500) }
+        dao.upsertDeviceEqProfile(
+            DeviceEqProfileEntity(
+                routeType = profile.route.name,
+                dspBandLevelsCsv = normalized.joinToString(","),
+                preampDb = profile.preampDb.coerceIn(-12f, 12f),
+                stereoWidth = profile.stereoWidth.coerceIn(0f, 2f),
+                bassBoostStrength = profile.bassBoostStrength.coerceIn(0, 1000),
+                virtualizerStrength = profile.virtualizerStrength.coerceIn(0, 1000),
+                monoDownmix = profile.monoDownmix
+            )
+        )
     }
 }

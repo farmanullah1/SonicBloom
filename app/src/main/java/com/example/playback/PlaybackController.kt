@@ -2,7 +2,13 @@ package com.example.playback
 
 import android.content.ComponentName
 import android.content.Context
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -12,10 +18,15 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.example.data.local.PreferencesRepository
+import com.example.data.model.AudioMeterSnapshot
+import com.example.data.model.AudioOutputRoute
 import com.example.data.model.AudioTrack
+import com.example.data.model.DeviceEqProfile
+import com.example.data.model.DeviceRouteInfo
 import com.example.data.model.RepeatModeOption
 import com.example.data.model.SleepTimerState
 import com.example.data.repository.MusicLibraryRepository
+import com.example.ui.util.RadioMixGenerator
 import com.example.widget.SonicBloomWidgetProvider
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
@@ -33,12 +44,21 @@ data class PlaybackUiState(
     val queue: List<AudioTrack> = emptyList(),
     val currentIndex: Int = -1,
     val currentTrack: AudioTrack? = null,
+    val queueHistory: List<AudioTrack> = emptyList(),
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatModeOption = RepeatModeOption.OFF,
     val playbackSpeed: Float = 1.0f,
+    val playbackPitch: Float = 1.0f,
+    val skipSilenceEnabled: Boolean = false,
+    val stereoBalance: Float = 0.0f,
+    val preampGainDb: Float = 0.0f,
+    val monoDownmixEnabled: Boolean = false,
+    val infiniteRadioEnabled: Boolean = false,
+    val activeRouteInfo: DeviceRouteInfo = DeviceRouteInfo(),
+    val pendingResumePromptTrackId: String? = null,
     val sleepTimer: SleepTimerState = SleepTimerState(),
     val loopStartMs: Long? = null,
     val loopEndMs: Long? = null,
@@ -88,12 +108,16 @@ object AbLoopCoordinator {
 class PlaybackController(
     private val context: Context,
     private val libraryRepository: MusicLibraryRepository,
-    private val preferencesRepository: PreferencesRepository
+    private val preferencesRepository: PreferencesRepository,
+    private val stereoBalanceAudioProcessor: StereoBalanceAudioProcessor = StereoBalanceAudioProcessor(),
+    private val audioEffectManager: AudioEffectManager? = null
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
+    private var audioManager: AudioManager? = null
+    private var audioDeviceCallbackRegistered = false
 
     private var positionTickerJob: Job? = null
     private var sleepTimerJob: Job? = null
@@ -102,15 +126,43 @@ class PlaybackController(
     private val _uiState = MutableStateFlow(PlaybackUiState())
     val uiState: StateFlow<PlaybackUiState> = _uiState.asStateFlow()
 
+    private val _liveAudioMeter = MutableStateFlow(AudioMeterSnapshot())
+    val liveAudioMeter: StateFlow<AudioMeterSnapshot> = _liveAudioMeter.asStateFlow()
+
     private var trackLookupById: Map<String, AudioTrack> = emptyMap()
+    private var allLibraryTracks: List<AudioTrack> = emptyList()
     private var lastRecordedTrackId: String? = null
     private var lastActiveMediaId: String? = null
     private var resolvedArtByTrackId = mutableMapOf<String, String?>()
     private var lastSessionSaveElapsedMs = 0L
     private var hasAttemptedSessionRestore = false
+    private var isExtendingRadioQueue = false
+    private var accumulatedListeningMs = 0L
+    private var lastTickWallMs = 0L
+
+    private val routeCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+            refreshActiveAudioRoute(allowAutoSwitch = true)
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+            refreshActiveAudioRoute(allowAutoSwitch = true)
+        }
+    }
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (!isPlaying) {
+                stereoBalanceAudioProcessor.resetMeters()
+                _liveAudioMeter.value = AudioMeterSnapshot()
+                flushAccumulatedListeningStats()
+                val curTrack = _uiState.value.currentTrack
+                val pos = controller?.currentPosition?.coerceAtLeast(0L) ?: _uiState.value.positionMs
+                val dur = controller?.duration?.takeIf { it > 0L } ?: curTrack?.durationMs ?: 0L
+                persistLongTrackResumePosition(curTrack, pos, dur)
+            } else {
+                lastTickWallMs = System.currentTimeMillis()
+            }
             syncFromPlayer()
             persistSessionSnapshot(force = true)
             if (isPlaying) startPositionTicker() else stopPositionTicker()
@@ -118,6 +170,12 @@ class PlaybackController(
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             syncFromPlayer()
+            if (playbackState == Player.STATE_ENDED &&
+                _uiState.value.infiniteRadioEnabled &&
+                _uiState.value.repeatMode == RepeatModeOption.OFF
+            ) {
+                appendInfiniteRadioMixIfNeeded(autoPlayNext = true)
+            }
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -145,12 +203,24 @@ class PlaybackController(
                 controller?.pause()
                 cancelSleepTimer()
             }
+            val outgoingTrack = _uiState.value.currentTrack
             val newId = mediaItem?.mediaId
+            if (outgoingTrack != null && newId != null && outgoingTrack.id != newId) {
+                pushTrackToHistory(outgoingTrack)
+                val outPos = _uiState.value.positionMs
+                val outDur = outgoingTrack.durationMs
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                    persistLongTrackResumePosition(outgoingTrack, outDur, outDur)
+                } else {
+                    persistLongTrackResumePosition(outgoingTrack, outPos, outDur)
+                }
+            }
             if (newId != lastActiveMediaId) {
                 lastActiveMediaId = newId
                 _uiState.value = _uiState.value.copy(
                     loopStartMs = null,
                     loopEndMs = null,
+                    pendingResumePromptTrackId = null,
                     errorMessage = null
                 )
             } else {
@@ -182,6 +252,7 @@ class PlaybackController(
     init {
         scope.launch {
             libraryRepository.allTracks.collect { tracks ->
+                allLibraryTracks = tracks
                 trackLookupById = tracks.associateBy { it.id }
                 val updatedQueue = _uiState.value.queue.map { old ->
                     val merged = trackLookupById[old.id] ?: old
@@ -207,6 +278,7 @@ class PlaybackController(
     }
 
     fun connect() {
+        registerAudioRouteObserver()
         if (controllerFuture != null) return
         val sessionToken = SessionToken(
             context,
@@ -228,11 +300,26 @@ class PlaybackController(
                             RepeatModeOption.ONE -> Player.REPEAT_MODE_ONE
                             RepeatModeOption.OFF -> Player.REPEAT_MODE_OFF
                         }
-                        mediaController.playbackParameters = PlaybackParameters(prefs.playbackSpeed)
+                        mediaController.playbackParameters = PlaybackParameters(prefs.playbackSpeed, prefs.playbackPitch)
+                        stereoBalanceAudioProcessor.setBalance(prefs.stereoBalance)
+                        stereoBalanceAudioProcessor.setPreampDb(prefs.preampGainDb)
+                        stereoBalanceAudioProcessor.setMonoDownmix(prefs.monoDownmixEnabled)
+                        stereoBalanceAudioProcessor.setDspBandLevelsMb(prefs.dspBandLevelsMb)
+                        stereoBalanceAudioProcessor.setStereoWidth(prefs.stereoWidth)
+                        audioEffectManager?.setDspBandLevels(prefs.dspBandLevelsMb)
+                        audioEffectManager?.setStereoWidth(prefs.stereoWidth)
+                        audioEffectManager?.setAutoSwitchByOutput(prefs.autoSwitchDeviceEq)
+                        refreshActiveAudioRoute(allowAutoSwitch = prefs.autoSwitchDeviceEq)
                         _uiState.value = _uiState.value.copy(
                             shuffleEnabled = prefs.shuffleEnabled,
                             repeatMode = prefs.repeatMode,
                             playbackSpeed = prefs.playbackSpeed,
+                            playbackPitch = prefs.playbackPitch,
+                            skipSilenceEnabled = prefs.skipSilenceEnabled,
+                            stereoBalance = prefs.stereoBalance,
+                            preampGainDb = prefs.preampGainDb,
+                            monoDownmixEnabled = prefs.monoDownmixEnabled,
+                            infiniteRadioEnabled = prefs.infiniteRadioEnabled,
                             isReady = true,
                             errorMessage = null
                         )
@@ -307,24 +394,60 @@ class PlaybackController(
             return
         }
         val safeIndex = startIndex.coerceIn(0, tracks.lastIndex)
+        val targetTrack = tracks[safeIndex]
+        val previousTrack = _uiState.value.currentTrack
+        if (previousTrack != null && previousTrack.id != targetTrack.id) {
+            pushTrackToHistory(previousTrack)
+            persistLongTrackResumePosition(previousTrack, _uiState.value.positionMs, previousTrack.durationMs)
+        }
+        val resumeStartMs = resolveLongTrackResumePosition(targetTrack)
         val mediaItems = tracks.map { it.toMediaItem() }
-        lastActiveMediaId = tracks[safeIndex].id
+        lastActiveMediaId = targetTrack.id
 
         _uiState.value = _uiState.value.copy(
             queue = tracks,
             currentIndex = safeIndex,
-            currentTrack = tracks[safeIndex],
+            currentTrack = targetTrack,
             loopStartMs = null,
             loopEndMs = null,
+            pendingResumePromptTrackId = if (resumeStartMs > 0L) targetTrack.id else null,
             errorMessage = null
         )
 
-        player.setMediaItems(mediaItems, safeIndex, 0L)
+        player.setMediaItems(mediaItems, safeIndex, resumeStartMs)
         player.prepare()
         player.play()
-        recordCurrentTrackPlay(tracks[safeIndex])
-        resolveMissingArtworkForCurrent(tracks[safeIndex])
+        recordCurrentTrackPlay(targetTrack)
+        resolveMissingArtworkForCurrent(targetTrack)
         persistSessionSnapshot(force = true)
+    }
+
+    fun restartTrackFromBeginning() {
+        val current = _uiState.value.currentTrack ?: return
+        seekTo(0L)
+        _uiState.value = _uiState.value.copy(pendingResumePromptTrackId = null)
+        scope.launch {
+            libraryRepository.saveTrackResumePosition(current.id, 0L)
+        }
+    }
+
+    fun dismissResumePrompt() {
+        _uiState.value = _uiState.value.copy(pendingResumePromptTrackId = null)
+    }
+
+    fun jumpToHistoryTrack(track: AudioTrack) {
+        val currentQueue = _uiState.value.queue
+        val existingIdx = currentQueue.indexOfFirst { it.id == track.id }
+        if (existingIdx >= 0) {
+            jumpToQueueIndex(existingIdx)
+        } else {
+            val combined = listOf(track) + currentQueue
+            playTracks(combined, 0)
+        }
+    }
+
+    fun clearQueueHistory() {
+        _uiState.value = _uiState.value.copy(queueHistory = emptyList())
     }
 
     fun togglePlayPause() {
@@ -348,7 +471,10 @@ class PlaybackController(
         val maxDur = _uiState.value.durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE
         val clamped = positionMs.coerceIn(0L, maxDur)
         player.seekTo(clamped)
-        _uiState.value = _uiState.value.copy(positionMs = clamped)
+        _uiState.value = _uiState.value.copy(
+            positionMs = clamped,
+            pendingResumePromptTrackId = null
+        )
         persistSessionSnapshot(force = true)
     }
 
@@ -364,6 +490,8 @@ class PlaybackController(
             player.seekToNextMediaItem()
             player.prepare()
             player.play()
+        } else if (_uiState.value.infiniteRadioEnabled && allLibraryTracks.isNotEmpty()) {
+            appendInfiniteRadioMixIfNeeded(autoPlayNext = true)
         } else if (player.mediaItemCount > 0) {
             player.seekTo(0, 0L)
             player.prepare()
@@ -410,9 +538,48 @@ class PlaybackController(
 
     fun setPlaybackSpeed(speed: Float) {
         val clamped = speed.coerceIn(0.5f, 2.0f)
-        controller?.playbackParameters = PlaybackParameters(clamped)
+        val currentPitch = _uiState.value.playbackPitch
+        controller?.playbackParameters = PlaybackParameters(clamped, currentPitch)
         _uiState.value = _uiState.value.copy(playbackSpeed = clamped)
         scope.launch { preferencesRepository.setPlaybackSpeed(clamped) }
+    }
+
+    fun setPlaybackPitch(pitch: Float) {
+        val clamped = pitch.coerceIn(0.5f, 2.0f)
+        val currentSpeed = _uiState.value.playbackSpeed
+        controller?.playbackParameters = PlaybackParameters(currentSpeed, clamped)
+        _uiState.value = _uiState.value.copy(playbackPitch = clamped)
+        scope.launch { preferencesRepository.setPlaybackPitch(clamped) }
+    }
+
+    fun setSkipSilenceEnabled(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(skipSilenceEnabled = enabled)
+        scope.launch { preferencesRepository.setSkipSilenceEnabled(enabled) }
+    }
+
+    fun setStereoBalance(balance: Float) {
+        val clamped = balance.coerceIn(-1.0f, 1.0f)
+        stereoBalanceAudioProcessor.setBalance(clamped)
+        _uiState.value = _uiState.value.copy(stereoBalance = clamped)
+        scope.launch { preferencesRepository.setStereoBalance(clamped) }
+    }
+
+    fun setPreampGainDb(gainDb: Float) {
+        val clamped = gainDb.coerceIn(-12.0f, 12.0f)
+        stereoBalanceAudioProcessor.setPreampDb(clamped)
+        _uiState.value = _uiState.value.copy(preampGainDb = clamped)
+        scope.launch { preferencesRepository.setPreampGainDb(clamped) }
+    }
+
+    fun setMonoDownmixEnabled(enabled: Boolean) {
+        stereoBalanceAudioProcessor.setMonoDownmix(enabled)
+        _uiState.value = _uiState.value.copy(monoDownmixEnabled = enabled)
+        scope.launch { preferencesRepository.setMonoDownmixEnabled(enabled) }
+    }
+
+    fun setInfiniteRadioEnabled(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(infiniteRadioEnabled = enabled)
+        scope.launch { preferencesRepository.setInfiniteRadioEnabled(enabled) }
     }
 
     fun playNext(track: AudioTrack) {
@@ -530,63 +697,179 @@ class PlaybackController(
         persistSessionSnapshot(force = true)
     }
 
-    fun startSleepTimerMinutes(minutes: Int) {
+    fun restoreQueueSnapshot(
+        tracks: List<AudioTrack>,
+        index: Int,
+        positionMs: Long,
+        shouldPlay: Boolean
+    ) {
+        if (tracks.isEmpty()) return
+        val player = controller ?: return
+        val safeIndex = index.coerceIn(0, tracks.lastIndex)
+        val current = tracks[safeIndex]
+        val clampedPos = positionMs.coerceIn(0L, current.durationMs.coerceAtLeast(0L))
+        lastActiveMediaId = current.id
+        player.setMediaItems(tracks.map { it.toMediaItem() }, safeIndex, clampedPos)
+        player.prepare()
+        if (shouldPlay) {
+            player.play()
+        }
+        _uiState.value = _uiState.value.copy(
+            queue = tracks,
+            currentIndex = safeIndex,
+            currentTrack = current,
+            isPlaying = shouldPlay,
+            positionMs = clampedPos,
+            durationMs = current.durationMs,
+            errorMessage = null
+        )
+        persistSessionSnapshot(force = true)
+    }
+
+    fun startSleepTimerMinutes(minutes: Int, fadeOutEnabled: Boolean = _uiState.value.sleepTimer.fadeOutEnabled) {
         sleepTimerJob?.cancel()
+        controller?.volume = 1f
         val totalMs = minutes * 60_000L
         _uiState.value = _uiState.value.copy(
-            sleepTimer = SleepTimerState(remainingMs = totalMs, stopAfterCurrentTrack = false)
+            sleepTimer = SleepTimerState(
+                remainingMs = totalMs,
+                stopAfterCurrentTrack = false,
+                fadeOutEnabled = fadeOutEnabled
+            )
         )
         sleepTimerJob = scope.launch {
             var remaining = totalMs
+            val fadeWindowMs = 15_000L
             while (remaining > 0L) {
-                delay(1000L)
-                remaining = (remaining - 1000L).coerceAtLeast(0L)
+                delay(500L)
+                remaining = (remaining - 500L).coerceAtLeast(0L)
+                if (fadeOutEnabled && remaining in 1L..fadeWindowMs) {
+                    val ratio = (remaining.toFloat() / fadeWindowMs.toFloat()).coerceIn(0.05f, 1f)
+                    controller?.volume = ratio
+                } else {
+                    controller?.volume = 1f
+                }
                 _uiState.value = _uiState.value.copy(
-                    sleepTimer = SleepTimerState(remainingMs = remaining, stopAfterCurrentTrack = false)
+                    sleepTimer = SleepTimerState(
+                        remainingMs = remaining,
+                        stopAfterCurrentTrack = false,
+                        fadeOutEnabled = fadeOutEnabled
+                    )
                 )
             }
             controller?.pause()
-            _uiState.value = _uiState.value.copy(sleepTimer = SleepTimerState())
+            controller?.volume = 1f
+            _uiState.value = _uiState.value.copy(
+                sleepTimer = SleepTimerState(fadeOutEnabled = fadeOutEnabled)
+            )
         }
     }
 
     fun startSleepAfterCurrentTrack() {
         sleepTimerJob?.cancel()
+        controller?.volume = 1f
         _uiState.value = _uiState.value.copy(
-            sleepTimer = SleepTimerState(remainingMs = 0L, stopAfterCurrentTrack = true)
+            sleepTimer = SleepTimerState(
+                remainingMs = 0L,
+                stopAfterCurrentTrack = true,
+                fadeOutEnabled = _uiState.value.sleepTimer.fadeOutEnabled
+            )
         )
+    }
+
+    fun setSleepTimerFadeOut(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(
+            sleepTimer = _uiState.value.sleepTimer.copy(fadeOutEnabled = enabled)
+        )
+        scope.launch { preferencesRepository.setSleepTimerFadeOut(enabled) }
     }
 
     fun cancelSleepTimer() {
         sleepTimerJob?.cancel()
         sleepTimerJob = null
-        _uiState.value = _uiState.value.copy(sleepTimer = SleepTimerState())
+        controller?.volume = 1f
+        _uiState.value = _uiState.value.copy(
+            sleepTimer = SleepTimerState(fadeOutEnabled = _uiState.value.sleepTimer.fadeOutEnabled)
+        )
+    }
+
+    private fun appendInfiniteRadioMixIfNeeded(autoPlayNext: Boolean) {
+        if (isExtendingRadioQueue) return
+        val player = controller ?: return
+        val seed = _uiState.value.currentTrack ?: _uiState.value.queue.lastOrNull()
+        val additions = RadioMixGenerator.buildContinuation(
+            seedTrack = seed,
+            currentQueue = _uiState.value.queue,
+            library = allLibraryTracks,
+            limit = 10
+        )
+        if (additions.isEmpty()) return
+        isExtendingRadioQueue = true
+        try {
+            val prevCount = player.mediaItemCount
+            player.addMediaItems(additions.map { it.toMediaItem() })
+            if (autoPlayNext && prevCount in 0 until player.mediaItemCount) {
+                player.seekTo(prevCount, 0L)
+                player.prepare()
+                player.play()
+            }
+            syncFromPlayer()
+            persistSessionSnapshot(force = true)
+        } finally {
+            isExtendingRadioQueue = false
+        }
     }
 
     private fun startPositionTicker() {
         positionTickerJob?.cancel()
+        lastTickWallMs = System.currentTimeMillis()
         positionTickerJob = scope.launch {
+            var meterTicks = 0
             while (true) {
                 val player = controller
                 if (player != null && player.isPlaying) {
-                    val dur = player.duration.takeIf { it > 0L }
-                        ?: _uiState.value.currentTrack?.durationMs
-                        ?: 0L
-                    var pos = player.currentPosition.coerceAtLeast(0L)
-                    val startMs = _uiState.value.loopStartMs
-                    val endMs = _uiState.value.loopEndMs
-                    if (AbLoopCoordinator.shouldWrapToLoopStart(pos, startMs, endMs) && startMs != null) {
-                        player.seekTo(startMs)
-                        pos = startMs
+                    val now = System.currentTimeMillis()
+                    if (lastTickWallMs > 0L) {
+                        val delta = (now - lastTickWallMs).coerceIn(0L, 2000L)
+                        accumulatedListeningMs += delta
+                        if (accumulatedListeningMs >= 10_000L) {
+                            flushAccumulatedListeningStats()
+                        }
                     }
-                    _uiState.value = _uiState.value.copy(
-                        positionMs = pos,
-                        durationMs = dur
-                    )
-                    persistSessionSnapshot(force = false)
+                    lastTickWallMs = now
+
+                    _liveAudioMeter.value = stereoBalanceAudioProcessor.getMeterSnapshot()
+                    meterTicks++
+                    if (meterTicks % 3 == 0) {
+                        val dur = player.duration.takeIf { it > 0L }
+                            ?: _uiState.value.currentTrack?.durationMs
+                            ?: 0L
+                        var pos = player.currentPosition.coerceAtLeast(0L)
+                        val startMs = _uiState.value.loopStartMs
+                        val endMs = _uiState.value.loopEndMs
+                        if (AbLoopCoordinator.shouldWrapToLoopStart(pos, startMs, endMs) && startMs != null) {
+                            player.seekTo(startMs)
+                            pos = startMs
+                        }
+                        if (_uiState.value.infiniteRadioEnabled &&
+                            _uiState.value.repeatMode == RepeatModeOption.OFF &&
+                            !player.hasNextMediaItem() &&
+                            dur > 10_000L &&
+                            (dur - pos) in 100L..4500L
+                        ) {
+                            appendInfiniteRadioMixIfNeeded(autoPlayNext = false)
+                        }
+                        _uiState.value = _uiState.value.copy(
+                            positionMs = pos,
+                            durationMs = dur
+                        )
+                        if (meterTicks % 45 == 0) {
+                            persistLongTrackResumePosition(_uiState.value.currentTrack, pos, dur)
+                        }
+                        persistSessionSnapshot(force = false)
+                    }
                 }
-                val intervalMs = if (_uiState.value.isAbLoopActive) 120L else 250L
-                delay(intervalMs)
+                delay(70L)
             }
         }
     }
@@ -740,6 +1023,93 @@ class PlaybackController(
         lastRecordedTrackId = track.id
         scope.launch {
             libraryRepository.recordPlayback(track.id)
+            libraryRepository.recordDailyListening(0L, incrementPlay = true)
+        }
+    }
+
+    private fun flushAccumulatedListeningStats() {
+        val delta = accumulatedListeningMs
+        if (delta <= 0L) return
+        accumulatedListeningMs = 0L
+        scope.launch {
+            libraryRepository.recordDailyListening(delta, incrementPlay = false)
+        }
+    }
+
+    private fun pushTrackToHistory(track: AudioTrack) {
+        val current = _uiState.value.queueHistory
+        if (current.firstOrNull()?.id == track.id) return
+        val updated = (listOf(track) + current.filterNot { it.id == track.id }).take(30)
+        _uiState.value = _uiState.value.copy(queueHistory = updated)
+    }
+
+    private fun persistLongTrackResumePosition(
+        track: AudioTrack?,
+        positionMs: Long,
+        durationMs: Long
+    ) {
+        if (track == null || durationMs < LONG_TRACK_THRESHOLD_MS) return
+        val saveValue = when {
+            positionMs >= durationMs - 15_000L -> 0L
+            positionMs > 10_000L -> positionMs
+            else -> return
+        }
+        scope.launch {
+            libraryRepository.saveTrackResumePosition(track.id, saveValue)
+        }
+    }
+
+    private fun registerAudioRouteObserver() {
+        if (audioDeviceCallbackRegistered) return
+        runCatching {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            audioManager = am
+            am.registerAudioDeviceCallback(routeCallback, Handler(Looper.getMainLooper()))
+            audioDeviceCallbackRegistered = true
+        }
+    }
+
+    fun refreshActiveAudioRoute(allowAutoSwitch: Boolean) {
+        val devices = runCatching { audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull()
+        val info = resolveOutputRoute(devices)
+        val prevRoute = _uiState.value.activeRouteInfo.route
+        _uiState.value = _uiState.value.copy(activeRouteInfo = info)
+        audioEffectManager?.setActiveOutputRoute(info.route)
+
+        if (allowAutoSwitch && prevRoute != info.route) {
+            scope.launch {
+                val prefs = preferencesRepository.preferences.first()
+                if (!prefs.autoSwitchDeviceEq) return@launch
+                val saved = libraryRepository.getDeviceEqProfile(info.route) ?: return@launch
+                applyDeviceEqProfile(saved)
+            }
+        }
+    }
+
+    fun applyDeviceEqProfile(profile: DeviceEqProfile) {
+        stereoBalanceAudioProcessor.setDspBandLevelsMb(profile.dspBandLevelsMb)
+        stereoBalanceAudioProcessor.setStereoWidth(profile.stereoWidth)
+        stereoBalanceAudioProcessor.setPreampDb(profile.preampDb)
+        stereoBalanceAudioProcessor.setMonoDownmix(profile.monoDownmix)
+        audioEffectManager?.applyDeviceProfile(profile)
+        _uiState.value = _uiState.value.copy(
+            preampGainDb = profile.preampDb,
+            monoDownmixEnabled = profile.monoDownmix
+        )
+        scope.launch {
+            preferencesRepository.setDspBandLevelsMb(profile.dspBandLevelsMb)
+            preferencesRepository.setStereoWidth(profile.stereoWidth)
+            preferencesRepository.setPreampGainDb(profile.preampDb)
+            preferencesRepository.setMonoDownmixEnabled(profile.monoDownmix)
+            val eqState = audioEffectManager?.state?.value
+            if (eqState != null) {
+                preferencesRepository.setEqSettings(
+                    enabled = eqState.isEnabled,
+                    presetName = eqState.activePreset,
+                    bassBoostStrength = profile.bassBoostStrength,
+                    virtualizerStrength = profile.virtualizerStrength
+                )
+            }
         }
     }
 
@@ -761,9 +1131,60 @@ class PlaybackController(
     fun release() {
         stopPositionTicker()
         sleepTimerJob?.cancel()
+        flushAccumulatedListeningStats()
+        if (audioDeviceCallbackRegistered) {
+            runCatching { audioManager?.unregisterAudioDeviceCallback(routeCallback) }
+            audioDeviceCallbackRegistered = false
+        }
         controller?.removeListener(playerListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
         controller = null
+    }
+
+    companion object {
+        const val LONG_TRACK_THRESHOLD_MS = 600_000L
+
+        fun resolveLongTrackResumePosition(track: AudioTrack): Long {
+            if (track.durationMs < LONG_TRACK_THRESHOLD_MS) return 0L
+            val saved = track.resumePositionMs
+            return if (saved in 10_001L until (track.durationMs - 15_000L).coerceAtLeast(10_002L)) {
+                saved
+            } else {
+                0L
+            }
+        }
+
+        fun resolveOutputRoute(devices: Array<out AudioDeviceInfo>?): DeviceRouteInfo {
+            if (devices.isNullOrEmpty()) return DeviceRouteInfo()
+            val sinks = devices.filter { it.isSink }
+
+            val btDevice = sinks.firstOrNull { device ->
+                device.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    device.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                        (device.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                            device.type == AudioDeviceInfo.TYPE_BLE_SPEAKER))
+            }
+            if (btDevice != null) {
+                val label = btDevice.productName?.toString()?.trim()?.takeIf { it.isNotBlank() }
+                    ?: AudioOutputRoute.BLUETOOTH.displayName
+                return DeviceRouteInfo(AudioOutputRoute.BLUETOOTH, label)
+            }
+
+            val wiredDevice = sinks.firstOrNull { device ->
+                device.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                    device.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                    device.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+                    device.type == AudioDeviceInfo.TYPE_USB_DEVICE
+            }
+            if (wiredDevice != null) {
+                val label = wiredDevice.productName?.toString()?.trim()?.takeIf { it.isNotBlank() }
+                    ?: AudioOutputRoute.WIRED.displayName
+                return DeviceRouteInfo(AudioOutputRoute.WIRED, label)
+            }
+
+            return DeviceRouteInfo(AudioOutputRoute.SPEAKER, AudioOutputRoute.SPEAKER.displayName)
+        }
     }
 }

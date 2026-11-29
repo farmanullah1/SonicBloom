@@ -66,6 +66,7 @@ data class TrackLyricsEntity(
     @PrimaryKey val trackId: String,
     val rawLyrics: String,
     val sourceLabel: String,
+    val offsetMs: Int = 0,
     val updatedAt: Long = System.currentTimeMillis()
 )
 
@@ -75,6 +76,9 @@ data class TrackMetadataOverrideEntity(
     val title: String,
     val artist: String,
     val album: String,
+    val genre: String = "",
+    val year: Int = 0,
+    val customArtUri: String? = null,
     val updatedAt: Long = System.currentTimeMillis()
 )
 
@@ -93,5 +97,56 @@ data class WaveformPeakEntity(
     val fileSignature: String,
     val peaksCsv: String,
     val suggestedGainDb: Float,
+    val replayGainDb: Float? = null,
+    val sampleRateHz: Int = 0,
+    val channelCount: Int = 0,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "track_bookmarks",
+    indices = [Index("trackId")]
+)
+data class TrackBookmarkEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val trackId: String,
+    val positionMs: Long,
+    val label: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "track_annotations")
+data class TrackAnnotationEntity(
+    @PrimaryKey val trackId: String,
+    val rating: Int = 0,
+    val moodTagsCsv: String = "",
+    val resumePositionMs: Long = 0L,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "custom_smart_playlists")
+data class CustomSmartPlaylistEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val rulesJson: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "daily_listening_stats")
+data class DailyListeningStatEntity(
+    @PrimaryKey val epochDay: Long,
+    val playCount: Int = 0,
+    val listeningMs: Long = 0L
+)
+
+@Entity(tableName = "device_eq_profiles")
+data class DeviceEqProfileEntity(
+    @PrimaryKey val routeType: String,
+    val dspBandLevelsCsv: String,
+    val preampDb: Float = 0f,
+    val stereoWidth: Float = 1.0f,
+    val bassBoostStrength: Int = 0,
+    val virtualizerStrength: Int = 0,
+    val monoDownmix: Boolean = false,
     val updatedAt: Long = System.currentTimeMillis()
 )

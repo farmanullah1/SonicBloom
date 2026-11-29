@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
@@ -185,6 +186,7 @@ fun TrackRowItem(
     onSwipeQueueNext: (() -> Unit)? = null,
     onSwipeSecondaryAction: (() -> Unit)? = null,
     swipeSecondaryIsRemove: Boolean = false,
+    showTrackNumberBadge: Boolean = false,
     dragHandle: (@Composable () -> Unit)? = null
 ) {
     val latestSwipeQueue by rememberUpdatedState(onSwipeQueueNext)
@@ -281,6 +283,21 @@ fun TrackRowItem(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        if (showTrackNumberBadge) {
+                            track.trackAndDiscBadge?.let { badge ->
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Text(
+                                        text = badge,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                        }
                         Text(
                             text = track.artist,
                             style = MaterialTheme.typography.bodySmall,
@@ -447,6 +464,7 @@ fun BatchSelectionBar(
     onAddToQueue: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onRemoveFromPlaylist: (() -> Unit)? = null,
+    onEditTags: (() -> Unit)? = null,
     onClearSelection: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -531,6 +549,21 @@ fun BatchSelectionBar(
                         contentDescription = stringResource(R.string.action_add_to_playlist),
                         tint = MaterialTheme.colorScheme.secondary
                     )
+                }
+                if (onEditTags != null) {
+                    IconButton(
+                        enabled = selectedCount > 0,
+                        onClick = onEditTags,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("batch_edit_tags_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Edit,
+                            contentDescription = stringResource(R.string.action_batch_edit_tags),
+                            tint = MaterialTheme.colorScheme.tertiary
+                        )
+                    }
                 }
                 if (onRemoveFromPlaylist != null) {
                     IconButton(

@@ -59,11 +59,20 @@ object LyricsParser {
         }
     }
 
-    fun findActiveLineIndex(lines: List<LyricsLine>, positionMs: Long): Int {
+    fun shiftedTimestampMs(timestampMs: Long?, offsetMs: Int): Long? {
+        return timestampMs?.let { (it + offsetMs).coerceAtLeast(0L) }
+    }
+
+    fun findActiveLineIndex(
+        lines: List<LyricsLine>,
+        positionMs: Long,
+        offsetMs: Int = 0
+    ): Int {
         if (lines.isEmpty()) return -1
         var active = -1
         for (i in lines.indices) {
-            val ts = lines[i].timestampMs ?: continue
+            val rawTs = lines[i].timestampMs ?: continue
+            val ts = (rawTs + offsetMs).coerceAtLeast(0L)
             if (ts <= positionMs + 250L) {
                 active = i
             } else {
