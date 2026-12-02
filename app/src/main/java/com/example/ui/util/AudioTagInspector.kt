@@ -4,6 +4,8 @@ import android.content.Context
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import com.example.data.model.ErrorSeverity
+import com.example.diagnostics.AppErrorLogger
 import java.nio.charset.Charset
 
 data class TrackTechnicalInfo(
@@ -185,8 +187,13 @@ object AudioTagInspector {
                     break
                 }
             }
-        } catch (_: Throwable) {
-            // Keep null technical metadata if container cannot be probed cleanly
+        } catch (err: Throwable) {
+            AppErrorLogger.logNonFatal(
+                component = "AudioTagInspector",
+                message = err.localizedMessage ?: "Unable to inspect container audio format.",
+                throwable = err,
+                severity = ErrorSeverity.WARNING
+            )
         } finally {
             runCatching { extractor.release() }
         }

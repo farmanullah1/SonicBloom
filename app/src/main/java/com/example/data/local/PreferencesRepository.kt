@@ -17,6 +17,8 @@ import com.example.data.model.StudioAccentPreset
 import com.example.data.model.ThemeMode
 import com.example.data.model.TrackSortOption
 import com.example.data.model.defaultHomeLayout
+import com.example.data.model.ErrorSeverity
+import com.example.diagnostics.AppErrorLogger
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
@@ -63,7 +65,9 @@ data class PlayerPreferences(
     val autoSwitchDeviceEq: Boolean = true,
     val zeroGapAlbumMode: Boolean = true,
     val softResumeFadeIn: Boolean = true,
-    val homeLayoutConfig: List<HomeSectionConfig> = defaultHomeLayout()
+    val reduceMotionEnabled: Boolean = false,
+    val homeLayoutConfig: List<HomeSectionConfig> = defaultHomeLayout(),
+    val sleepTimerAutoBookmark: Boolean = false
 )
 
 data class PlaybackSessionSnapshot(
@@ -73,7 +77,8 @@ data class PlaybackSessionSnapshot(
     val lastTrackTitle: String = "",
     val lastTrackArtist: String = "",
     val lastTrackArtUri: String? = null,
-    val lastIsPlaying: Boolean = false
+    val lastIsPlaying: Boolean = false,
+    val queueHistoryIds: List<String> = emptyList()
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -113,6 +118,7 @@ class PreferencesRepository(private val context: Context) {
         val AUTO_SWITCH_DEVICE_EQ = booleanPreferencesKey("auto_switch_device_eq")
         val ZERO_GAP_ALBUM_MODE = booleanPreferencesKey("zero_gap_album_mode")
         val SOFT_RESUME_FADE_IN = booleanPreferencesKey("soft_resume_fade_in")
+        val REDUCE_MOTION_ENABLED = booleanPreferencesKey("reduce_motion_enabled")
         val HOME_LAYOUT_CONFIG = stringPreferencesKey("home_layout_config_json")
 
         val SESSION_QUEUE_IDS = stringPreferencesKey("session_queue_ids")
@@ -122,11 +128,19 @@ class PreferencesRepository(private val context: Context) {
         val SESSION_LAST_ARTIST = stringPreferencesKey("session_last_artist")
         val SESSION_LAST_ART_URI = stringPreferencesKey("session_last_art_uri")
         val SESSION_LAST_IS_PLAYING = booleanPreferencesKey("session_last_is_playing")
+        val SESSION_QUEUE_HISTORY_IDS = stringPreferencesKey("session_queue_history_ids")
+        val SLEEP_TIMER_AUTO_BOOKMARK = booleanPreferencesKey("sleep_timer_auto_bookmark")
     }
 
     val preferences: Flow<PlayerPreferences> = context.sonicBloomDataStore.data
         .catch { exception ->
             if (exception is IOException) {
+                AppErrorLogger.logNonFatal(
+                    component = "PreferencesRepository",
+                    message = "Failed to read preferences DataStore; using defaults.",
+                    throwable = exception,
+                    severity = ErrorSeverity.WARNING
+                )
                 emit(androidx.datastore.preferences.core.emptyPreferences())
             } else {
                 throw exception
@@ -224,13 +238,21 @@ class PreferencesRepository(private val context: Context) {
                 autoSwitchDeviceEq = prefs[Keys.AUTO_SWITCH_DEVICE_EQ] ?: true,
                 zeroGapAlbumMode = prefs[Keys.ZERO_GAP_ALBUM_MODE] ?: true,
                 softResumeFadeIn = prefs[Keys.SOFT_RESUME_FADE_IN] ?: true,
-                homeLayoutConfig = homeLayout
+                reduceMotionEnabled = prefs[Keys.REDUCE_MOTION_ENABLED] ?: false,
+                homeLayoutConfig = homeLayout,
+                sleepTimerAutoBookmark = prefs[Keys.SLEEP_TIMER_AUTO_BOOKMARK] ?: false
             )
         }
 
     val playbackSession: Flow<PlaybackSessionSnapshot> = context.sonicBloomDataStore.data
         .catch { exception ->
             if (exception is IOException) {
+                AppErrorLogger.logNonFatal(
+                    component = "PreferencesRepository",
+                    message = "Failed to read playback session DataStore.",
+                    throwable = exception,
+                    severity = ErrorSeverity.WARNING
+                )
                 emit(androidx.datastore.preferences.core.emptyPreferences())
             } else {
                 throw exception
@@ -243,6 +265,12 @@ class PreferencesRepository(private val context: Context) {
             } else {
                 emptyList()
             }
+            val rawHistoryIds = prefs[Keys.SESSION_QUEUE_HISTORY_IDS].orEmpty()
+            val decodedHistoryIds = if (rawHistoryIds.isNotBlank()) {
+                runCatching { Json.decodeFromString<List<String>>(rawHistoryIds) }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
             PlaybackSessionSnapshot(
                 queueTrackIds = decodedIds,
                 currentIndex = prefs[Keys.SESSION_CURRENT_INDEX] ?: 0,
@@ -250,7 +278,8 @@ class PreferencesRepository(private val context: Context) {
                 lastTrackTitle = prefs[Keys.SESSION_LAST_TITLE].orEmpty(),
                 lastTrackArtist = prefs[Keys.SESSION_LAST_ARTIST].orEmpty(),
                 lastTrackArtUri = prefs[Keys.SESSION_LAST_ART_URI]?.takeIf { it.isNotBlank() },
-                lastIsPlaying = prefs[Keys.SESSION_LAST_IS_PLAYING] ?: false
+                lastIsPlaying = prefs[Keys.SESSION_LAST_IS_PLAYING] ?: false,
+                queueHistoryIds = decodedHistoryIds
             )
         }
 
@@ -263,9 +292,11 @@ class PreferencesRepository(private val context: Context) {
         lastTrackTitle: String,
         lastTrackArtist: String,
         lastTrackArtUri: String?,
-        isPlaying: Boolean
+        isPlaying: Boolean,
+        queueHistoryIds: List<String> = emptyList()
     ) {
         val encodedIds = Json.encodeToString(queueTrackIds)
+        val encodedHistoryIds = Json.encodeToString(queueHistoryIds)
         context.sonicBloomDataStore.edit { prefs ->
             prefs[Keys.SESSION_QUEUE_IDS] = encodedIds
             prefs[Keys.SESSION_CURRENT_INDEX] = currentIndex.coerceAtLeast(0)
@@ -278,6 +309,7 @@ class PreferencesRepository(private val context: Context) {
                 prefs.remove(Keys.SESSION_LAST_ART_URI)
             }
             prefs[Keys.SESSION_LAST_IS_PLAYING] = isPlaying
+            prefs[Keys.SESSION_QUEUE_HISTORY_IDS] = encodedHistoryIds
         }
     }
 
@@ -471,10 +503,22 @@ class PreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun setReduceMotionEnabled(enabled: Boolean) {
+        context.sonicBloomDataStore.edit {
+            it[Keys.REDUCE_MOTION_ENABLED] = enabled
+        }
+    }
+
     suspend fun setHomeLayoutConfig(layout: List<HomeSectionConfig>) {
         val encoded = Json.encodeToString(layout)
         context.sonicBloomDataStore.edit {
             it[Keys.HOME_LAYOUT_CONFIG] = encoded
+        }
+    }
+
+    suspend fun setSleepTimerAutoBookmark(enabled: Boolean) {
+        context.sonicBloomDataStore.edit {
+            it[Keys.SLEEP_TIMER_AUTO_BOOKMARK] = enabled
         }
     }
 }

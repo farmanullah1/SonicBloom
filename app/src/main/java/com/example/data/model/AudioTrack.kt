@@ -314,6 +314,10 @@ enum class SmartRuleField(val label: String) {
     LOSSLESS_ONLY("Lossless Audio Only"),
     GENRE_CONTAINS("Genre Contains"),
     MOOD_CONTAINS("Mood Tag"),
+    ARTIST_CONTAINS("Artist Contains"),
+    YEAR_AT_LEAST("Release Year >="),
+    BITRATE_AT_LEAST("Min Bitrate (kbps)"),
+    NEVER_PLAYED("Never Played"),
     MIN_PLAYS("Minimum Plays"),
     MAX_PLAYS("Maximum Plays"),
     MIN_DURATION_MIN("Min Length (min)")
@@ -403,7 +407,8 @@ data class EqualizerState(
 data class SleepTimerState(
     val remainingMs: Long = 0L,
     val stopAfterCurrentTrack: Boolean = false,
-    val fadeOutEnabled: Boolean = true
+    val fadeOutEnabled: Boolean = true,
+    val autoBookmarkOnSleep: Boolean = false
 ) {
     val isActive: Boolean
         get() = remainingMs > 0L || stopAfterCurrentTrack

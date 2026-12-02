@@ -387,7 +387,7 @@ fun CollectionDetailScreen(
                             {
                                 Box(
                                     modifier = Modifier
-                                        .size(36.dp)
+                                        .size(48.dp)
                                         .pointerInput(track.id, playlistContextId) {
                                             detectVerticalDragGestures(
                                                 onDragStart = {

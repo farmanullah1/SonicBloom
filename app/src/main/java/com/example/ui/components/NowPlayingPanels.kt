@@ -11,12 +11,15 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -55,6 +58,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,6 +75,7 @@ import com.example.ui.util.formatDurationMs
 import java.util.Locale
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LyricsPanel(
     trackLyrics: TrackLyrics?,
@@ -102,14 +111,15 @@ fun LyricsPanel(
             .testTag("now_playing_lyrics_panel")
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            Row(
+            FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(
+                    modifier = Modifier.align(Alignment.CenterVertically),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -133,7 +143,9 @@ fun LyricsPanel(
                     }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     if (onOpenLyricsStudio != null) {
                         TextButton(
                             onClick = onOpenLyricsStudio,
@@ -176,12 +188,12 @@ fun LyricsPanel(
             if (trackLyrics?.isSynced == true) {
                 val offsetSec = offsetMs / 1000f
                 val offsetText = String.format(Locale.US, "%+.1fs", offsetSec)
-                Row(
+                FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
                         text = "${stringResource(R.string.lyrics_timing_offset)}: $offsetText",
@@ -270,7 +282,10 @@ fun LyricsPanel(
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(14.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         FilledTonalButton(
                             onClick = onImportLyricsFile,
                             modifier = Modifier
@@ -477,11 +492,24 @@ fun InteractiveWaveformBar(
     var lastHapticBarIndex by remember(trackKey) { mutableIntStateOf(-1) }
     val barCount = amplitudes.size.coerceAtLeast(1)
 
+    val clampedProgress = progress.coerceIn(0f, 1f)
+    val percentPlayed = (clampedProgress * 100f).toInt()
+
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .heightIn(min = 48.dp)
+            .height(48.dp)
             .padding(horizontal = 4.dp)
+            .semantics(mergeDescendants = true) {
+                contentDescription = "Audio waveform scrubber, $percentPlayed percent"
+                progressBarRangeInfo = ProgressBarRangeInfo(clampedProgress, 0f..1f)
+                setProgress { targetValue ->
+                    val clamped = targetValue.coerceIn(0f, 1f)
+                    latestEnd(clamped)
+                    true
+                }
+            }
             .pointerInput(trackKey) {
                 detectTapGestures { offset ->
                     val width = size.width.toFloat().coerceAtLeast(1f)

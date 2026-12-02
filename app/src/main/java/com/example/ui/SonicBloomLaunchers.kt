@@ -1,0 +1,270 @@
+package com.example.ui
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import com.example.data.model.AudioTrack
+import com.example.data.model.ErrorLogEntry
+import com.example.data.model.ErrorLogExportFormat
+import com.example.ui.viewmodel.SonicBloomViewModel
+
+@Stable
+internal class SonicBloomLaunchers(
+    val audioPermission: String,
+    val hasAudioPermission: () -> Boolean,
+    val launchPermission: () -> Unit,
+    val openAppSettings: () -> Unit,
+    val launchImport: () -> Unit,
+    val launchLyricsImport: () -> Unit,
+    val launchM3uImport: () -> Unit,
+    val launchM3uExport: (String, List<AudioTrack>) -> Unit,
+    val launchPhotoPickerForTrack: (AudioTrack) -> Unit,
+    val launchJsonBackupExport: () -> Unit,
+    val launchJsonBackupImport: () -> Unit,
+    val launchLrcExport: (String, String) -> Unit,
+    val launchErrorLogExport: (List<ErrorLogEntry>, ErrorLogExportFormat) -> Unit
+)
+
+@Composable
+internal fun rememberSonicBloomLaunchers(
+    context: Context,
+    viewModel: SonicBloomViewModel,
+    hasCurrentTrack: () -> Boolean
+): SonicBloomLaunchers {
+    var pendingExportPayload by remember { mutableStateOf<Pair<String, List<AudioTrack>>?>(null) }
+    var pendingLyricsExportPayload by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingErrorLogExportPayload by remember {
+        mutableStateOf<Pair<List<ErrorLogEntry>, ErrorLogExportFormat>?>(null)
+    }
+    var pendingCustomArtTracks by remember { mutableStateOf<List<AudioTrack>>(emptyList()) }
+
+    val audioPermission = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = { }
+    )
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = { granted ->
+            viewModel.onPermissionUpdated(granted, userInitiated = true)
+            if (granted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val hasNotif = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!hasNotif) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+        }
+    )
+
+    val safImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+        onResult = { uris ->
+            if (uris.isNotEmpty()) {
+                viewModel.importAudioFiles(uris, playImmediately = !hasCurrentTrack())
+            }
+        }
+    )
+
+    val lyricsImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = { uri ->
+            if (uri != null) {
+                viewModel.importLyricsForCurrentTrack(uri)
+            }
+        }
+    )
+
+    val m3uImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = { uri ->
+            if (uri != null) {
+                viewModel.importPlaylistM3u(uri, fallbackName = "Imported Mix")
+            }
+        }
+    )
+
+    val m3uExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("audio/x-mpegurl"),
+        onResult = { uri ->
+            val payload = pendingExportPayload
+            pendingExportPayload = null
+            if (uri != null && payload != null) {
+                viewModel.exportTracksM3u(payload.first, payload.second, uri)
+            }
+        }
+    )
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+        onResult = { uri ->
+            val targets = pendingCustomArtTracks
+            pendingCustomArtTracks = emptyList()
+            if (uri != null && targets.isNotEmpty()) {
+                viewModel.applyCustomArtworkForTracks(targets, uri)
+            }
+        }
+    )
+
+    val jsonBackupExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+        onResult = { uri ->
+            if (uri != null) {
+                viewModel.exportLibraryBackupJson(uri)
+            }
+        }
+    )
+
+    val jsonBackupImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = { uri ->
+            if (uri != null) {
+                viewModel.importLibraryBackupJson(uri)
+            }
+        }
+    )
+
+    val lrcExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain"),
+        onResult = { uri ->
+            val payload = pendingLyricsExportPayload
+            pendingLyricsExportPayload = null
+            if (uri != null && payload != null) {
+                viewModel.exportLyricsToUri(payload.second, uri)
+            }
+        }
+    )
+
+    val errorLogJsonExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+        onResult = { uri ->
+            val payload = pendingErrorLogExportPayload
+            pendingErrorLogExportPayload = null
+            if (uri != null && payload != null) {
+                viewModel.exportErrorLogsToUri(payload.first, payload.second, uri)
+            }
+        }
+    )
+
+    val errorLogTextExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain"),
+        onResult = { uri ->
+            val payload = pendingErrorLogExportPayload
+            pendingErrorLogExportPayload = null
+            if (uri != null && payload != null) {
+                viewModel.exportErrorLogsToUri(payload.first, payload.second, uri)
+            }
+        }
+    )
+
+    return remember(context, viewModel, audioPermission) {
+        SonicBloomLaunchers(
+            audioPermission = audioPermission,
+            hasAudioPermission = {
+                ContextCompat.checkSelfPermission(
+                    context,
+                    audioPermission
+                ) == PackageManager.PERMISSION_GRANTED
+            },
+            launchPermission = {
+                audioPermissionLauncher.launch(audioPermission)
+            },
+            openAppSettings = {
+                runCatching {
+                    val intent = Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", context.packageName, null)
+                    ).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(intent)
+                }
+            },
+            launchImport = {
+                runCatching { safImportLauncher.launch(arrayOf("audio/*")) }
+                    .onFailure { viewModel.rescanLibrary(showFeedback = false) }
+            },
+            launchLyricsImport = {
+                runCatching { lyricsImportLauncher.launch(arrayOf("*/*")) }
+            },
+            launchM3uImport = {
+                runCatching {
+                    m3uImportLauncher.launch(
+                        arrayOf(
+                            "audio/x-mpegurl",
+                            "audio/mpegurl",
+                            "application/vnd.apple.mpegurl",
+                            "*/*"
+                        )
+                    )
+                }
+            },
+            launchM3uExport = { name, tracks ->
+                if (tracks.isNotEmpty()) {
+                    pendingExportPayload = name to tracks
+                    val sanitized = name.replace(Regex("[^A-Za-z0-9_\\- ]"), "")
+                        .trim()
+                        .ifEmpty { "playlist" }
+                    runCatching { m3uExportLauncher.launch("$sanitized.m3u") }
+                        .onFailure { pendingExportPayload = null }
+                }
+            },
+            launchPhotoPickerForTrack = { track ->
+                pendingCustomArtTracks = listOf(track)
+                runCatching {
+                    photoPickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                }.onFailure { pendingCustomArtTracks = emptyList() }
+            },
+            launchJsonBackupExport = {
+                runCatching { jsonBackupExportLauncher.launch("sonicbloom_backup.json") }
+            },
+            launchJsonBackupImport = {
+                runCatching { jsonBackupImportLauncher.launch(arrayOf("application/json", "*/*")) }
+            },
+            launchLrcExport = { title, rawLrc ->
+                pendingLyricsExportPayload = title to rawLrc
+                val sanitized = title.replace(Regex("[^A-Za-z0-9_\\- ]"), "")
+                    .trim()
+                    .ifEmpty { "lyrics" }
+                runCatching { lrcExportLauncher.launch("$sanitized.lrc") }
+                    .onFailure { pendingLyricsExportPayload = null }
+            },
+            launchErrorLogExport = { entries, format ->
+                pendingErrorLogExportPayload = entries to format
+                val fileName = "sonicbloom_diagnostics.${format.extension}"
+                runCatching {
+                    when (format) {
+                        ErrorLogExportFormat.JSON -> errorLogJsonExportLauncher.launch(fileName)
+                        ErrorLogExportFormat.TEXT -> errorLogTextExportLauncher.launch(fileName)
+                    }
+                }.onFailure { pendingErrorLogExportPayload = null }
+            }
+        )
+    }
+}

@@ -32,8 +32,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -412,45 +410,86 @@ fun DuplicateTracksSheet(
                                         color = MaterialTheme.colorScheme.secondary
                                     )
                                 }
+                                val bestTrackId = remember(group.tracks) {
+                                    group.tracks.maxWithOrNull(
+                                        compareBy<AudioTrack> { it.isLossless }
+                                            .thenBy { it.bitrateKbps ?: 0 }
+                                            .thenBy { it.sizeBytes }
+                                    )?.id
+                                }
                                 group.tracks.forEach { track ->
-                                    ListItem(
-                                        headlineContent = {
-                                            Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        },
-                                        supportingContent = {
+                                    val isBestCopy = track.id == bestTrackId
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
                                             Text(
-                                                "${track.folderName} • ${track.formatLabel} • ${formatFileSize(track.sizeBytes)}",
+                                                text = track.title,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.onSurface,
                                                 maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
                                             )
-                                        },
-                                        trailingContent = {
-                                            Row(
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                IconButton(
-                                                    onClick = { onPlayTrack(track) },
-                                                    modifier = Modifier
-                                                        .minimumInteractiveComponentSize()
-                                                        .testTag("duplicate_play_${track.id}")
+                                            if (isBestCopy) {
+                                                Surface(
+                                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    modifier = Modifier.testTag("duplicate_best_${track.id}")
                                                 ) {
-                                                    Icon(
-                                                        imageVector = Icons.Filled.PlayArrow,
-                                                        contentDescription = "Preview track",
-                                                        tint = MaterialTheme.colorScheme.primary
+                                                    Text(
+                                                        text = stringResource(R.string.duplicates_best_copy),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                        maxLines = 1,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                                     )
                                                 }
-                                                OutlinedButton(
-                                                    onClick = { onExcludeFolder(track.folderName) },
-                                                    modifier = Modifier.testTag("duplicate_exclude_${track.folderName}")
-                                                ) {
-                                                    Text(stringResource(R.string.duplicates_exclude_folder), maxLines = 1)
-                                                }
                                             }
-                                        },
-                                        colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                                    )
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "${track.folderName} • ${track.formatLabel} • ${formatFileSize(track.sizeBytes)}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            IconButton(
+                                                onClick = { onPlayTrack(track) },
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("duplicate_play_${track.id}")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.PlayArrow,
+                                                    contentDescription = "Preview track",
+                                                    tint = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                            OutlinedButton(
+                                                onClick = { onExcludeFolder(track.folderName) },
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("duplicate_exclude_${track.folderName}")
+                                            ) {
+                                                Text(stringResource(R.string.duplicates_exclude_folder), maxLines = 1)
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

@@ -195,7 +195,8 @@ class V6FeaturesAndUiTest {
                 SonicBloomDatabase.MIGRATION_2_3,
                 SonicBloomDatabase.MIGRATION_3_4,
                 SonicBloomDatabase.MIGRATION_4_5,
-                SonicBloomDatabase.MIGRATION_5_6
+                SonicBloomDatabase.MIGRATION_5_6,
+                SonicBloomDatabase.MIGRATION_6_7
             )
             .allowMainThreadQueries()
             .build()

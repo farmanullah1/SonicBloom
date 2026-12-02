@@ -7,12 +7,15 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -251,6 +254,9 @@ fun SmartPlaylistBuilderSheet(
                                                     val defaultVal = when (candidate) {
                                                         SmartRuleField.RATING_AT_LEAST -> "4"
                                                         SmartRuleField.LOSSLESS_ONLY -> "true"
+                                                        SmartRuleField.YEAR_AT_LEAST -> "2020"
+                                                        SmartRuleField.BITRATE_AT_LEAST -> "320"
+                                                        SmartRuleField.NEVER_PLAYED -> "true"
                                                         SmartRuleField.MIN_PLAYS -> "3"
                                                         SmartRuleField.MAX_PLAYS -> "0"
                                                         SmartRuleField.MIN_DURATION_MIN -> "10"
@@ -297,6 +303,23 @@ fun SmartPlaylistBuilderSheet(
                                         )
                                     }
                                 }
+                                SmartRuleField.NEVER_PLAYED -> {
+                                    val isUnplayed = rule.value.lowercase() != "false"
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        FilterChip(
+                                            selected = isUnplayed,
+                                            onClick = { rules[idx] = rule.copy(value = "true") },
+                                            label = { Text("Unplayed only") }
+                                        )
+                                        FilterChip(
+                                            selected = !isUnplayed,
+                                            onClick = { rules[idx] = rule.copy(value = "false") },
+                                            label = { Text("Played >= 1x") }
+                                        )
+                                    }
+                                }
                                 SmartRuleField.RATING_AT_LEAST -> {
                                     val stars = rule.value.toIntOrNull()?.coerceIn(1, 5) ?: 4
                                     Row(
@@ -318,7 +341,9 @@ fun SmartPlaylistBuilderSheet(
                                 else -> {
                                     val isNumeric = rule.field == SmartRuleField.MIN_PLAYS ||
                                         rule.field == SmartRuleField.MAX_PLAYS ||
-                                        rule.field == SmartRuleField.MIN_DURATION_MIN
+                                        rule.field == SmartRuleField.MIN_DURATION_MIN ||
+                                        rule.field == SmartRuleField.YEAR_AT_LEAST ||
+                                        rule.field == SmartRuleField.BITRATE_AT_LEAST
                                     OutlinedTextField(
                                         value = rule.value,
                                         onValueChange = { input ->
@@ -330,6 +355,9 @@ fun SmartPlaylistBuilderSheet(
                                                 when (rule.field) {
                                                     SmartRuleField.GENRE_CONTAINS -> "Genre keyword"
                                                     SmartRuleField.MOOD_CONTAINS -> "Mood tag (e.g. Chill)"
+                                                    SmartRuleField.ARTIST_CONTAINS -> "Artist name keyword"
+                                                    SmartRuleField.YEAR_AT_LEAST -> "Minimum release year (e.g. 2020)"
+                                                    SmartRuleField.BITRATE_AT_LEAST -> "Minimum bitrate (kbps, e.g. 320)"
                                                     SmartRuleField.MIN_PLAYS -> "Minimum plays"
                                                     SmartRuleField.MAX_PLAYS -> "Maximum plays"
                                                     SmartRuleField.MIN_DURATION_MIN -> "Minutes"
@@ -490,6 +518,8 @@ fun LyricsSyncStudioSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp)
                 .testTag("lyrics_sync_studio_sheet"),
@@ -754,6 +784,7 @@ fun LyricsSyncStudioSheet(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeCustomizeDialog(
     layoutConfig: List<HomeSectionConfig>,
@@ -864,7 +895,10 @@ fun HomeCustomizeDialog(
             }
         },
         dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 TextButton(
                     onClick = {
                         onResetDefault()

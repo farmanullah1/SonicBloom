@@ -4,14 +4,21 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -30,6 +37,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -137,6 +145,7 @@ import com.example.ui.components.StereoVuMeterStrip
 import com.example.ui.components.StudioErrorBanner
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.UpNextInlinePanel
+import com.example.ui.theme.LocalReduceMotion
 import com.example.ui.util.WaveformExtractor
 import com.example.ui.util.formatDurationMs
 
@@ -182,7 +191,8 @@ fun NowPlayingScreen(
     onStartOver: (() -> Unit)? = null,
     onDismissResumePrompt: (() -> Unit)? = null,
     sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    reduceMotion: Boolean = LocalReduceMotion.current
 ) {
     var isFullBleedStage by remember { mutableStateOf(false) }
 
@@ -208,16 +218,21 @@ fun NowPlayingScreen(
     val displayedFraction = if (isScrubbing) scrubFraction else liveFraction
     val displayedPositionMs = (displayedFraction * duration).toLong()
 
-    val pulseTransition = rememberInfiniteTransition(label = "bloom_pulse")
-    val pulsePhase by pulseTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "pulse_phase"
-    )
+    val pulsePhase = if (reduceMotion || !playbackState.isPlaying) {
+        0f
+    } else {
+        val pulseTransition = rememberInfiniteTransition(label = "bloom_pulse")
+        val phase by pulseTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2800, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "pulse_phase"
+        )
+        phase
+    }
 
     val animatedAccent by animateColorAsState(
         targetValue = dynamicColors.accentColor ?: MaterialTheme.colorScheme.primary,
@@ -283,7 +298,11 @@ fun NowPlayingScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            AnimatedVisibility(visible = !isFullBleedStage) {
+            AnimatedVisibility(
+                visible = !isFullBleedStage,
+                enter = if (reduceMotion) EnterTransition.None else fadeIn() + expandVertically(),
+                exit = if (reduceMotion) ExitTransition.None else fadeOut() + shrinkVertically()
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -306,7 +325,9 @@ fun NowPlayingScreen(
                     }
 
                     Column(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .widthIn(min = 56.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
@@ -439,6 +460,11 @@ fun NowPlayingScreen(
                 val stageSize = artSize + if (isCompactHeight) 10.dp else 30.dp
 
                 var swipeDragX by remember(track.id) { mutableFloatStateOf(0f) }
+                val animatedSwipeX by animateFloatAsState(
+                    targetValue = (swipeDragX * 0.35f).coerceIn(-64f, 64f),
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    label = "artwork_swipe_translation"
+                )
 
                 val toggleFullBleedLabel = stringResource(R.string.cd_stage_fullscreen)
                 val artworkStage: @Composable () -> Unit = {
@@ -446,7 +472,7 @@ fun NowPlayingScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .graphicsLayer {
-                                translationX = (swipeDragX * 0.35f).coerceIn(-64f, 64f)
+                                translationX = animatedSwipeX
                             }
                             .pointerInput(Unit) {
                                 detectTapGestures(
@@ -525,7 +551,8 @@ fun NowPlayingScreen(
                                     isPlaying = playbackState.isPlaying,
                                     accentColor = animatedAccent,
                                     stageSize = stageSize,
-                                    artSize = artSize
+                                    artSize = artSize,
+                                    reduceMotion = reduceMotion
                                 )
                             }
                             ArtworkStageMode.SPECTRUM -> {
@@ -534,7 +561,8 @@ fun NowPlayingScreen(
                                     isPlaying = playbackState.isPlaying,
                                     accentColor = animatedAccent,
                                     secondaryColor = secondaryColor,
-                                    stageSize = stageSize
+                                    stageSize = stageSize,
+                                    reduceMotion = reduceMotion
                                 )
                             }
                         }
@@ -579,7 +607,8 @@ fun NowPlayingScreen(
                 meter = liveAudioMeter,
                 accentColor = animatedAccent,
                 secondaryColor = secondaryColor,
-                modifier = Modifier.fillMaxWidth(0.92f)
+                modifier = Modifier.fillMaxWidth(0.92f),
+                reduceMotion = reduceMotion
             )
 
             Spacer(modifier = Modifier.height(if (isCompactHeight) 4.dp else 8.dp))
@@ -613,33 +642,38 @@ fun NowPlayingScreen(
                         AudioOutputRoute.WIRED -> Icons.Filled.Headphones
                         AudioOutputRoute.BLUETOOTH -> Icons.Filled.Bluetooth
                     }
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        shape = RoundedCornerShape(50),
+                    Box(
                         modifier = Modifier
-                            .border(1.dp, outlineColor, RoundedCornerShape(50))
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                             .clip(RoundedCornerShape(50))
                             .clickable(onClick = onOpenEqualizer)
-                            .testTag("np_output_route_badge")
+                            .testTag("np_output_route_badge"),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier.border(1.dp, outlineColor, RoundedCornerShape(50))
                         ) {
-                            Icon(
-                                imageVector = routeIcon,
-                                contentDescription = stringResource(R.string.cd_output_route),
-                                tint = secondaryColor,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = playbackState.activeRouteInfo.deviceLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = routeIcon,
+                                    contentDescription = stringResource(R.string.cd_output_route),
+                                    tint = secondaryColor,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = playbackState.activeRouteInfo.deviceLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -681,7 +715,9 @@ fun NowPlayingScreen(
                             if (onDismissResumePrompt != null) {
                                 IconButton(
                                     onClick = onDismissResumePrompt,
-                                    modifier = Modifier.size(28.dp)
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("np_dismiss_resume_prompt")
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.Close,
@@ -793,25 +829,30 @@ fun NowPlayingScreen(
                             else -> stringResource(R.string.ab_loop_idle)
                         }
                         val abActive = playbackState.loopStartMs != null
-                        Surface(
-                            color = if (abActive) animatedAccent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainer,
-                            shape = RoundedCornerShape(50),
+                        Box(
                             modifier = Modifier
-                                .border(
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .clip(RoundedCornerShape(50))
+                                .clickable(onClick = onAbLoopClick)
+                                .testTag("now_playing_ab_loop_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Surface(
+                                color = if (abActive) animatedAccent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainer,
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier.border(
                                     1.dp,
                                     if (abActive) animatedAccent else outlineColor,
                                     RoundedCornerShape(50)
                                 )
-                                .clip(RoundedCornerShape(50))
-                                .clickable(onClick = onAbLoopClick)
-                                .testTag("now_playing_ab_loop_button")
-                        ) {
-                            Text(
-                                text = abLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (abActive) animatedAccent else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                            )
+                            ) {
+                                Text(
+                                    text = abLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (abActive) animatedAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
                         }
                         if (abActive) {
                             IconButton(
@@ -953,7 +994,11 @@ fun NowPlayingScreen(
                 }
             }
 
-            AnimatedVisibility(visible = !isFullBleedStage) {
+            AnimatedVisibility(
+                visible = !isFullBleedStage,
+                enter = if (reduceMotion) EnterTransition.None else fadeIn() + expandVertically(),
+                exit = if (reduceMotion) ExitTransition.None else fadeOut() + shrinkVertically()
+            ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Spacer(modifier = Modifier.height(14.dp))
 

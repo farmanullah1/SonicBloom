@@ -48,6 +48,16 @@
     </LinearLayout>
 
     <ImageButton
+        android:id="@+id/widget_btn_favorite"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/cd_favorite"
+        android:scaleType="center"
+        android:src="@drawable/ic_notif_fav_outline"
+        android:tint="@color/widget_accent" />
+
+    <ImageButton
         android:id="@+id/widget_btn_prev"
         android:layout_width="48dp"
         android:layout_height="48dp"

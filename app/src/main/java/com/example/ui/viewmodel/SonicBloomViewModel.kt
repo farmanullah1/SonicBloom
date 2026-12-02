@@ -9,8 +9,8 @@ import com.example.AppContainer
 import com.example.data.local.DailyListeningStatEntity
 import com.example.data.local.PlayerPreferences
 import com.example.data.local.PreferencesRepository
+import com.example.data.local.SonicBloomDatabase
 import com.example.data.model.AlbumSummary
-import com.example.data.model.ArtistPlayStat
 import com.example.data.model.ArtistSummary
 import com.example.data.model.ArtworkStageMode
 import com.example.data.model.AudioMeterSnapshot
@@ -22,13 +22,14 @@ import com.example.data.model.DeviceEqProfile
 import com.example.data.model.DuplicateGroup
 import com.example.data.model.DynamicTrackColors
 import com.example.data.model.EqualizerState
-import com.example.data.model.FolderSummary
-import com.example.data.model.FolderTreeNode
-import com.example.data.model.FormatStat
-import com.example.data.model.GenreSummary
+import com.example.data.model.ErrorCause
+import com.example.data.model.ErrorLogEntry
+import com.example.data.model.ErrorLogExportFormat
+import com.example.data.model.ErrorLogFilter
+import com.example.data.model.ErrorSeverity
+import com.example.data.model.ErrorStatus
 import com.example.data.model.GlobalSearchResults
 import com.example.data.model.HomeSectionConfig
-import com.example.data.model.ListeningInsights
 import com.example.data.model.PlaylistInfo
 import com.example.data.model.SmartPlaylistRuleSet
 import com.example.data.model.SmartPlaylistType
@@ -40,18 +41,20 @@ import com.example.data.model.TrackLyrics
 import com.example.data.model.TrackSortOption
 import com.example.data.model.WaveformData
 import com.example.data.model.defaultHomeLayout
+import com.example.data.repository.ErrorLogRepository
 import com.example.data.repository.LibraryScanResult
 import com.example.data.repository.MusicLibraryRepository
+import com.example.diagnostics.AppErrorLogger
 import com.example.playback.AudioEffectManager
 import com.example.playback.PlaybackController
 import com.example.playback.PlaybackUiState
 import com.example.ui.util.ArtworkColorExtractor
 import com.example.ui.util.DuplicateTrackFinder
 import com.example.ui.util.FolderTreeBuilder
-import com.example.ui.util.ListeningAnalytics
 import com.example.ui.util.WaveformExtractor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -61,6 +64,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -71,366 +75,17 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-sealed interface UiEvent {
-    data class ShowMessage(
-        val message: String,
-        val actionLabel: String? = null,
-        val isError: Boolean = false,
-        val onAction: (() -> Unit)? = null
-    ) : UiEvent
-}
-
-data class LibraryUiState(
-    val allTracks: List<AudioTrack> = emptyList(),
-    val filteredTracks: List<AudioTrack> = emptyList(),
-    val recentlyPlayed: List<AudioTrack> = emptyList(),
-    val favoriteTracks: List<AudioTrack> = emptyList(),
-    val mostPlayedTracks: List<AudioTrack> = emptyList(),
-    val recentlyAddedTracks: List<AudioTrack> = emptyList(),
-    val losslessVaultTracks: List<AudioTrack> = emptyList(),
-    val unplayedGemsTracks: List<AudioTrack> = emptyList(),
-    val albums: List<AlbumSummary> = emptyList(),
-    val artists: List<ArtistSummary> = emptyList(),
-    val folders: List<FolderSummary> = emptyList(),
-    val genres: List<GenreSummary> = emptyList(),
-    val playlists: List<PlaylistInfo> = emptyList(),
-    val insights: ListeningInsights = ListeningInsights(),
-    val searchQuery: String = "",
-    val browseSearchQuery: String = "",
-    val filterOption: TrackFilterOption = TrackFilterOption.ALL,
-    val sortOption: TrackSortOption = TrackSortOption.TITLE,
-    val sortAscending: Boolean = true,
-    val browseTab: BrowseTab = BrowseTab.ALBUMS,
-    val isScanning: Boolean = false,
-    val isPreIndexingWaveforms: Boolean = false,
-    val hasAudioPermission: Boolean = false,
-    val libraryError: String? = null,
-    val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val useMaterialYou: Boolean = false,
-    val studioAccentPreset: StudioAccentPreset = StudioAccentPreset.CORAL,
-    val bluetoothAutoPlayEnabled: Boolean = false,
-    val keepScreenOnNowPlaying: Boolean = false,
-    val artworkStageMode: ArtworkStageMode = ArtworkStageMode.COVER,
-    val shakeToSkipEnabled: Boolean = false,
-    val recentSearchQueries: List<String> = emptyList(),
-    val totalDurationMs: Long = 0L,
-    val totalSizeBytes: Long = 0L,
-    val artCacheSizeBytes: Long = 0L,
-    val crossfadeSeconds: Int = 0,
-    val volumeNormalizationEnabled: Boolean = false,
-    val minTrackDurationSec: Int = 0,
-    val excludedFolders: Set<String> = emptySet(),
-    val availableFolders: List<String> = emptyList(),
-    val customSmartPlaylists: List<CustomSmartPlaylist> = emptyList(),
-    val folderTreeRoot: FolderTreeNode = FolderTreeNode("Library", "", 0, 0, emptyList(), emptyList()),
-    val zeroGapAlbumMode: Boolean = true,
-    val softResumeFadeIn: Boolean = true,
-    val autoSwitchDeviceEq: Boolean = true,
-    val homeLayoutConfig: List<HomeSectionConfig> = defaultHomeLayout()
-) {
-    val hasActiveTrackFilters: Boolean
-        get() = searchQuery.isNotBlank() || filterOption != TrackFilterOption.ALL
-}
-
-internal fun computeListeningInsights(
-    tracks: List<AudioTrack>,
-    dailyStats: List<DailyListeningStatEntity> = emptyList()
-): ListeningInsights {
-    val calendarSummary = ListeningAnalytics.compute(dailyStats)
-    if (tracks.isEmpty()) {
-        return ListeningInsights(
-            currentStreakDays = calendarSummary.currentStreakDays,
-            longestStreakDays = calendarSummary.longestStreakDays,
-            heatmapDays = calendarSummary.heatmapDays,
-            weeklyBars = calendarSummary.weeklyBars
-        )
-    }
-    val played = tracks.filter { it.playCount > 0 }
-    val totalPlays = played.sumOf { it.playCount }
-    val totalListeningMs = played.sumOf { it.playCount.toLong() * it.durationMs.coerceAtLeast(0L) }
-    val topTracks = played
-        .sortedWith(compareByDescending<AudioTrack> { it.playCount }.thenByDescending { it.lastPlayedAt })
-        .take(5)
-    val topArtists = played
-        .groupBy { it.artist }
-        .map { (artist, list) ->
-            ArtistPlayStat(
-                artist = artist,
-                totalPlays = list.sumOf { it.playCount },
-                trackCount = list.size
-            )
-        }
-        .sortedByDescending { it.totalPlays }
-        .take(5)
-    val totalCount = tracks.size.coerceAtLeast(1)
-    val formatBreakdown = tracks
-        .groupBy { it.codecShortName }
-        .map { (format, list) ->
-            FormatStat(
-                format = format,
-                trackCount = list.size,
-                fraction = list.size.toFloat() / totalCount.toFloat()
-            )
-        }
-        .sortedByDescending { it.trackCount }
-    return ListeningInsights(
-        totalPlays = totalPlays,
-        totalListeningMs = totalListeningMs,
-        topTracks = topTracks,
-        topArtists = topArtists,
-        formatBreakdown = formatBreakdown,
-        dominantFormat = formatBreakdown.firstOrNull()?.format ?: "AUDIO",
-        currentStreakDays = calendarSummary.currentStreakDays,
-        longestStreakDays = calendarSummary.longestStreakDays,
-        heatmapDays = calendarSummary.heatmapDays,
-        weeklyBars = calendarSummary.weeklyBars
-    )
-}
-
-internal fun computeGlobalSearchResults(query: String, state: LibraryUiState): GlobalSearchResults {
-    val q = query.trim().lowercase()
-    if (q.isEmpty()) return GlobalSearchResults()
-    val tracks = state.allTracks.filter {
-        it.title.lowercase().contains(q) ||
-            it.artist.lowercase().contains(q) ||
-            it.album.lowercase().contains(q) ||
-            it.genre.lowercase().contains(q)
-    }.take(20)
-    val albums = state.albums.filter {
-        it.title.lowercase().contains(q) || it.artist.lowercase().contains(q)
-    }.take(12)
-    val artists = state.artists.filter {
-        it.name.lowercase().contains(q)
-    }.take(12)
-    val genres = state.genres.filter {
-        it.name.lowercase().contains(q)
-    }.take(10)
-    val playlists = state.playlists.filter {
-        it.name.lowercase().contains(q)
-    }.take(10)
-    return GlobalSearchResults(
-        query = query,
-        tracks = tracks,
-        albums = albums,
-        artists = artists,
-        genres = genres,
-        playlists = playlists
-    )
-}
-
-internal fun computeLibraryUiState(
-    rawTracks: List<AudioTrack>,
-    playlists: List<PlaylistInfo>,
-    isScanning: Boolean,
-    isPreIndexingWaveforms: Boolean = false,
-    query: String,
-    browseQuery: String,
-    filterOption: TrackFilterOption,
-    sortOption: TrackSortOption,
-    sortAscending: Boolean,
-    browseTab: BrowseTab,
-    hasPerm: Boolean,
-    libError: String?,
-    themeMode: ThemeMode,
-    artCacheSizeBytes: Long,
-    prefs: PlayerPreferences,
-    customSmartPlaylists: List<CustomSmartPlaylist> = emptyList(),
-    dailyStats: List<DailyListeningStatEntity> = emptyList()
-): LibraryUiState {
-    val availableFolders = rawTracks.map { it.folderName }
-        .distinct()
-        .sortedBy { it.lowercase() }
-
-    val minDurationMs = prefs.minTrackDurationSec * 1000L
-    val tracks = rawTracks.filter { track ->
-        !prefs.excludedFolders.contains(track.folderName) &&
-            (minDurationMs <= 0L || track.durationMs >= minDurationMs)
-    }
-
-    val filteredByType = when (filterOption) {
-        TrackFilterOption.ALL -> tracks
-        TrackFilterOption.FAVORITES -> tracks.filter { it.isFavorite }
-        TrackFilterOption.MP3 -> tracks.filter { it.isMp3 }
-        TrackFilterOption.LOSSLESS -> tracks.filter { it.isLossless }
-        TrackFilterOption.IMPORTED -> tracks.filter { it.isImported }
-    }
-
-    val trimmed = query.trim().lowercase()
-    val matched = if (trimmed.isEmpty()) {
-        filteredByType
-    } else {
-        filteredByType.filter { track ->
-            track.title.lowercase().contains(trimmed) ||
-                track.artist.lowercase().contains(trimmed) ||
-                track.album.lowercase().contains(trimmed) ||
-                track.folderName.lowercase().contains(trimmed)
-        }
-    }
-
-    val sortedTracks = when (sortOption) {
-        TrackSortOption.TITLE -> if (sortAscending) {
-            matched.sortedBy { it.title.lowercase() }
-        } else {
-            matched.sortedByDescending { it.title.lowercase() }
-        }
-        TrackSortOption.ARTIST -> if (sortAscending) {
-            matched.sortedBy { it.artist.lowercase() }
-        } else {
-            matched.sortedByDescending { it.artist.lowercase() }
-        }
-        TrackSortOption.DURATION -> if (sortAscending) {
-            matched.sortedBy { it.durationMs }
-        } else {
-            matched.sortedByDescending { it.durationMs }
-        }
-        TrackSortOption.RECENT -> if (sortAscending) {
-            matched.sortedBy { it.dateAddedSec }
-        } else {
-            matched.sortedByDescending { it.dateAddedSec }
-        }
-        TrackSortOption.PLAYS -> if (sortAscending) {
-            matched.sortedBy { it.playCount }
-        } else {
-            matched.sortedByDescending { it.playCount }
-        }
-    }
-
-    val recentlyPlayed = tracks
-        .filter { it.lastPlayedAt > 0L }
-        .sortedByDescending { it.lastPlayedAt }
-        .take(15)
-
-    val favorites = tracks.filter { it.isFavorite }
-    val mostPlayed = tracks.filter { it.playCount > 0 }.sortedByDescending { it.playCount }.take(25)
-    val recentlyAdded = tracks.sortedByDescending { it.dateAddedSec }.take(25)
-    val losslessVault = tracks
-        .filter { it.isLossless || (it.bitrateKbps ?: 0) >= 320 }
-        .sortedByDescending { it.bitrateKbps ?: 0 }
-        .take(30)
-    val unplayedGems = tracks
-        .filter { it.playCount == 0 }
-        .sortedByDescending { it.dateAddedSec }
-        .take(25)
-
-    val bq = browseQuery.trim().lowercase()
-    val albums = tracks
-        .groupBy { "${it.album}||${it.artist}" }
-        .map { (key, list) ->
-            val first = list.first()
-            AlbumSummary(
-                key = key,
-                title = first.album,
-                artist = first.artist,
-                albumArtUri = list.firstNotNullOfOrNull { it.albumArtUri },
-                trackCount = list.size,
-                totalDurationMs = list.sumOf { it.durationMs },
-                year = list.mapNotNull { it.year.takeIf { y -> y > 0 } }.maxOrNull() ?: 0
-            )
-        }
-        .filter { bq.isEmpty() || it.title.lowercase().contains(bq) || it.artist.lowercase().contains(bq) }
-        .sortedBy { it.title.lowercase() }
-
-    val artists = tracks
-        .groupBy { it.artist }
-        .map { (artistName, list) ->
-            ArtistSummary(
-                name = artistName,
-                trackCount = list.size,
-                albumCount = list.map { it.album }.distinct().size,
-                coverArtUri = list.firstNotNullOfOrNull { it.albumArtUri }
-            )
-        }
-        .filter { bq.isEmpty() || it.name.lowercase().contains(bq) }
-        .sortedBy { it.name.lowercase() }
-
-    val folders = tracks
-        .groupBy { it.folderName }
-        .map { (folderName, list) ->
-            FolderSummary(
-                name = folderName,
-                trackCount = list.size,
-                totalDurationMs = list.sumOf { it.durationMs }
-            )
-        }
-        .filter { bq.isEmpty() || it.name.lowercase().contains(bq) }
-        .sortedBy { it.name.lowercase() }
-
-    val genres = tracks
-        .groupBy { it.genre.ifBlank { "Other / Unlabeled" } }
-        .map { (genreName, list) ->
-            GenreSummary(
-                name = genreName,
-                trackCount = list.size,
-                totalDurationMs = list.sumOf { it.durationMs },
-                coverArtUri = list.firstNotNullOfOrNull { it.albumArtUri }
-            )
-        }
-        .filter { bq.isEmpty() || it.name.lowercase().contains(bq) }
-        .sortedWith(
-            compareBy<GenreSummary> { it.name == "Other / Unlabeled" }
-                .thenBy { it.name.lowercase() }
-        )
-
-    val insights = computeListeningInsights(tracks, dailyStats)
-    val folderTreeRoot = FolderTreeBuilder.buildRoot(tracks)
-
-    return LibraryUiState(
-        allTracks = tracks,
-        filteredTracks = sortedTracks,
-        recentlyPlayed = recentlyPlayed,
-        favoriteTracks = favorites,
-        mostPlayedTracks = mostPlayed,
-        recentlyAddedTracks = recentlyAdded,
-        losslessVaultTracks = losslessVault,
-        unplayedGemsTracks = unplayedGems,
-        albums = albums,
-        artists = artists,
-        folders = folders,
-        genres = genres,
-        playlists = playlists,
-        insights = insights,
-        searchQuery = query,
-        browseSearchQuery = browseQuery,
-        filterOption = filterOption,
-        sortOption = sortOption,
-        sortAscending = sortAscending,
-        browseTab = browseTab,
-        isScanning = isScanning,
-        isPreIndexingWaveforms = isPreIndexingWaveforms,
-        hasAudioPermission = hasPerm,
-        libraryError = libError,
-        themeMode = themeMode,
-        useMaterialYou = prefs.useMaterialYou,
-        studioAccentPreset = prefs.studioAccentPreset,
-        bluetoothAutoPlayEnabled = prefs.bluetoothAutoPlayEnabled,
-        keepScreenOnNowPlaying = prefs.keepScreenOnNowPlaying,
-        artworkStageMode = prefs.artworkStageMode,
-        shakeToSkipEnabled = prefs.shakeToSkipEnabled,
-        recentSearchQueries = prefs.recentSearchQueries,
-        totalDurationMs = tracks.sumOf { it.durationMs },
-        totalSizeBytes = tracks.sumOf { it.sizeBytes },
-        artCacheSizeBytes = artCacheSizeBytes,
-        crossfadeSeconds = prefs.crossfadeSeconds,
-        volumeNormalizationEnabled = prefs.volumeNormalizationEnabled,
-        minTrackDurationSec = prefs.minTrackDurationSec,
-        excludedFolders = prefs.excludedFolders,
-        availableFolders = availableFolders,
-        customSmartPlaylists = customSmartPlaylists,
-        folderTreeRoot = folderTreeRoot,
-        zeroGapAlbumMode = prefs.zeroGapAlbumMode,
-        softResumeFadeIn = prefs.softResumeFadeIn,
-        autoSwitchDeviceEq = prefs.autoSwitchDeviceEq,
-        homeLayoutConfig = prefs.homeLayoutConfig
-    )
-}
-
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class SonicBloomViewModel(
     private val appContext: Context,
     private val libraryRepository: MusicLibraryRepository,
     private val preferencesRepository: PreferencesRepository,
     private val playbackController: PlaybackController,
-    private val audioEffectManager: AudioEffectManager
+    private val audioEffectManager: AudioEffectManager,
+    private val errorLogRepository: ErrorLogRepository = ErrorLogRepository(
+        context = appContext,
+        dao = SonicBloomDatabase.getInstance(appContext).sonicBloomDao()
+    )
 ) : ViewModel() {
 
     private val searchQueryFlow = MutableStateFlow("")
@@ -440,6 +95,7 @@ class SonicBloomViewModel(
     private val sortAscendingFlow = MutableStateFlow(true)
     private val browseTabFlow = MutableStateFlow(BrowseTab.ALBUMS)
     private val hasPermissionFlow = MutableStateFlow(false)
+    private val hasCompletedInitialScanFlow = MutableStateFlow(false)
     private val libraryErrorFlow = MutableStateFlow<String?>(null)
     private val themeModeFlow = MutableStateFlow(ThemeMode.SYSTEM)
     private val isSystemDarkFlow = MutableStateFlow(false)
@@ -455,6 +111,17 @@ class SonicBloomViewModel(
 
     private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<UiEvent> = _events.asSharedFlow()
+
+    private val diagnosticsDelegate = ErrorLogDiagnosticsDelegate(
+        scope = viewModelScope,
+        errorLogRepository = errorLogRepository,
+        emitEvent = { event -> _events.emit(event) }
+    )
+
+    val errorLogFilter: StateFlow<ErrorLogFilter> = diagnosticsDelegate.errorLogFilter
+    val errorLogs: StateFlow<List<ErrorLogEntry>> = diagnosticsDelegate.errorLogs
+    val filteredErrorLogs: StateFlow<List<ErrorLogEntry>> = diagnosticsDelegate.filteredErrorLogs
+    val unresolvedErrorCount: StateFlow<Int> = diagnosticsDelegate.unresolvedErrorCount
 
     val playbackState: StateFlow<PlaybackUiState> = playbackController.uiState
     val liveAudioMeter: StateFlow<AudioMeterSnapshot> = playbackController.liveAudioMeter
@@ -476,11 +143,13 @@ class SonicBloomViewModel(
         flow {
             emit(ArtworkColorExtractor.extractDynamicColors(appContext, artUri, isDark))
         }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = DynamicTrackColors()
-    )
+    }
+        .flowOn(Dispatchers.IO)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = DynamicTrackColors()
+        )
 
     val currentWaveform: StateFlow<WaveformData> = playbackState
         .map { it.currentTrack }
@@ -532,6 +201,7 @@ class SonicBloomViewModel(
                 }
             }
         }
+        .flowOn(Dispatchers.IO)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000L),
@@ -539,8 +209,8 @@ class SonicBloomViewModel(
         )
 
     private val queryOptionsFlow = combine(
-        searchQueryFlow,
-        browseSearchQueryFlow,
+        searchQueryFlow.debounce { if (it.isBlank()) 0L else 180L },
+        browseSearchQueryFlow.debounce { if (it.isBlank()) 0L else 180L },
         filterOptionFlow,
         sortOptionFlow,
         sortAscendingFlow
@@ -560,17 +230,25 @@ class SonicBloomViewModel(
 
     private val v7LibraryExtrasFlow = combine(
         libraryRepository.customSmartPlaylists,
-        libraryRepository.dailyListeningStats
-    ) { smartPlaylists, dailyStats ->
-        smartPlaylists to dailyStats
+        libraryRepository.dailyListeningStats,
+        hasCompletedInitialScanFlow
+    ) { smartPlaylists, dailyStats, initialScanDone ->
+        Triple(smartPlaylists, dailyStats, initialScanDone)
     }
 
-    val deviceEqProfiles: StateFlow<Map<AudioOutputRoute, DeviceEqProfile>> = libraryRepository.deviceEqProfiles
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = emptyMap()
-        )
+    private val equalizerDelegate = EqualizerPreferencesDelegate(
+        scope = viewModelScope,
+        libraryRepository = libraryRepository,
+        preferencesRepository = preferencesRepository,
+        playbackController = playbackController,
+        audioEffectManager = audioEffectManager,
+        isAutoSwitchDeviceEq = { libraryState.value.autoSwitchDeviceEq },
+        playbackStateProvider = { playbackState.value },
+        emitEvent = { event -> _events.emit(event) },
+        tryEmitEvent = { event -> _events.tryEmit(event) }
+    )
+
+    val deviceEqProfiles: StateFlow<Map<AudioOutputRoute, DeviceEqProfile>> = equalizerDelegate.deviceEqProfiles
 
     val libraryState: StateFlow<LibraryUiState> = combine(
         libraryRepository.allTracks,
@@ -592,7 +270,7 @@ class SonicBloomViewModel(
         val qOpts = values[5] as QueryOptions
         val sOpts = values[6] as StatusOptions
         @Suppress("UNCHECKED_CAST")
-        val v7Extras = values[7] as Pair<List<CustomSmartPlaylist>, List<DailyListeningStatEntity>>
+        val v7Extras = values[7] as Triple<List<CustomSmartPlaylist>, List<DailyListeningStatEntity>, Boolean>
 
         computeLibraryUiState(
             rawTracks = rawTracks,
@@ -606,6 +284,7 @@ class SonicBloomViewModel(
             sortAscending = qOpts.sortAscending,
             browseTab = sOpts.browseTab,
             hasPerm = sOpts.hasPermission,
+            hasCompletedInitialScan = v7Extras.third,
             libError = sOpts.libraryError,
             themeMode = sOpts.themeMode,
             artCacheSizeBytes = sOpts.artCacheSizeBytes,
@@ -635,7 +314,7 @@ class SonicBloomViewModel(
         )
 
     val globalSearchResults: StateFlow<GlobalSearchResults> = combine(
-        globalSearchQueryFlow,
+        globalSearchQueryFlow.debounce { if (it.isBlank()) 0L else 180L },
         libraryState
     ) { query, state ->
         computeGlobalSearchResults(query, state)
@@ -686,51 +365,59 @@ class SonicBloomViewModel(
         if (granted) {
             libraryErrorFlow.value = null
             rescanLibrary(showFeedback = userInitiated)
-        } else if (userInitiated) {
-            libraryErrorFlow.value = "Audio storage permission is needed to scan local MP3s, or use Import MP3s."
-            _events.tryEmit(
-                UiEvent.ShowMessage(
-                    message = "Audio permission denied. You can still import MP3 files manually.",
-                    isError = true
+        } else {
+            hasCompletedInitialScanFlow.value = true
+            if (userInitiated) {
+                libraryErrorFlow.value = "Audio storage permission is needed to scan local MP3s, or use Import MP3s."
+                _events.tryEmit(
+                    UiEvent.ShowMessage(
+                        message = "Audio permission denied. You can still import MP3 files manually.",
+                        isError = true
+                    )
                 )
-            )
+            }
         }
     }
 
     fun rescanLibrary(showFeedback: Boolean = true) {
+        AppErrorLogger.recordBreadcrumb("Library scan triggered (manual=$showFeedback)")
         viewModelScope.launch {
-            when (val result = libraryRepository.scanDeviceMediaStore()) {
-                is LibraryScanResult.Success -> {
-                    libraryErrorFlow.value = null
-                    playbackController.restoreSavedSessionIfIdle()
-                    scheduleIdleWaveformPreIndex()
-                    if (showFeedback) {
-                        _events.emit(
-                            UiEvent.ShowMessage("Indexed ${result.count} audio tracks on device.")
-                        )
+            try {
+                when (val result = libraryRepository.scanDeviceMediaStore()) {
+                    is LibraryScanResult.Success -> {
+                        libraryErrorFlow.value = null
+                        playbackController.restoreSavedSessionIfIdle()
+                        scheduleIdleWaveformPreIndex()
+                        if (showFeedback) {
+                            _events.emit(
+                                UiEvent.ShowMessage("Indexed ${result.count} audio tracks on device.")
+                            )
+                        }
                     }
-                }
-                LibraryScanResult.PermissionDenied -> {
-                    hasPermissionFlow.value = false
-                    libraryErrorFlow.value = "Audio permission required to scan device folders."
-                    if (showFeedback) {
+                    LibraryScanResult.PermissionDenied -> {
+                        hasPermissionFlow.value = false
+                        libraryErrorFlow.value = "Audio permission required to scan device folders."
+                        if (showFeedback) {
+                            _events.emit(
+                                UiEvent.ShowMessage(
+                                    message = "Grant audio permission to scan device music.",
+                                    isError = true
+                                )
+                            )
+                        }
+                    }
+                    is LibraryScanResult.Failure -> {
+                        libraryErrorFlow.value = result.message
                         _events.emit(
                             UiEvent.ShowMessage(
-                                message = "Grant audio permission to scan device music.",
+                                message = result.message,
                                 isError = true
                             )
                         )
                     }
                 }
-                is LibraryScanResult.Failure -> {
-                    libraryErrorFlow.value = result.message
-                    _events.emit(
-                        UiEvent.ShowMessage(
-                            message = result.message,
-                            isError = true
-                        )
-                    )
-                }
+            } finally {
+                hasCompletedInitialScanFlow.value = true
             }
         }
     }
@@ -741,6 +428,7 @@ class SonicBloomViewModel(
 
     fun importAudioFiles(uris: List<Uri>, playImmediately: Boolean = false) {
         if (uris.isEmpty()) return
+        AppErrorLogger.recordBreadcrumb("Audio import requested (${uris.size} item(s))")
         viewModelScope.launch {
             val result = libraryRepository.importAudioUris(uris)
             if (result.importedTracks.isNotEmpty()) {
@@ -943,6 +631,8 @@ class SonicBloomViewModel(
             _events.tryEmit(UiEvent.ShowMessage("No playable tracks in this selection.", isError = true))
             return
         }
+        val firstMime = tracks.getOrNull(startIndex)?.mimeType ?: "audio"
+        AppErrorLogger.recordBreadcrumb("Started playback (${tracks.size} track queue, $firstMime)")
         playbackController.playTracks(tracks, startIndex)
     }
 
@@ -952,11 +642,7 @@ class SonicBloomViewModel(
             _events.tryEmit(UiEvent.ShowMessage("Add or scan audio tracks before shuffling.", isError = true))
             return
         }
-        if (!playbackState.value.shuffleEnabled) {
-            playbackController.toggleShuffle()
-        }
-        val randomStart = tracks.indices.random()
-        playbackController.playTracks(tracks, randomStart)
+        playbackController.playShuffled(tracks)
     }
 
     fun togglePlayPause() = playbackController.togglePlayPause()
@@ -970,10 +656,26 @@ class SonicBloomViewModel(
     fun setPlaybackPitch(pitch: Float) = playbackController.setPlaybackPitch(pitch)
     fun setSkipSilenceEnabled(enabled: Boolean) = playbackController.setSkipSilenceEnabled(enabled)
     fun setStereoBalance(balance: Float) = playbackController.setStereoBalance(balance)
-    fun setPreampGainDb(gainDb: Float) = playbackController.setPreampGainDb(gainDb)
-    fun setMonoDownmixEnabled(enabled: Boolean) = playbackController.setMonoDownmixEnabled(enabled)
+    fun setPreampGainDb(gainDb: Float) {
+        playbackController.setPreampGainDb(gainDb)
+        if (libraryState.value.autoSwitchDeviceEq) {
+            viewModelScope.launch {
+                equalizerDelegate.persistCurrentAsRouteProfile(audioEffectManager.state.value.activeOutputRoute)
+            }
+        }
+    }
+
+    fun setMonoDownmixEnabled(enabled: Boolean) {
+        playbackController.setMonoDownmixEnabled(enabled)
+        if (libraryState.value.autoSwitchDeviceEq) {
+            viewModelScope.launch {
+                equalizerDelegate.persistCurrentAsRouteProfile(audioEffectManager.state.value.activeOutputRoute)
+            }
+        }
+    }
     fun setInfiniteRadioEnabled(enabled: Boolean) = playbackController.setInfiniteRadioEnabled(enabled)
     fun setSleepTimerFadeOut(enabled: Boolean) = playbackController.setSleepTimerFadeOut(enabled)
+    fun setSleepTimerAutoBookmark(enabled: Boolean) = playbackController.setSleepTimerAutoBookmark(enabled)
     fun clearPlaybackError() = playbackController.clearError()
 
     fun onAbLoopClick() {
@@ -1209,6 +911,12 @@ class SonicBloomViewModel(
                     _events.emit(UiEvent.ShowMessage("Exported $count track(s) to M3U."))
                 }
                 .onFailure { err ->
+                    AppErrorLogger.logNonFatal(
+                        component = "M3uExport",
+                        message = err.localizedMessage ?: "Failed to export M3U.",
+                        throwable = err,
+                        severity = ErrorSeverity.ERROR
+                    )
                     _events.emit(UiEvent.ShowMessage(err.localizedMessage ?: "Failed to export M3U.", isError = true))
                 }
         }
@@ -1237,6 +945,12 @@ class SonicBloomViewModel(
                     }
                 }
                 .onFailure { err ->
+                    AppErrorLogger.logNonFatal(
+                        component = "M3uImport",
+                        message = err.localizedMessage ?: "Could not read M3U file.",
+                        throwable = err,
+                        severity = ErrorSeverity.ERROR
+                    )
                     _events.emit(UiEvent.ShowMessage(err.localizedMessage ?: "Could not read M3U file.", isError = true))
                 }
         }
@@ -1263,7 +977,13 @@ class SonicBloomViewModel(
                 )
             }.onSuccess {
                 _events.emit(UiEvent.ShowMessage("Updated track metadata tags."))
-            }.onFailure {
+            }.onFailure { err ->
+                AppErrorLogger.logNonFatal(
+                    component = "MetadataOverride",
+                    message = err.localizedMessage ?: "Failed to save tag overrides.",
+                    throwable = err,
+                    severity = ErrorSeverity.ERROR
+                )
                 _events.emit(UiEvent.ShowMessage("Failed to save tag overrides.", isError = true))
             }
         }
@@ -1290,7 +1010,13 @@ class SonicBloomViewModel(
                 )
             }.onSuccess {
                 _events.emit(UiEvent.ShowMessage("Updated tags for ${targets.size} track(s)."))
-            }.onFailure {
+            }.onFailure { err ->
+                AppErrorLogger.logNonFatal(
+                    component = "MetadataOverride",
+                    message = err.localizedMessage ?: "Failed to update batch tags.",
+                    throwable = err,
+                    severity = ErrorSeverity.ERROR
+                )
                 _events.emit(UiEvent.ShowMessage("Failed to update batch tags.", isError = true))
             }
         }
@@ -1304,6 +1030,12 @@ class SonicBloomViewModel(
                     _events.emit(UiEvent.ShowMessage("Updated custom cover artwork."))
                 }
                 .onFailure { err ->
+                    AppErrorLogger.logNonFatal(
+                        component = "CustomArtwork",
+                        message = err.localizedMessage ?: "Failed to load selected image.",
+                        throwable = err,
+                        severity = ErrorSeverity.ERROR
+                    )
                     _events.emit(UiEvent.ShowMessage(err.localizedMessage ?: "Failed to load selected image.", isError = true))
                 }
         }
@@ -1330,12 +1062,19 @@ class SonicBloomViewModel(
                     _events.emit(UiEvent.ShowMessage("Exported SonicBloom backup ($items records)."))
                 }
                 .onFailure { err ->
+                    AppErrorLogger.logNonFatal(
+                        component = "BackupExport",
+                        message = err.localizedMessage ?: "Failed to export backup.",
+                        throwable = err,
+                        severity = ErrorSeverity.ERROR
+                    )
                     _events.emit(UiEvent.ShowMessage(err.localizedMessage ?: "Failed to export backup.", isError = true))
                 }
         }
     }
 
     fun importLibraryBackupJson(sourceUri: Uri) {
+        AppErrorLogger.recordBreadcrumb("JSON backup restore started")
         viewModelScope.launch {
             libraryRepository.importLibraryBackupJson(sourceUri)
                 .onSuccess { summary ->
@@ -1346,6 +1085,12 @@ class SonicBloomViewModel(
                     )
                 }
                 .onFailure { err ->
+                    AppErrorLogger.logNonFatal(
+                        component = "BackupRestore",
+                        message = err.localizedMessage ?: "Could not restore backup file.",
+                        throwable = err,
+                        severity = ErrorSeverity.ERROR
+                    )
                     _events.emit(UiEvent.ShowMessage(err.localizedMessage ?: "Could not restore backup file.", isError = true))
                 }
         }
@@ -1440,6 +1185,12 @@ class SonicBloomViewModel(
                     _events.emit(UiEvent.ShowMessage("Attached lyrics to \"${track.title}\"."))
                 }
                 .onFailure { err ->
+                    AppErrorLogger.logNonFatal(
+                        component = "LyricsImport",
+                        message = err.localizedMessage ?: "Unable to read lyrics file.",
+                        throwable = err,
+                        severity = ErrorSeverity.ERROR
+                    )
                     _events.emit(UiEvent.ShowMessage(err.localizedMessage ?: "Unable to read lyrics file.", isError = true))
                 }
         }
@@ -1471,159 +1222,19 @@ class SonicBloomViewModel(
         }
     }
 
-    fun setEqEnabled(enabled: Boolean) {
-        audioEffectManager.setEnabled(enabled)
-        saveEqPrefs()
-    }
-
-    fun applyEqPreset(preset: String) {
-        audioEffectManager.applyPreset(preset)
-        saveEqPrefs()
-    }
-
-    fun setEqBandLevel(bandIndex: Int, levelMb: Int) {
-        audioEffectManager.setBandLevel(bandIndex, levelMb)
-        saveEqPrefs()
-    }
-
-    fun setBassBoost(strength: Int) {
-        audioEffectManager.setBassBoost(strength)
-        saveEqPrefs()
-    }
-
-    fun setVirtualizerStrength(strength: Int) {
-        audioEffectManager.setVirtualizerStrength(strength)
-        saveEqPrefs()
-    }
-
-    fun saveCustomEqPreset(name: String) {
-        val trimmed = name.trim()
-        if (trimmed.isEmpty()) return
-        if (builtInEqualizerPresets.any { it.equals(trimmed, ignoreCase = true) }) {
-            _events.tryEmit(UiEvent.ShowMessage("Choose a name distinct from built-in presets.", isError = true))
-            return
-        }
-        val state = audioEffectManager.state.value
-        viewModelScope.launch {
-            libraryRepository.saveCustomEqPreset(
-                name = trimmed,
-                bandLevelsMb = state.bands.map { it.levelMb },
-                bassBoostStrength = state.bassBoostStrength,
-                virtualizerStrength = state.virtualizerStrength
-            )
-            audioEffectManager.applyPreset(trimmed)
-            preferencesRepository.setEqSettings(
-                enabled = state.isEnabled,
-                presetName = trimmed,
-                bassBoostStrength = state.bassBoostStrength,
-                virtualizerStrength = state.virtualizerStrength
-            )
-            _events.emit(UiEvent.ShowMessage("Saved EQ preset \"$trimmed\"."))
-        }
-    }
-
-    fun deleteCustomEqPreset(name: String) {
-        viewModelScope.launch {
-            libraryRepository.deleteCustomEqPreset(name)
-            if (audioEffectManager.state.value.activePreset == name) {
-                audioEffectManager.applyPreset("Flat")
-                saveEqPrefs()
-            }
-            _events.emit(UiEvent.ShowMessage("Deleted preset \"$name\"."))
-        }
-    }
-
-    private fun saveEqPrefs() {
-        val state = audioEffectManager.state.value
-        val levels = state.dspBands.map { it.levelMb }
-        viewModelScope.launch {
-            preferencesRepository.setEqSettings(
-                enabled = state.isEnabled,
-                presetName = state.activePreset,
-                bassBoostStrength = state.bassBoostStrength,
-                virtualizerStrength = state.virtualizerStrength
-            )
-            preferencesRepository.setDspBandLevelsMb(levels)
-            preferencesRepository.setStereoWidth(state.stereoWidth)
-        }
-    }
-
-    fun setDspBandLevel(bandIndex: Int, levelMb: Int) {
-        audioEffectManager.setDspBandLevel(bandIndex, levelMb)
-        val levels = audioEffectManager.state.value.dspBands.map { it.levelMb }
-        viewModelScope.launch {
-            preferencesRepository.setDspBandLevelsMb(levels)
-            if (libraryState.value.autoSwitchDeviceEq) {
-                persistCurrentAsRouteProfile(audioEffectManager.state.value.activeOutputRoute)
-            }
-        }
-    }
-
-    fun resetDspBands() {
-        audioEffectManager.resetDspBands()
-        val levels = audioEffectManager.state.value.dspBands.map { it.levelMb }
-        viewModelScope.launch {
-            preferencesRepository.setDspBandLevelsMb(levels)
-            if (libraryState.value.autoSwitchDeviceEq) {
-                persistCurrentAsRouteProfile(audioEffectManager.state.value.activeOutputRoute)
-            }
-        }
-    }
-
-    fun setStereoWidth(width: Float) {
-        audioEffectManager.setStereoWidth(width)
-        val clamped = audioEffectManager.state.value.stereoWidth
-        viewModelScope.launch {
-            preferencesRepository.setStereoWidth(clamped)
-            if (libraryState.value.autoSwitchDeviceEq) {
-                persistCurrentAsRouteProfile(audioEffectManager.state.value.activeOutputRoute)
-            }
-        }
-    }
-
-    fun setAutoSwitchDeviceEq(enabled: Boolean) {
-        audioEffectManager.setAutoSwitchByOutput(enabled)
-        viewModelScope.launch {
-            preferencesRepository.setAutoSwitchDeviceEq(enabled)
-        }
-    }
-
-    fun selectOutputProfileRoute(route: AudioOutputRoute) {
-        audioEffectManager.setActiveOutputRoute(route)
-        viewModelScope.launch {
-            val saved = libraryRepository.getDeviceEqProfile(route)
-            if (saved != null) {
-                playbackController.applyDeviceEqProfile(saved)
-                _events.emit(UiEvent.ShowMessage("Loaded ${route.displayName} EQ profile."))
-            } else {
-                persistCurrentAsRouteProfile(route)
-                _events.emit(UiEvent.ShowMessage("Assigned current DSP settings to ${route.displayName}."))
-            }
-        }
-    }
-
-    fun saveCurrentProfileForRoute(route: AudioOutputRoute) {
-        viewModelScope.launch {
-            persistCurrentAsRouteProfile(route)
-            _events.emit(UiEvent.ShowMessage("Saved ${route.displayName} EQ profile."))
-        }
-    }
-
-    private suspend fun persistCurrentAsRouteProfile(route: AudioOutputRoute) {
-        val eq = audioEffectManager.state.value
-        val pb = playbackState.value
-        libraryRepository.saveDeviceEqProfile(
-            DeviceEqProfile(
-                route = route,
-                dspBandLevelsMb = eq.dspBands.map { it.levelMb },
-                preampDb = pb.preampGainDb,
-                stereoWidth = eq.stereoWidth,
-                bassBoostStrength = eq.bassBoostStrength,
-                virtualizerStrength = eq.virtualizerStrength,
-                monoDownmix = pb.monoDownmixEnabled
-            )
-        )
-    }
+    fun setEqEnabled(enabled: Boolean) = equalizerDelegate.setEqEnabled(enabled)
+    fun applyEqPreset(preset: String) = equalizerDelegate.applyEqPreset(preset)
+    fun setEqBandLevel(bandIndex: Int, levelMb: Int) = equalizerDelegate.setEqBandLevel(bandIndex, levelMb)
+    fun setBassBoost(strength: Int) = equalizerDelegate.setBassBoost(strength)
+    fun setVirtualizerStrength(strength: Int) = equalizerDelegate.setVirtualizerStrength(strength)
+    fun saveCustomEqPreset(name: String) = equalizerDelegate.saveCustomEqPreset(name, builtInEqualizerPresets)
+    fun deleteCustomEqPreset(name: String) = equalizerDelegate.deleteCustomEqPreset(name)
+    fun setDspBandLevel(bandIndex: Int, levelMb: Int) = equalizerDelegate.setDspBandLevel(bandIndex, levelMb)
+    fun resetDspBands() = equalizerDelegate.resetDspBands()
+    fun setStereoWidth(width: Float) = equalizerDelegate.setStereoWidth(width)
+    fun setAutoSwitchDeviceEq(enabled: Boolean) = equalizerDelegate.setAutoSwitchDeviceEq(enabled)
+    fun selectOutputProfileRoute(route: AudioOutputRoute) = equalizerDelegate.selectOutputProfileRoute(route)
+    fun saveCurrentProfileForRoute(route: AudioOutputRoute) = equalizerDelegate.saveCurrentProfileForRoute(route)
 
     fun setZeroGapAlbumMode(enabled: Boolean) {
         viewModelScope.launch {
@@ -1634,6 +1245,12 @@ class SonicBloomViewModel(
     fun setSoftResumeFadeIn(enabled: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setSoftResumeFadeIn(enabled)
+        }
+    }
+
+    fun setReduceMotionEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setReduceMotionEnabled(enabled)
         }
     }
 
@@ -1675,7 +1292,15 @@ class SonicBloomViewModel(
         viewModelScope.launch {
             runCatching { libraryRepository.saveCustomSmartPlaylist(id, cleanName, ruleSet) }
                 .onSuccess { _events.emit(UiEvent.ShowMessage("Saved smart mix \"$cleanName\".")) }
-                .onFailure { _events.emit(UiEvent.ShowMessage("Could not save smart mix.", isError = true)) }
+                .onFailure { err ->
+                    AppErrorLogger.logNonFatal(
+                        component = "SmartMix",
+                        message = err.localizedMessage ?: "Could not save smart mix.",
+                        throwable = err,
+                        severity = ErrorSeverity.ERROR
+                    )
+                    _events.emit(UiEvent.ShowMessage("Could not save smart mix.", isError = true))
+                }
         }
     }
 
@@ -1690,7 +1315,15 @@ class SonicBloomViewModel(
         viewModelScope.launch {
             runCatching { libraryRepository.saveEditedLyrics(trackId, rawLrcText, isSynced) }
                 .onSuccess { _events.emit(UiEvent.ShowMessage("Saved lyrics to track.")) }
-                .onFailure { _events.emit(UiEvent.ShowMessage("Could not save lyrics.", isError = true)) }
+                .onFailure { err ->
+                    AppErrorLogger.logNonFatal(
+                        component = "LyricsStudio",
+                        message = err.localizedMessage ?: "Could not save lyrics.",
+                        throwable = err,
+                        severity = ErrorSeverity.ERROR
+                    )
+                    _events.emit(UiEvent.ShowMessage("Could not save lyrics.", isError = true))
+                }
         }
     }
 
@@ -1699,10 +1332,42 @@ class SonicBloomViewModel(
             libraryRepository.exportLyricsToUri(rawLrcText, targetUri)
                 .onSuccess { _events.emit(UiEvent.ShowMessage("Exported .lrc lyrics file.")) }
                 .onFailure { err ->
+                    AppErrorLogger.logNonFatal(
+                        component = "LyricsExport",
+                        message = err.localizedMessage ?: "Failed to export .lrc file.",
+                        throwable = err,
+                        severity = ErrorSeverity.ERROR
+                    )
                     _events.emit(UiEvent.ShowMessage(err.localizedMessage ?: "Failed to export .lrc file.", isError = true))
                 }
         }
     }
+
+    fun recordBreadcrumb(action: String) {
+        AppErrorLogger.recordBreadcrumb(action)
+    }
+
+    fun updateErrorLogSearchQuery(query: String) = diagnosticsDelegate.updateSearchQuery(query)
+    fun setErrorLogSeverityFilter(severity: ErrorSeverity?) = diagnosticsDelegate.toggleSeverityFilter(severity)
+    fun setErrorLogStatusFilter(status: ErrorStatus?) = diagnosticsDelegate.toggleStatusFilter(status)
+    fun setErrorLogCauseFilter(cause: ErrorCause?) = diagnosticsDelegate.toggleCauseFilter(cause)
+    fun clearErrorLogFilters() = diagnosticsDelegate.clearFilters()
+    fun updateErrorLogStatus(id: Long, status: ErrorStatus) = diagnosticsDelegate.updateStatus(id, status)
+    fun deleteErrorLog(id: Long) = diagnosticsDelegate.deleteEntry(id)
+    fun clearResolvedErrorLogs() = diagnosticsDelegate.clearResolved()
+    fun clearAllErrorLogs() = diagnosticsDelegate.clearAll()
+    fun formatErrorLogsForClipboard(entries: List<ErrorLogEntry>): String =
+        diagnosticsDelegate.formatForClipboard(entries)
+    fun exportErrorLogsToUri(
+        entries: List<ErrorLogEntry>,
+        format: ErrorLogExportFormat,
+        targetUri: Uri
+    ) = diagnosticsDelegate.exportToUri(entries, format, targetUri)
+    fun prepareShareErrorLogUri(
+        entries: List<ErrorLogEntry>,
+        format: ErrorLogExportFormat,
+        onReady: (Uri, ErrorLogExportFormat) -> Unit
+    ) = diagnosticsDelegate.prepareShareUri(entries, format, onReady)
 
     fun getTracksForAlbum(albumKey: String): List<AudioTrack> {
         return libraryState.value.allTracks
@@ -1765,22 +1430,6 @@ class SonicBloomViewModel(
         }
     }
 
-    private data class QueryOptions(
-        val searchQuery: String,
-        val browseSearchQuery: String,
-        val filterOption: TrackFilterOption,
-        val sortOption: TrackSortOption,
-        val sortAscending: Boolean
-    )
-
-    private data class StatusOptions(
-        val browseTab: BrowseTab,
-        val hasPermission: Boolean,
-        val libraryError: String?,
-        val themeMode: ThemeMode,
-        val artCacheSizeBytes: Long
-    )
-
     companion object {
         fun provideFactory(container: AppContainer): ViewModelProvider.Factory {
             return object : ViewModelProvider.Factory {
@@ -1791,7 +1440,8 @@ class SonicBloomViewModel(
                         libraryRepository = container.musicLibraryRepository,
                         preferencesRepository = container.preferencesRepository,
                         playbackController = container.playbackController,
-                        audioEffectManager = container.audioEffectManager
+                        audioEffectManager = container.audioEffectManager,
+                        errorLogRepository = container.errorLogRepository
                     ) as T
                 }
             }

@@ -10,7 +10,10 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -87,6 +90,7 @@ import com.example.ui.components.StudioErrorBanner
 import com.example.ui.components.TrackRowItem
 import com.example.ui.viewmodel.LibraryUiState
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TracksScreen(
     libraryState: LibraryUiState,
@@ -507,7 +511,10 @@ fun TracksScreen(
                                 Text(stringResource(R.string.action_clear_filters))
                             }
                         } else {
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 if (!libraryState.hasAudioPermission) {
                                     Button(
                                         onClick = onRequestAudioPermission,
@@ -688,7 +695,7 @@ private fun AlphabetFastScrollRail(
         return list[index]
     }
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .width(24.dp)
             .fillMaxHeight()
@@ -734,21 +741,37 @@ private fun AlphabetFastScrollRail(
             }
             .padding(vertical = 4.dp)
             .testTag("tracks_fast_scroll_rail"),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceEvenly
+        contentAlignment = Alignment.Center
     ) {
-        letters.forEach { letter ->
-            val selected = letter == activeLetter
-            Text(
-                text = letter.toString(),
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = if (selected) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                }
-            )
+        val maxDisplaySlots = (maxHeight.value / 15f).toInt().coerceAtLeast(6)
+        val displayedLetters = remember(letters, maxDisplaySlots) {
+            if (letters.size <= maxDisplaySlots) {
+                letters
+            } else {
+                val step = (letters.size - 1).toFloat() / (maxDisplaySlots - 1).coerceAtLeast(1)
+                (0 until maxDisplaySlots).map { slot ->
+                    letters[(slot * step).toInt().coerceIn(0, letters.lastIndex)]
+                }.distinct()
+            }
+        }
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceEvenly
+        ) {
+            displayedLetters.forEach { letter ->
+                val selected = letter == activeLetter
+                Text(
+                    text = letter.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+            }
         }
     }
 }

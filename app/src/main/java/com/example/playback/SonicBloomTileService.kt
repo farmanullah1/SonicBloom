@@ -23,7 +23,12 @@ class SonicBloomTileService : TileService() {
                 val intent = Intent(this, SonicBloomPlaybackService::class.java).apply {
                     action = SonicBloomPlaybackService.ACTION_WIDGET_PLAY_PAUSE
                 }
-                ContextCompat.startForegroundService(this, intent)
+                val startedFgs = runCatching {
+                    ContextCompat.startForegroundService(this, intent)
+                }.isSuccess
+                if (!startedFgs) {
+                    controller.togglePlayPause()
+                }
             } else {
                 controller.togglePlayPause()
             }

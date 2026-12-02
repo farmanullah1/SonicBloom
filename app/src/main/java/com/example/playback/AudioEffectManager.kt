@@ -9,7 +9,9 @@ import com.example.data.model.CustomEqPreset
 import com.example.data.model.DeviceEqProfile
 import com.example.data.model.EqualizerBandUi
 import com.example.data.model.EqualizerState
+import com.example.data.model.ErrorSeverity
 import com.example.data.model.STUDIO_10_BAND_FREQS_HZ
+import com.example.diagnostics.AppErrorLogger
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -89,16 +91,34 @@ class AudioEffectManager(
             val minMb = range[0].toInt()
             val maxMb = range[1].toInt()
             val count = eq.numberOfBands.toInt()
-            val bands = (0 until count).map { idx ->
-                val band = idx.toShort()
-                EqualizerBandUi(
-                    index = idx,
-                    centerFreqHz = eq.getCenterFreq(band) / 1000,
-                    levelMb = eq.getBandLevel(band).toInt()
-                )
+            val previousState = _state.value
+            val isManualOrDevicePreset = previousState.activePreset == "Custom" ||
+                previousState.activePreset.startsWith("Device:")
+
+            val bands = if (isManualOrDevicePreset && previousState.bands.isNotEmpty()) {
+                (0 until count).map { idx ->
+                    val band = idx.toShort()
+                    val preservedLevel = previousState.bands.getOrNull(idx)?.levelMb?.coerceIn(minMb, maxMb)
+                        ?: eq.getBandLevel(band).toInt()
+                    runCatching { eq.setBandLevel(band, preservedLevel.toShort()) }
+                    EqualizerBandUi(
+                        index = idx,
+                        centerFreqHz = eq.getCenterFreq(band) / 1000,
+                        levelMb = preservedLevel
+                    )
+                }
+            } else {
+                (0 until count).map { idx ->
+                    val band = idx.toShort()
+                    EqualizerBandUi(
+                        index = idx,
+                        centerFreqHz = eq.getCenterFreq(band) / 1000,
+                        levelMb = eq.getBandLevel(band).toInt()
+                    )
+                }
             }
 
-            _state.value = _state.value.copy(
+            _state.value = previousState.copy(
                 isAvailable = count > 0,
                 minLevelMb = minMb,
                 maxLevelMb = maxMb,
@@ -107,8 +127,20 @@ class AudioEffectManager(
                 normalizationAvailable = enhancer != null,
                 statusMessage = null
             )
-            applyPreset(_state.value.activePreset)
+            if (isManualOrDevicePreset) {
+                stereoProcessor?.setDspBandLevelsMb(previousState.dspBands.map { it.levelMb })
+                stereoProcessor?.setStereoWidth(previousState.stereoWidth)
+            } else {
+                applyPreset(previousState.activePreset)
+            }
         }.onFailure { err ->
+            AppErrorLogger.logNonFatal(
+                component = "AudioEffectManager",
+                message = "Failed to attach hardware audio effects to session.",
+                throwable = err,
+                severity = ErrorSeverity.WARNING,
+                contextSummary = "AudioSession=$audioSessionId"
+            )
             _state.value = _state.value.copy(
                 isAvailable = false,
                 virtualizerAvailable = false,
@@ -129,7 +161,13 @@ class AudioEffectManager(
 
     fun setEnabled(enabled: Boolean) {
         runCatching { equalizer?.enabled = enabled }
-            .onFailure {
+            .onFailure { err ->
+                AppErrorLogger.logNonFatal(
+                    component = "AudioEffectManager",
+                    message = "Failed to toggle hardware equalizer enabled state.",
+                    throwable = err,
+                    severity = ErrorSeverity.WARNING
+                )
                 _state.value = _state.value.copy(
                     statusMessage = "Could not toggle equalizer state on this device."
                 )
@@ -144,7 +182,14 @@ class AudioEffectManager(
         val clamped = levelMb.coerceIn(_state.value.minLevelMb, _state.value.maxLevelMb)
         runCatching {
             eq.setBandLevel(bandIndex.toShort(), clamped.toShort())
-        }.onFailure {
+        }.onFailure { err ->
+            AppErrorLogger.logNonFatal(
+                component = "AudioEffectManager",
+                message = "Failed to set equalizer band level.",
+                throwable = err,
+                severity = ErrorSeverity.WARNING,
+                contextSummary = "Band=$bandIndex"
+            )
             _state.value = _state.value.copy(statusMessage = "Unable to adjust frequency band.")
         }
         val updatedBands = _state.value.bands.map { band ->
@@ -164,7 +209,13 @@ class AudioEffectManager(
                     bb.setStrength(clamped.toShort())
                 }
             }
-        }.onFailure {
+        }.onFailure { err ->
+            AppErrorLogger.logNonFatal(
+                component = "AudioEffectManager",
+                message = "Bass boost adjustment failed on active audio output.",
+                throwable = err,
+                severity = ErrorSeverity.WARNING
+            )
             _state.value = _state.value.copy(statusMessage = "Bass boost adjustment unsupported on this output.")
         }
         _state.value = _state.value.copy(bassBoostStrength = clamped)
@@ -179,7 +230,13 @@ class AudioEffectManager(
                     virt.setStrength(clamped.toShort())
                 }
             }
-        }.onFailure {
+        }.onFailure { err ->
+            AppErrorLogger.logNonFatal(
+                component = "AudioEffectManager",
+                message = "Spatial virtualizer failed on active audio route.",
+                throwable = err,
+                severity = ErrorSeverity.WARNING
+            )
             _state.value = _state.value.copy(statusMessage = "Spatial virtualizer unsupported on this audio route.")
         }
         _state.value = _state.value.copy(virtualizerStrength = clamped)
@@ -255,11 +312,35 @@ class AudioEffectManager(
     }
 
     fun applyDeviceProfile(profile: DeviceEqProfile) {
-        setDspBandLevels(profile.dspBandLevelsMb)
+        val label = "Device: ${profile.route.displayName}"
+        setDspBandLevels(profile.dspBandLevelsMb, presetName = label)
         setStereoWidth(profile.stereoWidth)
         setBassBoost(profile.bassBoostStrength)
         setVirtualizerStrength(profile.virtualizerStrength)
-        _state.value = _state.value.copy(activeOutputRoute = profile.route)
+
+        val eq = equalizer
+        val currentBands = _state.value.bands
+        if (eq != null && currentBands.isNotEmpty()) {
+            val minMb = _state.value.minLevelMb
+            val maxMb = _state.value.maxLevelMb
+            val updatedBands = currentBands.mapIndexed { idx, band ->
+                val targetLevel = profile.dspBandLevelsMb.getOrElse(idx * 2) {
+                    profile.dspBandLevelsMb.getOrElse(idx) { 0 }
+                }.coerceIn(minMb, maxMb)
+                runCatching { eq.setBandLevel(idx.toShort(), targetLevel.toShort()) }
+                band.copy(levelMb = targetLevel)
+            }
+            _state.value = _state.value.copy(
+                bands = updatedBands,
+                activeOutputRoute = profile.route,
+                activePreset = label
+            )
+        } else {
+            _state.value = _state.value.copy(
+                activeOutputRoute = profile.route,
+                activePreset = label
+            )
+        }
     }
 
     fun applyPreset(presetName: String) {

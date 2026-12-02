@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.ArtworkStageMode
 import com.example.data.model.AudioMeterSnapshot
+import com.example.ui.theme.LocalReduceMotion
 import kotlinx.coroutines.isActive
 
 @Composable
@@ -93,10 +94,12 @@ fun SpinningVinylDiscStage(
     accentColor: Color,
     stageSize: Dp,
     artSize: Dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    reduceMotion: Boolean = LocalReduceMotion.current
 ) {
     val rotation = remember { Animatable(0f) }
-    LaunchedEffect(isPlaying) {
+    LaunchedEffect(isPlaying, reduceMotion) {
+        if (reduceMotion) return@LaunchedEffect
         while (isActive && isPlaying) {
             val target = rotation.value + 360f
             rotation.animateTo(
@@ -174,7 +177,7 @@ fun SpinningVinylDiscStage(
 
         val tonearmAngle by animateFloatAsState(
             targetValue = if (isPlaying) 24f else 6f,
-            animationSpec = tween(350),
+            animationSpec = tween(if (reduceMotion) 0 else 350),
             label = "vinyl_tonearm"
         )
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -208,7 +211,8 @@ fun LiveSpectrumStage(
     accentColor: Color,
     secondaryColor: Color,
     stageSize: Dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    reduceMotion: Boolean = LocalReduceMotion.current
 ) {
     val outlineColor = MaterialTheme.colorScheme.outlineVariant
     val containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -234,7 +238,11 @@ fun LiveSpectrumStage(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (isPlaying) "LIVE PCM SPECTRUM" else "SPECTRUM STANDBY",
+                    text = when {
+                        !isPlaying -> "SPECTRUM STANDBY"
+                        reduceMotion -> "STATIC SPECTRUM"
+                        else -> "LIVE PCM SPECTRUM"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = accentColor,
                     fontWeight = FontWeight.Bold
@@ -252,7 +260,15 @@ fun LiveSpectrumStage(
                     .weight(1f)
                     .padding(vertical = 8.dp)
             ) {
-                val bands = meter.spectrumBands.ifEmpty { List(16) { 0.08f } }
+                val rawBands = meter.spectrumBands.ifEmpty { List(16) { 0.08f } }
+                val bands = if (reduceMotion) {
+                    val staticCurve = listOf(0.28f, 0.42f, 0.56f, 0.64f, 0.52f, 0.46f, 0.60f, 0.72f, 0.68f, 0.54f, 0.48f, 0.62f, 0.50f, 0.40f, 0.32f, 0.24f)
+                    rawBands.indices.map { idx ->
+                        if (isPlaying) staticCurve[idx % staticCurve.size] else 0.12f
+                    }
+                } else {
+                    rawBands
+                }
                 val count = bands.size
                 val slotWidth = size.width / count.toFloat()
                 val barWidth = (slotWidth * 0.62f).coerceAtLeast(4f)
@@ -288,17 +304,18 @@ fun StereoVuMeterStrip(
     meter: AudioMeterSnapshot,
     accentColor: Color,
     secondaryColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    reduceMotion: Boolean = LocalReduceMotion.current
 ) {
     val trackBg = MaterialTheme.colorScheme.surfaceContainerHighest
     val leftAnimated by animateFloatAsState(
-        targetValue = meter.leftLevel.coerceIn(0f, 1f),
-        animationSpec = tween(durationMillis = 85),
+        targetValue = if (reduceMotion) meter.leftLevel.coerceIn(0f, 0.65f) else meter.leftLevel.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 85),
         label = "vu_left"
     )
     val rightAnimated by animateFloatAsState(
-        targetValue = meter.rightLevel.coerceIn(0f, 1f),
-        animationSpec = tween(durationMillis = 85),
+        targetValue = if (reduceMotion) meter.rightLevel.coerceIn(0f, 0.65f) else meter.rightLevel.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 85),
         label = "vu_right"
     )
 

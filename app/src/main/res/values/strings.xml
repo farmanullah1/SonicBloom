@@ -261,4 +261,34 @@
     <string name="np_resume_prompt">Resumed from saved position</string>
     <string name="cd_output_route">Active audio output route</string>
     <string name="cd_stage_fullscreen">Toggle full-bleed stage mode</string>
+    <string name="settings_reduce_motion">Reduce Motion</string>
+    <string name="settings_reduce_motion_subtitle">Pause continuous vinyl spin, pulse aura, and equalizer bar animations</string>
+    <string name="sleep_timer_auto_bookmark">Auto-Bookmark Before Pause</string>
+    <string name="sleep_timer_auto_bookmark_subtitle">Drop a Sleep Timer bookmark at your pause timestamp</string>
+    <string name="duplicates_best_copy">Best Copy</string>
+
+    <string name="settings_diagnostics_title">Diagnostics &amp; Error Log</string>
+    <string name="settings_diagnostics_subtitle_empty">No unresolved issues logged</string>
+    <string name="settings_diagnostics_subtitle_count">%1$d unresolved log(s) • Offline privacy-safe</string>
+    <string name="error_log_title">Diagnostics &amp; Error Log</string>
+    <string name="error_log_subtitle">Stored offline only with paths, URIs, and identifiers redacted.</string>
+    <string name="error_log_search_hint">Search messages, components, or stack traces…</string>
+    <string name="error_log_empty_title">No error logs recorded</string>
+    <string name="error_log_empty_subtitle">Crashes and non-fatal playback or storage issues appear here automatically with privacy redaction.</string>
+    <string name="error_log_empty_filtered_title">No logs match current filters</string>
+    <string name="error_log_empty_filtered_subtitle">Clear or adjust your severity, status, or likely cause filters.</string>
+    <string name="error_log_share">Share</string>
+    <string name="error_log_export">Save File</string>
+    <string name="error_log_copy">Copy</string>
+    <string name="error_log_clear_resolved">Clear Resolved</string>
+    <string name="error_log_clear_all">Clear All</string>
+    <string name="error_log_clear_confirm_title">Clear all error logs?</string>
+    <string name="error_log_clear_confirm_body">This permanently removes all %1$d locally stored error log entries. This cannot be undone.</string>
+    <string name="error_log_steps_title">Steps to Reproduce</string>
+    <string name="error_log_stack_title">Stack Trace</string>
+    <string name="error_log_context_title">Context</string>
+    <string name="error_log_device_info">Environment</string>
+    <string name="error_log_copied_toast">Copied redacted error log to clipboard.</string>
+    <string name="error_log_exported_toast">Exported redacted error log file.</string>
+    <string name="error_log_cleared_toast">Error logs cleared.</string>
 </resources>

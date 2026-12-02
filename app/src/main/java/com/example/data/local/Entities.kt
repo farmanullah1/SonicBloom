@@ -150,3 +150,28 @@ data class DeviceEqProfileEntity(
     val monoDownmix: Boolean = false,
     val updatedAt: Long = System.currentTimeMillis()
 )
+
+@Entity(
+    tableName = "error_logs",
+    indices = [
+        Index("timestampMs"),
+        Index("status")
+    ]
+)
+data class ErrorLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val timestampMs: Long,
+    val appVersion: String,
+    val deviceModel: String,
+    val osVersion: String,
+    val severity: String,
+    val status: String = "NEW",
+    val likelyCause: String,
+    val component: String,
+    val errorType: String,
+    val message: String,
+    val stackTrace: String,
+    val contextSummary: String,
+    val stepsJson: String = "[]"
+)
+

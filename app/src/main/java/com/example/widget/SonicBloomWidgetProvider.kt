@@ -57,7 +57,8 @@ class SonicBloomWidgetProvider : AppWidgetProvider() {
             title: String?,
             artist: String?,
             artUri: String?,
-            isPlaying: Boolean
+            isPlaying: Boolean,
+            isFavorite: Boolean = false
         ) {
             runCatching {
                 val manager = AppWidgetManager.getInstance(context)
@@ -70,7 +71,14 @@ class SonicBloomWidgetProvider : AppWidgetProvider() {
                 val resolvedArtist = artist?.takeIf { it.isNotBlank() }
                     ?: context.getString(R.string.widget_empty_subtitle)
 
-                val views = buildRemoteViews(context, resolvedTitle, resolvedArtist, artUri, isPlaying)
+                val views = buildRemoteViews(
+                    context = context,
+                    title = resolvedTitle,
+                    artist = resolvedArtist,
+                    artUri = artUri,
+                    isPlaying = isPlaying,
+                    isFavorite = isFavorite
+                )
                 manager.updateAppWidget(ids, views)
             }
         }
@@ -80,11 +88,16 @@ class SonicBloomWidgetProvider : AppWidgetProvider() {
             title: String,
             artist: String,
             artUri: String?,
-            isPlaying: Boolean
+            isPlaying: Boolean,
+            isFavorite: Boolean = false
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_sonicbloom)
             views.setTextViewText(R.id.widget_title, title)
             views.setTextViewText(R.id.widget_artist, artist)
+            views.setImageViewResource(
+                R.id.widget_btn_favorite,
+                if (isFavorite) R.drawable.ic_notif_fav_filled else R.drawable.ic_notif_fav_outline
+            )
             views.setImageViewResource(
                 R.id.widget_btn_play_pause,
                 if (isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play
@@ -108,6 +121,10 @@ class SonicBloomWidgetProvider : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(R.id.widget_root, launchPending)
 
+            views.setOnClickPendingIntent(
+                R.id.widget_btn_favorite,
+                serviceActionPendingIntent(context, SonicBloomPlaybackService.ACTION_WIDGET_TOGGLE_FAVORITE, 104)
+            )
             views.setOnClickPendingIntent(
                 R.id.widget_btn_prev,
                 serviceActionPendingIntent(context, SonicBloomPlaybackService.ACTION_WIDGET_PREVIOUS, 101)
@@ -191,8 +208,9 @@ class SonicBloomWidgetProvider : AppWidgetProvider() {
                 BitmapFactory.decodeFile(artUriString, opts)
             } else {
                 val uri = Uri.parse(artUriString)
-                if (uri.scheme == "file" && uri.path != null) {
-                    BitmapFactory.decodeFile(File(uri.path!!).absolutePath, opts)
+                val filePath = uri.path
+                if (uri.scheme == "file" && filePath != null) {
+                    BitmapFactory.decodeFile(File(filePath).absolutePath, opts)
                 } else {
                     context.contentResolver.openInputStream(uri)?.use {
                         BitmapFactory.decodeStream(it, null, opts)

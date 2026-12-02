@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -76,6 +78,7 @@ private sealed interface PlaylistSelection {
     data class CustomSmart(val id: Long) : PlaylistSelection
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PlaylistsScreen(
     libraryState: LibraryUiState,
@@ -229,21 +232,22 @@ fun PlaylistsScreen(
                     if (onCreateSmartMix != null || libraryState.customSmartPlaylists.isNotEmpty()) {
                         item {
                             Spacer(modifier = Modifier.height(6.dp))
-                            Row(
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
                                     text = "Custom Smart Mixes",
                                     style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.align(Alignment.CenterVertically)
                                 )
                                 if (onCreateSmartMix != null) {
                                     FilledTonalButton(
                                         onClick = onCreateSmartMix,
                                         modifier = Modifier
-                                            .height(44.dp)
+                                            .height(48.dp)
                                             .testTag("playlists_new_smart_mix_button")
                                     ) {
                                         Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -334,24 +338,25 @@ fun PlaylistsScreen(
 
                     item {
                         Spacer(modifier = Modifier.height(8.dp))
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
                                 text = "Custom Playlists",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.align(Alignment.CenterVertically)
                             )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 OutlinedButton(
                                     onClick = onImportM3uClick,
                                     modifier = Modifier
-                                        .height(44.dp)
+                                        .height(48.dp)
                                         .testTag("import_m3u_button")
                                 ) {
                                     Icon(Icons.Filled.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -361,7 +366,7 @@ fun PlaylistsScreen(
                                 FilledTonalButton(
                                     onClick = { showCreateDialog = true },
                                     modifier = Modifier
-                                        .height(44.dp)
+                                        .height(48.dp)
                                         .testTag("create_playlist_button")
                                 ) {
                                     Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))

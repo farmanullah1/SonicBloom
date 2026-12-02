@@ -5,6 +5,9 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import com.example.data.model.ErrorSeverity
+import com.example.diagnostics.AppErrorLogger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -207,7 +210,15 @@ object WaveformExtractor {
                 sampleRateHz = sampleRateHz ?: tagInfo.sampleRateHz,
                 channelCount = channelCount ?: tagInfo.channelCount
             )
-        } catch (_: Throwable) {
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (err: Throwable) {
+            AppErrorLogger.logNonFatal(
+                component = "WaveformExtractor",
+                message = err.localizedMessage ?: "PCM waveform decode failed; using fallback amplitudes.",
+                throwable = err,
+                severity = ErrorSeverity.WARNING
+            )
             null
         } finally {
             runCatching { codec?.stop() }

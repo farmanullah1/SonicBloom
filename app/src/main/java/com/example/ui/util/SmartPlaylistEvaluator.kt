@@ -35,6 +35,21 @@ object SmartPlaylistEvaluator {
             SmartRuleField.MOOD_CONTAINS -> {
                 if (v.isBlank()) true else track.moodTags.any { it.contains(v, ignoreCase = true) }
             }
+            SmartRuleField.ARTIST_CONTAINS -> {
+                if (v.isBlank()) true else track.artist.contains(v, ignoreCase = true)
+            }
+            SmartRuleField.YEAR_AT_LEAST -> {
+                val minYear = v.toIntOrNull()?.coerceIn(1900, 2100) ?: 2000
+                track.year >= minYear
+            }
+            SmartRuleField.BITRATE_AT_LEAST -> {
+                val minBitrate = v.toIntOrNull()?.coerceAtLeast(32) ?: 320
+                (track.bitrateKbps ?: 0) >= minBitrate
+            }
+            SmartRuleField.NEVER_PLAYED -> {
+                val expectUnplayed = v.lowercase() != "false"
+                (track.playCount == 0) == expectUnplayed
+            }
             SmartRuleField.MIN_PLAYS -> {
                 val minPlays = v.toIntOrNull()?.coerceAtLeast(0) ?: 1
                 track.playCount >= minPlays

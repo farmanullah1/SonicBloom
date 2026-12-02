@@ -172,4 +172,34 @@ interface SonicBloomDao {
 
     @Query("SELECT * FROM device_eq_profiles")
     suspend fun getAllDeviceEqProfilesSnapshot(): List<DeviceEqProfileEntity>
+
+    @Query("SELECT * FROM error_logs ORDER BY timestampMs DESC, id DESC")
+    fun observeErrorLogs(): Flow<List<ErrorLogEntity>>
+
+    @Query("SELECT * FROM error_logs ORDER BY timestampMs DESC, id DESC")
+    suspend fun getAllErrorLogsSnapshot(): List<ErrorLogEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertErrorLog(entity: ErrorLogEntity): Long
+
+    @Query("UPDATE error_logs SET status = :status WHERE id = :id")
+    suspend fun updateErrorLogStatus(id: Long, status: String)
+
+    @Query("DELETE FROM error_logs WHERE id = :id")
+    suspend fun deleteErrorLogById(id: Long)
+
+    @Query("DELETE FROM error_logs WHERE status = :status")
+    suspend fun deleteErrorLogsByStatus(status: String)
+
+    @Query("DELETE FROM error_logs")
+    suspend fun clearAllErrorLogs()
+
+    @Query("DELETE FROM error_logs WHERE timestampMs < :cutoffMs")
+    suspend fun deleteErrorLogsOlderThan(cutoffMs: Long)
+
+    @Query(
+        "DELETE FROM error_logs WHERE id NOT IN (SELECT id FROM error_logs ORDER BY timestampMs DESC, id DESC LIMIT :keepCount)"
+    )
+    suspend fun trimErrorLogsBeyondLimit(keepCount: Int)
 }
+

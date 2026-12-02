@@ -22,9 +22,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TrackAnnotationEntity::class,
         CustomSmartPlaylistEntity::class,
         DailyListeningStatEntity::class,
-        DeviceEqProfileEntity::class
+        DeviceEqProfileEntity::class,
+        ErrorLogEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class SonicBloomDatabase : RoomDatabase() {
@@ -173,6 +174,33 @@ abstract class SonicBloomDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `error_logs` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `timestampMs` INTEGER NOT NULL,
+                        `appVersion` TEXT NOT NULL,
+                        `deviceModel` TEXT NOT NULL,
+                        `osVersion` TEXT NOT NULL,
+                        `severity` TEXT NOT NULL,
+                        `status` TEXT NOT NULL DEFAULT 'NEW',
+                        `likelyCause` TEXT NOT NULL,
+                        `component` TEXT NOT NULL,
+                        `errorType` TEXT NOT NULL,
+                        `message` TEXT NOT NULL,
+                        `stackTrace` TEXT NOT NULL,
+                        `contextSummary` TEXT NOT NULL,
+                        `stepsJson` TEXT NOT NULL DEFAULT '[]'
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_error_logs_timestampMs` ON `error_logs` (`timestampMs`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_error_logs_status` ON `error_logs` (`status`)")
+            }
+        }
+
         fun getInstance(context: Context): SonicBloomDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -180,7 +208,14 @@ abstract class SonicBloomDatabase : RoomDatabase() {
                     SonicBloomDatabase::class.java,
                     "sonicbloom_library.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7
+                    )
                     .fallbackToDestructiveMigration(dropAllTables = false)
                     .build()
                     .also { INSTANCE = it }

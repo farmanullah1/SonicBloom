@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -117,6 +118,15 @@ fun BrowseScreen(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val useTwoPane = maxWidth >= 840.dp
         val showCountsInTabs = maxWidth >= 540.dp
+
+        BackHandler(enabled = libraryState.browseTab == BrowseTab.FOLDERS && currentFolderPath.isNotEmpty()) {
+            val parentPath = currentFolderPath.substringBeforeLast('/', "")
+            currentFolderPath = parentPath
+            if (useTwoPane) {
+                val parentLabel = parentPath.substringAfterLast('/').ifBlank { "Library" }
+                paneSelection = BrowseSelection.FolderPath(parentPath, parentLabel)
+            }
+        }
 
         val effectiveSelection: BrowseSelection? = if (useTwoPane) {
             paneSelection ?: when (libraryState.browseTab) {
@@ -531,7 +541,7 @@ fun BrowseScreen(
                                         FilledTonalButton(
                                             onClick = { onPlayTracks(recursiveTracks, 0) },
                                             modifier = Modifier
-                                                .height(40.dp)
+                                                .height(48.dp)
                                                 .testTag("browse_folder_play_all")
                                         ) {
                                             Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))

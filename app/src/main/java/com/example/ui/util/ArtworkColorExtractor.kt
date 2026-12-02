@@ -7,9 +7,12 @@ import android.net.Uri
 import android.util.LruCache
 import androidx.compose.ui.graphics.Color
 import com.example.data.model.DynamicTrackColors
+import com.example.data.model.ErrorSeverity
+import com.example.diagnostics.AppErrorLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileNotFoundException
 import kotlin.math.max
 import kotlin.math.min
 
@@ -80,13 +83,23 @@ object ArtworkColorExtractor {
                 BitmapFactory.decodeFile(artUriString, decodeOptions)
             } else {
                 val uri = Uri.parse(artUriString)
-                if (uri.scheme == "file" && uri.path != null) {
-                    BitmapFactory.decodeFile(File(uri.path!!).absolutePath, decodeOptions)
+                val filePath = uri.path
+                if (uri.scheme == "file" && filePath != null) {
+                    BitmapFactory.decodeFile(File(filePath).absolutePath, decodeOptions)
                 } else {
                     context.contentResolver.openInputStream(uri)?.use {
                         BitmapFactory.decodeStream(it, null, decodeOptions)
                     }
                 }
+            }
+        }.onFailure { err ->
+            if (err !is FileNotFoundException) {
+                AppErrorLogger.logNonFatal(
+                    component = "ArtworkColorExtractor",
+                    message = err.localizedMessage ?: "Failed to decode album artwork bitmap.",
+                    throwable = err,
+                    severity = ErrorSeverity.WARNING
+                )
             }
         }.getOrNull()
     }

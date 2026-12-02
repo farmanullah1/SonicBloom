@@ -18,7 +18,9 @@ import kotlin.math.sqrt
 import kotlin.math.tanh
 
 @OptIn(UnstableApi::class)
-class StereoBalanceAudioProcessor : BaseAudioProcessor() {
+class StereoBalanceAudioProcessor(
+    private val externalMeterRef: AtomicReference<AudioMeterSnapshot>? = null
+) : BaseAudioProcessor() {
 
     data class BiquadCoefficients(
         val b0: Double,
@@ -80,7 +82,12 @@ class StereoBalanceAudioProcessor : BaseAudioProcessor() {
     private val leftFilters = Array(STUDIO_10_BAND_FREQS_HZ.size) { BiquadState() }
     private val rightFilters = Array(STUDIO_10_BAND_FREQS_HZ.size) { BiquadState() }
 
-    private val meterSnapshotRef = AtomicReference(AudioMeterSnapshot())
+    @Volatile
+    var isMeterPublisher: Boolean = true
+
+    private val meterSnapshotRef = externalMeterRef ?: AtomicReference(AudioMeterSnapshot())
+
+    fun sharedMeterReference(): AtomicReference<AudioMeterSnapshot> = meterSnapshotRef
 
     fun setBalance(value: Float) {
         balance = value.coerceIn(-1.0f, 1.0f)
@@ -119,7 +126,9 @@ class StereoBalanceAudioProcessor : BaseAudioProcessor() {
     fun getMeterSnapshot(): AudioMeterSnapshot = meterSnapshotRef.get()
 
     fun resetMeters() {
-        meterSnapshotRef.set(AudioMeterSnapshot())
+        if (isMeterPublisher) {
+            meterSnapshotRef.set(AudioMeterSnapshot())
+        }
     }
 
     private fun recomputeAllCoefficients(sampleRateHz: Int, levelsMb: IntArray) {
@@ -314,7 +323,7 @@ class StereoBalanceAudioProcessor : BaseAudioProcessor() {
 
         outBuffer.flip()
 
-        if (frameCount > 0) {
+        if (frameCount > 0 && isMeterPublisher) {
             val rmsL = sqrt(sumLeftSq / frameCount).toFloat().coerceIn(0f, 1f)
             val rmsR = sqrt(sumRightSq / frameCount).toFloat().coerceIn(0f, 1f)
             val prev = meterSnapshotRef.get()

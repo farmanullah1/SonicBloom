@@ -23,9 +23,11 @@ import com.example.data.model.AudioOutputRoute
 import com.example.data.model.AudioTrack
 import com.example.data.model.DeviceEqProfile
 import com.example.data.model.DeviceRouteInfo
+import com.example.data.model.ErrorSeverity
 import com.example.data.model.RepeatModeOption
 import com.example.data.model.SleepTimerState
 import com.example.data.repository.MusicLibraryRepository
+import com.example.diagnostics.AppErrorLogger
 import com.example.ui.util.RadioMixGenerator
 import com.example.widget.SonicBloomWidgetProvider
 import com.google.common.util.concurrent.ListenableFuture
@@ -39,6 +41,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 
 data class PlaybackUiState(
     val queue: List<AudioTrack> = emptyList(),
@@ -122,6 +125,8 @@ class PlaybackController(
     private var positionTickerJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var pendingPlayRequest: Pair<List<AudioTrack>, Int>? = null
+    private var pendingToggleAfterConnect = false
+    private var pendingShuffleEnableOnConnect: Boolean? = null
 
     private val _uiState = MutableStateFlow(PlaybackUiState())
     val uiState: StateFlow<PlaybackUiState> = _uiState.asStateFlow()
@@ -133,7 +138,7 @@ class PlaybackController(
     private var allLibraryTracks: List<AudioTrack> = emptyList()
     private var lastRecordedTrackId: String? = null
     private var lastActiveMediaId: String? = null
-    private var resolvedArtByTrackId = mutableMapOf<String, String?>()
+    private val resolvedArtByTrackId = ConcurrentHashMap<String, String?>()
     private var lastSessionSaveElapsedMs = 0L
     private var hasAttemptedSessionRestore = false
     private var isExtendingRadioQueue = false
@@ -189,6 +194,15 @@ class PlaybackController(
                 else ->
                     error.localizedMessage ?: "Playback failed for this track."
             }
+            val current = _uiState.value.currentTrack
+            AppErrorLogger.logNonFatal(
+                component = "PlaybackController",
+                message = friendlyMessage,
+                throwable = error,
+                severity = ErrorSeverity.ERROR,
+                contextSummary = "Playback error ${error.errorCodeName} | mime=${current?.mimeType ?: "unknown"} | route=${_uiState.value.activeRouteInfo.route.name}",
+                errorCodeHint = error.errorCodeName
+            )
             _uiState.value = _uiState.value.copy(
                 isPlaying = false,
                 errorMessage = friendlyMessage
@@ -200,6 +214,15 @@ class PlaybackController(
             if (_uiState.value.sleepTimer.stopAfterCurrentTrack &&
                 reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO
             ) {
+                if (_uiState.value.sleepTimer.autoBookmarkOnSleep) {
+                    val finishedTrack = _uiState.value.currentTrack
+                    if (finishedTrack != null) {
+                        val posMs = _uiState.value.positionMs.coerceAtLeast(0L)
+                        scope.launch {
+                            libraryRepository.addTrackBookmark(finishedTrack.id, posMs, "Sleep Timer")
+                        }
+                    }
+                }
                 controller?.pause()
                 cancelSleepTimer()
             }
@@ -277,19 +300,59 @@ class PlaybackController(
         }
     }
 
+    private val controllerListener = object : MediaController.Listener {
+        override fun onDisconnected(mediaController: MediaController) {
+            handleControllerDisconnected(mediaController)
+        }
+    }
+
+    private fun handleControllerDisconnected(disconnected: MediaController) {
+        if (controller !== disconnected && controller != null) return
+        runCatching { disconnected.removeListener(playerListener) }
+        controller = null
+        controllerFuture = null
+        stopPositionTicker()
+        stereoBalanceAudioProcessor.resetMeters()
+        _liveAudioMeter.value = AudioMeterSnapshot()
+        _uiState.value = _uiState.value.copy(
+            isPlaying = false,
+            isReady = false
+        )
+    }
+
+    private fun activeConnectedController(): MediaController? {
+        val current = controller ?: return null
+        if (!current.isConnected) {
+            handleControllerDisconnected(current)
+            return null
+        }
+        return current
+    }
+
     fun connect() {
         registerAudioRouteObserver()
-        if (controllerFuture != null) return
+        if (controller?.isConnected == true) return
+        val existingFuture = controllerFuture
+        if (existingFuture != null) {
+            if (!existingFuture.isDone) return
+            controllerFuture = null
+        }
         val sessionToken = SessionToken(
             context,
             ComponentName(context, SonicBloomPlaybackService::class.java)
         )
-        val future = MediaController.Builder(context, sessionToken).buildAsync()
+        val future = MediaController.Builder(context, sessionToken)
+            .setListener(controllerListener)
+            .buildAsync()
         controllerFuture = future
         future.addListener(
             {
                 runCatching {
                     val mediaController = future.get()
+                    if (!mediaController.isConnected) {
+                        controllerFuture = null
+                        return@runCatching
+                    }
                     controller = mediaController
                     mediaController.addListener(playerListener)
                     scope.launch {
@@ -320,17 +383,31 @@ class PlaybackController(
                             preampGainDb = prefs.preampGainDb,
                             monoDownmixEnabled = prefs.monoDownmixEnabled,
                             infiniteRadioEnabled = prefs.infiniteRadioEnabled,
+                            sleepTimer = _uiState.value.sleepTimer.copy(
+                                fadeOutEnabled = prefs.sleepTimerFadeOut,
+                                autoBookmarkOnSleep = prefs.sleepTimerAutoBookmark
+                            ),
                             isReady = true,
                             errorMessage = null
                         )
+                        pendingShuffleEnableOnConnect?.let { enableShuffle ->
+                            pendingShuffleEnableOnConnect = null
+                            mediaController.shuffleModeEnabled = enableShuffle
+                            _uiState.value = _uiState.value.copy(shuffleEnabled = enableShuffle)
+                        }
+                        val pendingToggle = pendingToggleAfterConnect
+                        pendingToggleAfterConnect = false
                         pendingPlayRequest?.let { (tracks, startIdx) ->
                             pendingPlayRequest = null
                             playTracks(tracks, startIdx)
                         } ?: run {
                             if (mediaController.mediaItemCount > 0) {
                                 syncFromPlayer()
+                                if (pendingToggle) {
+                                    togglePlayPause()
+                                }
                             } else {
-                                restoreSavedSessionIfIdle()
+                                restoreSavedSessionIfIdle(autoPlayAfterRestore = pendingToggle)
                             }
                         }
                         if (mediaController.isPlaying) {
@@ -338,7 +415,15 @@ class PlaybackController(
                         }
                     }
                 }.onFailure { err ->
+                    AppErrorLogger.logNonFatal(
+                        component = "PlaybackController",
+                        message = "Audio service failed to connect.",
+                        throwable = err,
+                        severity = ErrorSeverity.ERROR
+                    )
                     controllerFuture = null
+                    controller = null
+                    pendingToggleAfterConnect = false
                     _uiState.value = _uiState.value.copy(
                         isReady = false,
                         errorMessage = err.localizedMessage ?: "Audio service failed to connect."
@@ -385,9 +470,29 @@ class PlaybackController(
         _uiState.value = _uiState.value.copy(loopStartMs = null, loopEndMs = null)
     }
 
+    fun playShuffled(tracks: List<AudioTrack>) {
+        if (tracks.isEmpty()) return
+        val startIndex = tracks.indices.random()
+        val player = activeConnectedController()
+        if (player == null) {
+            pendingShuffleEnableOnConnect = true
+            _uiState.value = _uiState.value.copy(shuffleEnabled = true)
+            scope.launch { preferencesRepository.setShuffleEnabled(true) }
+            pendingPlayRequest = tracks to startIndex
+            connect()
+            return
+        }
+        if (!player.shuffleModeEnabled) {
+            player.shuffleModeEnabled = true
+        }
+        _uiState.value = _uiState.value.copy(shuffleEnabled = true)
+        scope.launch { preferencesRepository.setShuffleEnabled(true) }
+        playTracks(tracks, startIndex)
+    }
+
     fun playTracks(tracks: List<AudioTrack>, startIndex: Int = 0) {
         if (tracks.isEmpty()) return
-        val player = controller
+        val player = activeConnectedController()
         if (player == null) {
             pendingPlayRequest = tracks to startIndex
             connect()
@@ -448,10 +553,12 @@ class PlaybackController(
 
     fun clearQueueHistory() {
         _uiState.value = _uiState.value.copy(queueHistory = emptyList())
+        persistSessionSnapshot(force = true)
     }
 
     fun togglePlayPause() {
-        val player = controller ?: run {
+        val player = activeConnectedController() ?: run {
+            pendingToggleAfterConnect = true
             connect()
             return
         }
@@ -730,11 +837,13 @@ class PlaybackController(
         sleepTimerJob?.cancel()
         controller?.volume = 1f
         val totalMs = minutes * 60_000L
+        val autoBookmark = _uiState.value.sleepTimer.autoBookmarkOnSleep
         _uiState.value = _uiState.value.copy(
             sleepTimer = SleepTimerState(
                 remainingMs = totalMs,
                 stopAfterCurrentTrack = false,
-                fadeOutEnabled = fadeOutEnabled
+                fadeOutEnabled = fadeOutEnabled,
+                autoBookmarkOnSleep = autoBookmark
             )
         )
         sleepTimerJob = scope.launch {
@@ -753,14 +862,25 @@ class PlaybackController(
                     sleepTimer = SleepTimerState(
                         remainingMs = remaining,
                         stopAfterCurrentTrack = false,
-                        fadeOutEnabled = fadeOutEnabled
+                        fadeOutEnabled = fadeOutEnabled,
+                        autoBookmarkOnSleep = _uiState.value.sleepTimer.autoBookmarkOnSleep
                     )
                 )
+            }
+            if (_uiState.value.sleepTimer.autoBookmarkOnSleep) {
+                val curTrack = _uiState.value.currentTrack
+                if (curTrack != null) {
+                    val posMs = controller?.currentPosition?.coerceAtLeast(0L) ?: _uiState.value.positionMs
+                    libraryRepository.addTrackBookmark(curTrack.id, posMs, "Sleep Timer")
+                }
             }
             controller?.pause()
             controller?.volume = 1f
             _uiState.value = _uiState.value.copy(
-                sleepTimer = SleepTimerState(fadeOutEnabled = fadeOutEnabled)
+                sleepTimer = SleepTimerState(
+                    fadeOutEnabled = fadeOutEnabled,
+                    autoBookmarkOnSleep = _uiState.value.sleepTimer.autoBookmarkOnSleep
+                )
             )
         }
     }
@@ -772,7 +892,8 @@ class PlaybackController(
             sleepTimer = SleepTimerState(
                 remainingMs = 0L,
                 stopAfterCurrentTrack = true,
-                fadeOutEnabled = _uiState.value.sleepTimer.fadeOutEnabled
+                fadeOutEnabled = _uiState.value.sleepTimer.fadeOutEnabled,
+                autoBookmarkOnSleep = _uiState.value.sleepTimer.autoBookmarkOnSleep
             )
         )
     }
@@ -784,12 +905,22 @@ class PlaybackController(
         scope.launch { preferencesRepository.setSleepTimerFadeOut(enabled) }
     }
 
+    fun setSleepTimerAutoBookmark(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(
+            sleepTimer = _uiState.value.sleepTimer.copy(autoBookmarkOnSleep = enabled)
+        )
+        scope.launch { preferencesRepository.setSleepTimerAutoBookmark(enabled) }
+    }
+
     fun cancelSleepTimer() {
         sleepTimerJob?.cancel()
         sleepTimerJob = null
         controller?.volume = 1f
         _uiState.value = _uiState.value.copy(
-            sleepTimer = SleepTimerState(fadeOutEnabled = _uiState.value.sleepTimer.fadeOutEnabled)
+            sleepTimer = SleepTimerState(
+                fadeOutEnabled = _uiState.value.sleepTimer.fadeOutEnabled,
+                autoBookmarkOnSleep = _uiState.value.sleepTimer.autoBookmarkOnSleep
+            )
         )
     }
 
@@ -879,8 +1010,8 @@ class PlaybackController(
         positionTickerJob = null
     }
 
-    fun restoreSavedSessionIfIdle() {
-        val player = controller ?: return
+    fun restoreSavedSessionIfIdle(autoPlayAfterRestore: Boolean = false) {
+        val player = activeConnectedController() ?: return
         if (player.mediaItemCount > 0 || pendingPlayRequest != null) return
         scope.launch {
             val snapshot = preferencesRepository.getSavedPlaybackSession()
@@ -899,11 +1030,16 @@ class PlaybackController(
 
             player.setMediaItems(restoredQueue.map { it.toMediaItem() }, safeIndex, clampedPos)
             player.prepare()
+            if (autoPlayAfterRestore) {
+                player.play()
+            }
+            val restoredHistory = snapshot.queueHistoryIds.mapNotNull { byId[it] }
             _uiState.value = _uiState.value.copy(
                 queue = restoredQueue,
                 currentIndex = safeIndex,
                 currentTrack = currentTrack,
-                isPlaying = false,
+                queueHistory = restoredHistory,
+                isPlaying = autoPlayAfterRestore && player.isPlaying,
                 positionMs = clampedPos,
                 durationMs = currentTrack.durationMs,
                 loopStartMs = null,
@@ -916,7 +1052,8 @@ class PlaybackController(
                 title = currentTrack.title,
                 artist = currentTrack.artist,
                 artUri = currentTrack.albumArtUri,
-                isPlaying = false
+                isPlaying = autoPlayAfterRestore,
+                isFavorite = currentTrack.isFavorite
             )
         }
     }
@@ -960,7 +1097,8 @@ class PlaybackController(
             title = currentTrack?.title,
             artist = currentTrack?.artist,
             artUri = currentTrack?.albumArtUri,
-            isPlaying = player.isPlaying
+            isPlaying = player.isPlaying,
+            isFavorite = currentTrack?.isFavorite == true
         )
     }
 
@@ -987,7 +1125,8 @@ class PlaybackController(
                         title = updatedCurrent.title,
                         artist = updatedCurrent.artist,
                         artUri = resolved,
-                        isPlaying = _uiState.value.isPlaying
+                        isPlaying = _uiState.value.isPlaying,
+                        isFavorite = updatedCurrent.isFavorite
                     )
                 }
             }
@@ -1004,6 +1143,7 @@ class PlaybackController(
         val idx = state.currentIndex.coerceAtLeast(0)
         val pos = controller?.currentPosition?.coerceAtLeast(0L) ?: state.positionMs
         val cur = state.currentTrack
+        val historyIds = state.queueHistory.map { it.id }
         scope.launch {
             preferencesRepository.savePlaybackSession(
                 queueTrackIds = ids,
@@ -1012,7 +1152,8 @@ class PlaybackController(
                 lastTrackTitle = cur?.title.orEmpty(),
                 lastTrackArtist = cur?.artist.orEmpty(),
                 lastTrackArtUri = cur?.albumArtUri,
-                isPlaying = state.isPlaying
+                isPlaying = state.isPlaying,
+                queueHistoryIds = historyIds
             )
         }
     }
@@ -1041,6 +1182,7 @@ class PlaybackController(
         if (current.firstOrNull()?.id == track.id) return
         val updated = (listOf(track) + current.filterNot { it.id == track.id }).take(30)
         _uiState.value = _uiState.value.copy(queueHistory = updated)
+        persistSessionSnapshot(force = true)
     }
 
     private fun persistLongTrackResumePosition(
