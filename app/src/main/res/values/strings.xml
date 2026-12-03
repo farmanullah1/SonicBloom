@@ -291,4 +291,19 @@
     <string name="error_log_copied_toast">Copied redacted error log to clipboard.</string>
     <string name="error_log_exported_toast">Exported redacted error log file.</string>
     <string name="error_log_cleared_toast">Error logs cleared.</string>
+    <string name="duplicates_select_lower_quality">Select Lower-Quality</string>
+    <string name="duplicates_clear_selection">Clear Selection</string>
+    <string name="duplicates_hide_folders_count">Hide Folders (%1$d)</string>
+    <string name="duplicates_delete_selected_count">Delete (%1$d)</string>
+    <string name="duplicates_delete_confirm_title">Delete selected duplicate copies?</string>
+    <string name="duplicates_delete_confirm_body">This will remove %1$d selected lower-quality or redundant track copy(ies). Your highest-quality kept copies will not be touched.</string>
+    <string name="action_import_folder">Import Folder</string>
+    <string name="settings_replaygain_album">Album ReplayGain Mode</string>
+    <string name="settings_replaygain_album_subtitle">Level all tracks in an album by shared album loudness</string>
+    <string name="queue_pin_track">Pin track</string>
+    <string name="queue_unpin_track">Unpin track</string>
+    <string name="queue_move_play_next">Play next</string>
+    <string name="queue_move_last">Move to end</string>
+    <string name="queue_clear_unpinned">Unpinned</string>
+    <string name="queue_pinned_badge">Pinned</string>
 </resources>

@@ -29,12 +29,18 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -81,7 +87,12 @@ fun QueueBottomSheet(
     onToggleInfiniteRadio: (Boolean) -> Unit = {},
     queueHistory: List<AudioTrack> = emptyList(),
     onJumpToHistoryTrack: (AudioTrack) -> Unit = {},
-    onClearHistory: () -> Unit = {}
+    onClearHistory: () -> Unit = {},
+    pinnedTrackIds: Set<String> = emptySet(),
+    onTogglePinTrack: (String) -> Unit = {},
+    onMoveToPlayNext: (Int) -> Unit = {},
+    onMoveToEnd: (Int) -> Unit = {},
+    onClearUnpinned: (() -> Unit)? = null
 ) {
     val haptics = LocalHapticFeedback.current
     var showSavePlaylistDialog by remember { mutableStateOf(false) }
@@ -101,21 +112,37 @@ fun QueueBottomSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 24.dp)
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
                     text = "${stringResource(R.string.up_next_label)} (${queue.size})",
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 if (queue.isNotEmpty()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    val hasPinned = pinnedTrackIds.any { id -> queue.any { it.id == id } }
+                    val hasUnpinnedNonCurrent = queue.indices.any { idx ->
+                        idx != currentIndex && !pinnedTrackIds.contains(queue[idx].id)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (onClearUnpinned != null && hasPinned && hasUnpinnedNonCurrent) {
+                            TextButton(
+                                onClick = onClearUnpinned,
+                                modifier = Modifier.testTag("queue_clear_unpinned_button")
+                            ) {
+                                Text(stringResource(R.string.queue_clear_unpinned))
+                            }
+                        }
                         TextButton(
                             onClick = { showSavePlaylistDialog = true },
                             modifier = Modifier.testTag("queue_save_playlist_button")
@@ -201,8 +228,10 @@ fun QueueBottomSheet(
                 ) {
                     itemsIndexed(queue, key = { index, item -> "${index}_${item.id}" }) { index, track ->
                         val isCurrent = index == currentIndex
+                        val isPinned = pinnedTrackIds.contains(track.id)
                         val isDragging = index == draggedIndex
                         val latestIndex by rememberUpdatedState(index)
+                        var showStageMenu by remember { mutableStateOf(false) }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -275,13 +304,35 @@ fun QueueBottomSheet(
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = track.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = track.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (isPinned) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.primaryContainer,
+                                            shape = RoundedCornerShape(6.dp),
+                                            modifier = Modifier.testTag("queue_pinned_badge_$index")
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.queue_pinned_badge),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
                                 Text(
                                     text = "${track.artist} • ${formatDurationMs(track.durationMs)}",
                                     style = MaterialTheme.typography.bodySmall,
@@ -295,32 +346,89 @@ fun QueueBottomSheet(
                                 Spacer(modifier = Modifier.width(4.dp))
                             }
                             IconButton(
-                                enabled = index > 0,
-                                onClick = { onMoveItem(index, index - 1) },
+                                onClick = { onTogglePinTrack(track.id) },
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .testTag("queue_move_up_$index")
+                                    .testTag("queue_pin_$index")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.ArrowUpward,
-                                    contentDescription = "Move up",
-                                    tint = if (index > 0) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.outlineVariant,
+                                    imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                                    contentDescription = stringResource(
+                                        if (isPinned) R.string.queue_unpin_track else R.string.queue_pin_track
+                                    ),
+                                    tint = if (isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
-                            IconButton(
-                                enabled = index < queue.lastIndex,
-                                onClick = { onMoveItem(index, index + 1) },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("queue_move_down_$index")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.ArrowDownward,
-                                    contentDescription = "Move down",
-                                    tint = if (index < queue.lastIndex) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.outlineVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                            Box {
+                                IconButton(
+                                    onClick = { showStageMenu = true },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("queue_stage_menu_$index")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.MoreVert,
+                                        contentDescription = "Queue staging actions",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showStageMenu,
+                                    onDismissRequest = { showStageMenu = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.queue_move_play_next)) },
+                                        enabled = index != currentIndex && currentIndex >= 0,
+                                        onClick = {
+                                            showStageMenu = false
+                                            onMoveToPlayNext(index)
+                                        },
+                                        modifier = Modifier.testTag("queue_play_next_$index")
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.queue_move_last)) },
+                                        enabled = index < queue.lastIndex,
+                                        onClick = {
+                                            showStageMenu = false
+                                            onMoveToEnd(index)
+                                        },
+                                        modifier = Modifier.testTag("queue_move_end_$index")
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Move up") },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Filled.ArrowUpward,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        enabled = index > 0,
+                                        onClick = {
+                                            showStageMenu = false
+                                            onMoveItem(index, index - 1)
+                                        },
+                                        modifier = Modifier.testTag("queue_move_up_$index")
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Move down") },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Filled.ArrowDownward,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        enabled = index < queue.lastIndex,
+                                        onClick = {
+                                            showStageMenu = false
+                                            onMoveItem(index, index + 1)
+                                        },
+                                        modifier = Modifier.testTag("queue_move_down_$index")
+                                    )
+                                }
                             }
                             IconButton(
                                 onClick = { onRemoveIndex(index) },

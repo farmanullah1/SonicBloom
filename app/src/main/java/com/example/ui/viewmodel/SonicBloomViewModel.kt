@@ -1,7 +1,9 @@
 package com.example.ui.viewmodel
 
+import android.app.PendingIntent
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -151,37 +153,54 @@ class SonicBloomViewModel(
             initialValue = DynamicTrackColors()
         )
 
-    val currentWaveform: StateFlow<WaveformData> = playbackState
-        .map { it.currentTrack }
-        .distinctUntilChanged { a, b -> a?.id == b?.id && a?.sizeBytes == b?.sizeBytes }
-        .flatMapLatest { track ->
-            if (track == null) {
-                flowOf(WaveformData())
-            } else {
-                flow {
-                    emit(
-                        WaveformData(
-                            trackId = track.id,
-                            amplitudes = WaveformExtractor.fallbackAmplitudes(track.id),
-                            isRealPcm = false
-                        )
+    val currentWaveform: StateFlow<WaveformData> = combine(
+        playbackState.map { it.currentTrack }
+            .distinctUntilChanged { a, b -> a?.id == b?.id && a?.sizeBytes == b?.sizeBytes },
+        preferencesRepository.preferences.map { it.replayGainAlbumMode }.distinctUntilChanged()
+    ) { track, albumMode ->
+        track to albumMode
+    }.flatMapLatest { (track, albumMode) ->
+        if (track == null) {
+            flowOf(WaveformData())
+        } else {
+            flow {
+                emit(
+                    WaveformData(
+                        trackId = track.id,
+                        amplitudes = WaveformExtractor.fallbackAmplitudes(track.id),
+                        isRealPcm = false
                     )
-                    isForegroundDecoding = true
-                    try {
-                        val realWaveform = libraryRepository.getOrExtractWaveform(track)
-                        audioEffectManager.updateTrackNormalizationGain(realWaveform.suggestedGainDb)
-                        emit(realWaveform)
-                    } finally {
-                        isForegroundDecoding = false
+                )
+                isForegroundDecoding = true
+                try {
+                    val realWaveform = libraryRepository.getOrExtractWaveform(track)
+                    val peerGains = if (albumMode && realWaveform.albumReplayGainDb == null && track.album.isNotBlank()) {
+                        val albumTrackIds = libraryState.value.allTracks
+                            .filter { it.album == track.album && it.artist == track.artist }
+                            .map { it.id }
+                        libraryRepository.getCachedGainsForAlbumTracks(albumTrackIds)
+                    } else {
+                        emptyList()
                     }
+                    val effectiveGain = WaveformExtractor.resolveAlbumOrTrackGainDb(
+                        trackGainDb = realWaveform.replayGainDb,
+                        albumGainDb = realWaveform.albumReplayGainDb,
+                        rmsSuggestedGainDb = realWaveform.suggestedGainDb,
+                        peerAlbumGainsDb = peerGains,
+                        albumMode = albumMode
+                    )
+                    audioEffectManager.updateTrackNormalizationGain(effectiveGain)
+                    emit(realWaveform.copy(suggestedGainDb = effectiveGain))
+                } finally {
+                    isForegroundDecoding = false
                 }
             }
         }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = WaveformData()
-        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = WaveformData()
+    )
 
     val currentTrackLyrics: StateFlow<TrackLyrics?> = playbackState
         .map { it.currentTrack }
@@ -248,6 +267,8 @@ class SonicBloomViewModel(
         tryEmitEvent = { event -> _events.tryEmit(event) }
     )
 
+    private val libraryProjectionCache = LibraryProjectionCache()
+
     val deviceEqProfiles: StateFlow<Map<AudioOutputRoute, DeviceEqProfile>> = equalizerDelegate.deviceEqProfiles
 
     val libraryState: StateFlow<LibraryUiState> = combine(
@@ -290,7 +311,8 @@ class SonicBloomViewModel(
             artCacheSizeBytes = sOpts.artCacheSizeBytes,
             prefs = prefs,
             customSmartPlaylists = v7Extras.first,
-            dailyStats = v7Extras.second
+            dailyStats = v7Extras.second,
+            projectionCache = libraryProjectionCache
         )
     }
         .flowOn(Dispatchers.Default)
@@ -453,6 +475,49 @@ class SonicBloomViewModel(
         }
     }
 
+    fun importAudioFolder(treeUri: Uri, playImmediately: Boolean = false) {
+        AppErrorLogger.recordBreadcrumb("SAF music folder import requested")
+        viewModelScope.launch {
+            runCatching {
+                appContext.contentResolver.takePersistableUriPermission(
+                    treeUri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            val (rootName, collected) = libraryRepository.collectAudioUrisFromTree(treeUri)
+            if (collected.isEmpty()) {
+                _events.emit(
+                    UiEvent.ShowMessage(
+                        message = "No supported audio files found in ${rootName ?: "selected folder"}.",
+                        isError = true
+                    )
+                )
+                return@launch
+            }
+            val uris = collected.map { it.first }
+            val folderOverrides = collected.associate { (u, folder) -> u.toString() to folder }
+            val result = libraryRepository.importAudioUris(uris, folderOverrides)
+            if (result.importedTracks.isNotEmpty()) {
+                libraryErrorFlow.value = null
+                scheduleIdleWaveformPreIndex()
+                if (playImmediately) {
+                    playbackController.playTracks(result.importedTracks, 0)
+                }
+                val folderLabel = rootName ?: "selected folder"
+                val suffix = if (result.failedCount > 0) {
+                    " (${result.failedCount} skipped)"
+                } else ""
+                _events.emit(
+                    UiEvent.ShowMessage("Imported ${result.importedTracks.size} track(s) from \"$folderLabel\"$suffix.")
+                )
+            } else {
+                val msg = result.errorMessage ?: "Selected folder audio files could not be read."
+                libraryErrorFlow.value = msg
+                _events.emit(UiEvent.ShowMessage(message = msg, isError = true))
+            }
+        }
+    }
+
     private fun scheduleIdleWaveformPreIndex() {
         waveformPreIndexJob?.cancel()
         waveformPreIndexJob = viewModelScope.launch {
@@ -504,6 +569,12 @@ class SonicBloomViewModel(
         }
     }
 
+    fun setReplayGainAlbumMode(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setReplayGainAlbumMode(enabled)
+        }
+    }
+
     fun setMinTrackDurationSec(seconds: Int) {
         viewModelScope.launch {
             preferencesRepository.setMinTrackDurationSec(seconds)
@@ -516,6 +587,60 @@ class SonicBloomViewModel(
         viewModelScope.launch {
             preferencesRepository.setExcludedFolders(next)
         }
+    }
+
+    fun excludeFoldersBatch(folders: Set<String>) {
+        if (folders.isEmpty()) return
+        val next = libraryState.value.excludedFolders + folders
+        viewModelScope.launch {
+            preferencesRepository.setExcludedFolders(next)
+            _events.emit(UiEvent.ShowMessage("Excluded ${folders.size} folder(s) from library."))
+        }
+    }
+
+    fun deleteDuplicateTracks(
+        tracks: List<AudioTrack>,
+        onLaunchMediaStoreDelete: (PendingIntent) -> Unit
+    ) {
+        if (tracks.isEmpty()) return
+        val importedIds = tracks.filter { it.isImported }.map { it.id }
+        val mediaStoreTracks = tracks.filter { !it.isImported }
+
+        viewModelScope.launch {
+            var removedImported = 0
+            if (importedIds.isNotEmpty()) {
+                removedImported = libraryRepository.removeImportedTracks(importedIds)
+            }
+            if (mediaStoreTracks.isNotEmpty()) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    val uris = mediaStoreTracks.mapNotNull { runCatching { Uri.parse(it.contentUri) }.getOrNull() }
+                    val pendingIntent = libraryRepository.createMediaStoreDeleteRequest(uris)
+                    if (pendingIntent != null) {
+                        onLaunchMediaStoreDelete(pendingIntent)
+                        if (removedImported > 0) {
+                            _events.emit(UiEvent.ShowMessage("Removed $removedImported imported copy(ies). Confirm system trash prompt for remaining file(s)."))
+                        }
+                        return@launch
+                    }
+                }
+                _events.emit(
+                    UiEvent.ShowMessage(
+                        if (removedImported > 0) {
+                            "Removed $removedImported imported copy(ies). Use Hide Folder to exclude MediaStore duplicates on this Android version."
+                        } else {
+                            "Use Hide Folder to exclude duplicate MediaStore folders on this Android version."
+                        }
+                    )
+                )
+            } else if (removedImported > 0) {
+                _events.emit(UiEvent.ShowMessage("Removed $removedImported duplicate imported track(s)."))
+            }
+        }
+    }
+
+    fun onMediaStoreDuplicatesDeleted(deletedCount: Int) {
+        rescanLibrary(showFeedback = false)
+        _events.tryEmit(UiEvent.ShowMessage("Deleted $deletedCount duplicate file(s)."))
     }
 
     fun clearExcludedFolders() {
@@ -700,6 +825,19 @@ class SonicBloomViewModel(
     fun jumpToQueueIndex(index: Int) = playbackController.jumpToQueueIndex(index)
     fun moveQueueItem(fromIndex: Int, toIndex: Int) = playbackController.moveQueueItem(fromIndex, toIndex)
     fun removeFromQueue(index: Int) = playbackController.removeFromQueue(index)
+    fun togglePinQueueTrack(trackId: String) = playbackController.togglePinQueueTrack(trackId)
+    fun moveQueueItemToPlayNext(index: Int) {
+        playbackController.moveQueueItemToPlayNext(index)
+        _events.tryEmit(UiEvent.ShowMessage("Moved track to play next."))
+    }
+    fun moveQueueItemToEnd(index: Int) {
+        playbackController.moveQueueItemToEnd(index)
+        _events.tryEmit(UiEvent.ShowMessage("Moved track to end of queue."))
+    }
+    fun clearUnpinnedQueue() {
+        playbackController.clearUnpinnedQueue()
+        _events.tryEmit(UiEvent.ShowMessage("Cleared unpinned tracks from queue."))
+    }
     fun clearQueue() {
         val snapshot = playbackState.value
         val previousQueue = snapshot.queue

@@ -219,7 +219,8 @@ class V5FeaturesAndUiTest {
                 SonicBloomDatabase.MIGRATION_3_4,
                 SonicBloomDatabase.MIGRATION_4_5,
                 SonicBloomDatabase.MIGRATION_5_6,
-                SonicBloomDatabase.MIGRATION_6_7
+                SonicBloomDatabase.MIGRATION_6_7,
+                SonicBloomDatabase.MIGRATION_7_8
             )
             .allowMainThreadQueries()
             .build()
@@ -371,9 +372,9 @@ class V5FeaturesAndUiTest {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             composeTestRule.onNodeWithTag("settings_material_you_switch").assertIsDisplayed()
         }
-        composeTestRule.onNodeWithTag("settings_bluetooth_autoplay_switch").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("settings_accent_VIOLET").performClick()
+        composeTestRule.onNodeWithTag("settings_accent_VIOLET").performScrollTo().performClick()
         assertEquals(StudioAccentPreset.VIOLET, selectedAccent)
+        composeTestRule.onNodeWithTag("settings_bluetooth_autoplay_switch").performScrollTo().assertIsDisplayed()
     }
 
     @Test

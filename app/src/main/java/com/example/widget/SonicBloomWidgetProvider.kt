@@ -10,17 +10,26 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.view.View
 import android.widget.RemoteViews
 import com.example.MainActivity
 import com.example.R
 import com.example.SonicBloomApplication
 import com.example.playback.SonicBloomPlaybackService
+import com.example.ui.util.formatDurationMs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.max
+
+enum class WidgetLayoutTier {
+    COMPACT,
+    STANDARD,
+    EXPANDED
+}
 
 class SonicBloomWidgetProvider : AppWidgetProvider() {
 
@@ -32,33 +41,88 @@ class SonicBloomWidgetProvider : AppWidgetProvider() {
         val pendingResult = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                val app = context.applicationContext as? SonicBloomApplication
-                val snapshot = app?.container?.preferencesRepository?.getSavedPlaybackSession()
-                val title = snapshot?.lastTrackTitle?.takeIf { it.isNotBlank() }
-                    ?: context.getString(R.string.widget_empty_title)
-                val artist = snapshot?.lastTrackArtist?.takeIf { it.isNotBlank() }
-                    ?: context.getString(R.string.widget_empty_subtitle)
-                val artUri = snapshot?.lastTrackArtUri
-                val isPlaying = snapshot?.lastIsPlaying ?: false
-
-                val views = buildRemoteViews(context, title, artist, artUri, isPlaying)
-                appWidgetIds.forEach { appWidgetId ->
-                    appWidgetManager.updateAppWidget(appWidgetId, views)
-                }
+                updateAppWidgetIdsFromPrefs(context, appWidgetManager, appWidgetIds)
             } finally {
                 pendingResult.finish()
             }
         }
     }
 
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        val pendingResult = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                updateAppWidgetIdsFromPrefs(context, appWidgetManager, intArrayOf(appWidgetId), newOptions)
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+
+    private suspend fun updateAppWidgetIdsFromPrefs(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray,
+        overrideOptions: Bundle? = null
+    ) {
+        val app = context.applicationContext as? SonicBloomApplication
+        val snapshot = app?.container?.preferencesRepository?.getSavedPlaybackSession()
+        val title = snapshot?.lastTrackTitle?.takeIf { it.isNotBlank() }
+            ?: context.getString(R.string.widget_empty_title)
+        val artist = snapshot?.lastTrackArtist?.takeIf { it.isNotBlank() }
+            ?: context.getString(R.string.widget_empty_subtitle)
+        val artUri = snapshot?.lastTrackArtUri
+        val isPlaying = snapshot?.lastIsPlaying ?: false
+        val positionMs = snapshot?.positionMs ?: 0L
+
+        appWidgetIds.forEach { appWidgetId ->
+            val opts = overrideOptions ?: appWidgetManager.getAppWidgetOptions(appWidgetId)
+            val tier = resolveWidgetTier(opts)
+            val views = buildRemoteViews(
+                context = context,
+                title = title,
+                artist = artist,
+                artUri = artUri,
+                isPlaying = isPlaying,
+                positionMs = positionMs,
+                durationMs = 0L,
+                layoutTier = tier
+            )
+            appWidgetManager.updateAppWidget(appWidgetId, views)
+        }
+    }
+
     companion object {
+        internal fun resolveWidgetTier(options: Bundle?): WidgetLayoutTier {
+            if (options == null) return WidgetLayoutTier.STANDARD
+            val minWidthDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250)
+            val minHeightDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 68)
+            return resolveWidgetTier(minWidthDp, minHeightDp)
+        }
+
+        internal fun resolveWidgetTier(minWidthDp: Int, minHeightDp: Int): WidgetLayoutTier {
+            return when {
+                minWidthDp in 1 until 230 -> WidgetLayoutTier.COMPACT
+                minHeightDp >= 115 -> WidgetLayoutTier.EXPANDED
+                else -> WidgetLayoutTier.STANDARD
+            }
+        }
+
         fun updateWidgets(
             context: Context,
             title: String?,
             artist: String?,
             artUri: String?,
             isPlaying: Boolean,
-            isFavorite: Boolean = false
+            isFavorite: Boolean = false,
+            positionMs: Long = 0L,
+            durationMs: Long = 0L
         ) {
             runCatching {
                 val manager = AppWidgetManager.getInstance(context)
@@ -71,37 +135,77 @@ class SonicBloomWidgetProvider : AppWidgetProvider() {
                 val resolvedArtist = artist?.takeIf { it.isNotBlank() }
                     ?: context.getString(R.string.widget_empty_subtitle)
 
-                val views = buildRemoteViews(
-                    context = context,
-                    title = resolvedTitle,
-                    artist = resolvedArtist,
-                    artUri = artUri,
-                    isPlaying = isPlaying,
-                    isFavorite = isFavorite
-                )
-                manager.updateAppWidget(ids, views)
+                ids.forEach { appWidgetId ->
+                    val tier = resolveWidgetTier(manager.getAppWidgetOptions(appWidgetId))
+                    val views = buildRemoteViews(
+                        context = context,
+                        title = resolvedTitle,
+                        artist = resolvedArtist,
+                        artUri = artUri,
+                        isPlaying = isPlaying,
+                        isFavorite = isFavorite,
+                        positionMs = positionMs,
+                        durationMs = durationMs,
+                        layoutTier = tier
+                    )
+                    manager.updateAppWidget(appWidgetId, views)
+                }
             }
         }
 
-        private fun buildRemoteViews(
+        internal fun buildRemoteViews(
             context: Context,
             title: String,
             artist: String,
             artUri: String?,
             isPlaying: Boolean,
-            isFavorite: Boolean = false
+            isFavorite: Boolean = false,
+            positionMs: Long = 0L,
+            durationMs: Long = 0L,
+            layoutTier: WidgetLayoutTier = WidgetLayoutTier.STANDARD
         ): RemoteViews {
-            val views = RemoteViews(context.packageName, R.layout.widget_sonicbloom)
+            val layoutId = when (layoutTier) {
+                WidgetLayoutTier.COMPACT -> R.layout.widget_sonicbloom_compact
+                WidgetLayoutTier.STANDARD -> R.layout.widget_sonicbloom
+                WidgetLayoutTier.EXPANDED -> R.layout.widget_sonicbloom_expanded
+            }
+            val views = RemoteViews(context.packageName, layoutId)
             views.setTextViewText(R.id.widget_title, title)
             views.setTextViewText(R.id.widget_artist, artist)
-            views.setImageViewResource(
-                R.id.widget_btn_favorite,
-                if (isFavorite) R.drawable.ic_notif_fav_filled else R.drawable.ic_notif_fav_outline
-            )
+            if (layoutTier != WidgetLayoutTier.COMPACT) {
+                views.setImageViewResource(
+                    R.id.widget_btn_favorite,
+                    if (isFavorite) R.drawable.ic_notif_fav_filled else R.drawable.ic_notif_fav_outline
+                )
+                views.setOnClickPendingIntent(
+                    R.id.widget_btn_favorite,
+                    serviceActionPendingIntent(context, SonicBloomPlaybackService.ACTION_WIDGET_TOGGLE_FAVORITE, 104)
+                )
+            }
             views.setImageViewResource(
                 R.id.widget_btn_play_pause,
                 if (isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play
             )
+            if (durationMs > 0L) {
+                val clampedPos = positionMs.coerceIn(0L, durationMs)
+                val progress = ((clampedPos.toDouble() / durationMs.toDouble()) * 1000.0)
+                    .toInt()
+                    .coerceIn(0, 1000)
+                views.setViewVisibility(R.id.widget_progress, View.VISIBLE)
+                views.setProgressBar(R.id.widget_progress, 1000, progress, false)
+                if (layoutTier == WidgetLayoutTier.EXPANDED) {
+                    views.setViewVisibility(R.id.widget_time_elapsed, View.VISIBLE)
+                    views.setViewVisibility(R.id.widget_time_total, View.VISIBLE)
+                    views.setTextViewText(R.id.widget_time_elapsed, formatDurationMs(clampedPos))
+                    views.setTextViewText(R.id.widget_time_total, formatDurationMs(durationMs))
+                }
+            } else {
+                views.setViewVisibility(R.id.widget_progress, View.GONE)
+                if (layoutTier == WidgetLayoutTier.EXPANDED) {
+                    views.setViewVisibility(R.id.widget_time_elapsed, View.GONE)
+                    views.setViewVisibility(R.id.widget_time_total, View.GONE)
+                }
+            }
 
             val bitmap = decodeWidgetArtwork(context, artUri)
             if (bitmap != null) {
@@ -121,10 +225,6 @@ class SonicBloomWidgetProvider : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(R.id.widget_root, launchPending)
 
-            views.setOnClickPendingIntent(
-                R.id.widget_btn_favorite,
-                serviceActionPendingIntent(context, SonicBloomPlaybackService.ACTION_WIDGET_TOGGLE_FAVORITE, 104)
-            )
             views.setOnClickPendingIntent(
                 R.id.widget_btn_prev,
                 serviceActionPendingIntent(context, SonicBloomPlaybackService.ACTION_WIDGET_PREVIOUS, 101)

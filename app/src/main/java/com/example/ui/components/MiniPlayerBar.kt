@@ -12,8 +12,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -57,12 +60,17 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.AudioTrack
 import com.example.data.model.DynamicTrackColors
 import com.example.playback.PlaybackUiState
+import com.example.ui.util.formatDurationMs
 import kotlin.math.abs
 
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -77,11 +85,13 @@ fun MiniPlayerBar(
     dynamicColors: DynamicTrackColors = DynamicTrackColors(),
     onSkipPrevious: () -> Unit = {},
     sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    onSeekTo: ((Long) -> Unit)? = null
 ) {
     val track = playbackState.currentTrack ?: return
-    val progress = if (playbackState.durationMs > 0L) {
-        (playbackState.positionMs.toFloat() / playbackState.durationMs.toFloat()).coerceIn(0f, 1f)
+    val durationMs = playbackState.durationMs.coerceAtLeast(track.durationMs).coerceAtLeast(0L)
+    val progress = if (durationMs > 0L) {
+        (playbackState.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
     } else {
         0f
     }
@@ -113,6 +123,10 @@ fun MiniPlayerBar(
     val latestOnOpen by rememberUpdatedState(onOpenNowPlaying)
     val latestOnNext by rememberUpdatedState(onSkipNext)
     val latestOnPrev by rememberUpdatedState(onSkipPrevious)
+    val latestOnSeekTo by rememberUpdatedState(onSeekTo)
+    var isScrubbingBar by remember(track.id) { mutableStateOf(false) }
+    var scrubBarFraction by remember(track.id) { mutableFloatStateOf(progress) }
+    val displayedProgress = if (isScrubbingBar) scrubBarFraction else progress
 
     val containerBoundsModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
         with(sharedTransitionScope) {
@@ -203,7 +217,8 @@ fun MiniPlayerBar(
             .clickable(onClick = onOpenNowPlaying)
             .testTag("mini_player_bar")
     ) {
-        Box {
+        BoxWithConstraints {
+            val isWideMini = maxWidth >= 500.dp
             Column {
                 Row(
                     modifier = Modifier
@@ -231,13 +246,28 @@ fun MiniPlayerBar(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = track.artist,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = track.artist,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (isWideMini && durationMs > 0L) {
+                                Text(
+                                    text = "${formatDurationMs((displayedProgress * durationMs).toLong())} / ${formatDurationMs(durationMs)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = accentColor,
+                                    maxLines = 1,
+                                    modifier = Modifier.testTag("mini_player_time_label")
+                                )
+                            }
+                        }
                     }
 
                     IconButton(
@@ -288,14 +318,65 @@ fun MiniPlayerBar(
                     }
                 }
 
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.5.dp),
-                    color = accentColor,
-                    trackColor = MaterialTheme.colorScheme.outlineVariant
-                )
+                val canScrub = latestOnSeekTo != null && durationMs > 0L
+                val scrubModifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (canScrub) {
+                            Modifier
+                                .semantics {
+                                    progressBarRangeInfo = ProgressBarRangeInfo(displayedProgress, 0f..1f)
+                                    setProgress { target ->
+                                        val clamped = target.coerceIn(0f, 1f)
+                                        latestOnSeekTo?.invoke((clamped * durationMs).toLong())
+                                        true
+                                    }
+                                }
+                                .pointerInput(track.id, durationMs) {
+                                    detectTapGestures { offset ->
+                                        val w = size.width.coerceAtLeast(1)
+                                        val frac = (offset.x / w.toFloat()).coerceIn(0f, 1f)
+                                        latestOnSeekTo?.invoke((frac * durationMs).toLong())
+                                    }
+                                }
+                                .pointerInput(track.id, durationMs) {
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { offset ->
+                                            isScrubbingBar = true
+                                            val w = size.width.coerceAtLeast(1)
+                                            scrubBarFraction = (offset.x / w.toFloat()).coerceIn(0f, 1f)
+                                        },
+                                        onHorizontalDrag = { change, _ ->
+                                            change.consume()
+                                            val w = size.width.coerceAtLeast(1)
+                                            scrubBarFraction = (change.position.x / w.toFloat()).coerceIn(0f, 1f)
+                                        },
+                                        onDragEnd = {
+                                            isScrubbingBar = false
+                                            latestOnSeekTo?.invoke((scrubBarFraction * durationMs).toLong())
+                                        },
+                                        onDragCancel = {
+                                            isScrubbingBar = false
+                                        }
+                                    )
+                                }
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .padding(top = if (isWideMini) 4.dp else 2.dp)
+                    .testTag("mini_player_scrub_bar")
+
+                Box(modifier = scrubModifier) {
+                    LinearProgressIndicator(
+                        progress = { displayedProgress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(if (isScrubbingBar || isWideMini) 4.dp else 3.dp),
+                        color = accentColor,
+                        trackColor = MaterialTheme.colorScheme.outlineVariant
+                    )
+                }
             }
 
             val showGestureCue = (lockedAxis == 1 && abs(dragX) > horizThresholdPx * 0.55f) ||

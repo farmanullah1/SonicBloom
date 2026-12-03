@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.DashboardCustomize
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Equalizer
@@ -106,7 +107,9 @@ fun StudioSettingsSheet(
     onReduceMotionChange: (Boolean) -> Unit = {},
     onOpenCustomizeHome: (() -> Unit)? = null,
     unresolvedErrorCount: Int = 0,
-    onOpenErrorLog: (() -> Unit)? = null
+    onOpenErrorLog: (() -> Unit)? = null,
+    onImportAudioFolder: () -> Unit = {},
+    onReplayGainAlbumModeChange: (Boolean) -> Unit = {}
 ) {
     var showExcludedFoldersDialog by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -332,6 +335,31 @@ fun StudioSettingsSheet(
                             checked = libraryState.volumeNormalizationEnabled,
                             onCheckedChange = onVolumeNormalizationChange,
                             modifier = Modifier.testTag("settings_normalization_switch")
+                        )
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.settings_replaygain_album),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_replaygain_album_subtitle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = libraryState.replayGainAlbumMode,
+                            onCheckedChange = onReplayGainAlbumModeChange,
+                            modifier = Modifier.testTag("settings_replaygain_album_switch")
                         )
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -868,6 +896,20 @@ fun StudioSettingsSheet(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(stringResource(R.string.action_import_audio_files), maxLines = 1)
                     }
+                }
+                OutlinedButton(
+                    onClick = {
+                        onDismiss()
+                        onImportAudioFolder()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("settings_import_folder_button")
+                ) {
+                    Icon(Icons.Filled.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(stringResource(R.string.action_import_folder), maxLines = 1)
                 }
             }
         }

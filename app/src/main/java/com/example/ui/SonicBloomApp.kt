@@ -363,7 +363,8 @@ fun SonicBloomApp(
                                         dynamicColors = dynamicColors,
                                         onSkipPrevious = viewModel::skipPrevious,
                                         sharedTransitionScope = this@SharedTransitionLayout,
-                                        animatedVisibilityScope = this
+                                        animatedVisibilityScope = this,
+                                        onSeekTo = viewModel::seekTo
                                     )
                                 }
                                 HorizontalDivider(
@@ -508,6 +509,7 @@ fun SonicBloomApp(
                                         onSkipPrevious = viewModel::skipPrevious,
                                         sharedTransitionScope = this@SharedTransitionLayout,
                                         animatedVisibilityScope = this,
+                                        onSeekTo = viewModel::seekTo,
                                         modifier = Modifier
                                             .navigationBarsPadding()
                                             .padding(horizontal = 16.dp, vertical = 12.dp)
@@ -653,6 +655,7 @@ fun SonicBloomApp(
         showLyricsStudio = showLyricsStudio,
         onDismissLyricsStudio = { showLyricsStudio = false },
         onLaunchImport = launchers.launchImport,
+        onLaunchImportFolder = launchers.launchImportFolder,
         onLaunchJsonBackupExport = launchers.launchJsonBackupExport,
         onLaunchJsonBackupImport = launchers.launchJsonBackupImport,
         onLaunchLrcExport = launchers.launchLrcExport,
@@ -682,6 +685,14 @@ fun SonicBloomApp(
             uiScope.launch {
                 snackbarHostState.currentSnackbarData?.dismiss()
                 snackbarHostState.showSnackbar(context.getString(R.string.error_log_copied_toast))
+            }
+        },
+        onDeleteDuplicateTracks = { selected ->
+            viewModel.deleteDuplicateTracks(selected) { pendingIntent ->
+                launchers.launchMediaStoreDelete(
+                    pendingIntent.intentSender,
+                    selected.count { !it.isImported }
+                )
             }
         }
     )

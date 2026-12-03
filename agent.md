@@ -10,7 +10,7 @@
 - **One-Line Description:** An offline-first Android local audio player built with Kotlin, Jetpack Compose (Material 3), Media3 ExoPlayer, and a custom real-time PCM DSP engine.
 - **Long Description:** SonicBloom scans local device audio via Android `MediaStore` and imports user-selected files via Storage Access Framework (`OpenMultipleDocuments` / `ACTION_VIEW` intents). It wraps Media3 `ExoPlayer` and `MediaSessionService` with dual-player crossfading, zero-gap same-album transitions, soft resume fade-in, a custom 10-band biquad DSP equalizer + stereo width/balance/mono/preamp processor, hardware `Equalizer`/`BassBoost`/`Virtualizer`/`LoudnessEnhancer` session effects, per-output-route (Speaker / Wired / Bluetooth) EQ profiles, synced `.lrc` & embedded ID3 lyrics with a tap-to-sync editor, real PCM waveform extraction, A–B looping, timestamps/bookmarks, star ratings & mood tags, custom rule-based smart playlists, listening activity heatmaps/streaks, a Drive Mode overlay, a home-screen AppWidget, and a Quick Settings Tile.
 - **Problem It Solves & Target Users:** Targets Android listeners with local MP3, FLAC, M4A/AAC, WAV, and OGG/Opus libraries (and long mixes/podcasts) who want studio-grade DSP tuning, clean tag/artwork curation, smart mixes, and offline privacy without streaming accounts or ads.
-- **Current Stage:** Feature-complete **pre-production release candidate**. Core playback, DSP, Room v7 persistence, adaptive UI, offline crash/error diagnostics, R8 release minification, widget/tile, and 109 local JVM/Robolectric tests across 12 suites are implemented, while template identifiers (`applicationId = "com.example"`), root repo archive zips, and remaining ViewModel/service file splitting can still be polished before store submission.
+- **Current Stage:** Feature-complete **pre-production release candidate**. Core playback, DSP, Room v8 persistence (16 entities including transactional session queue/history), structural-vs-volatile catalog/insights caching, offline crash/error diagnostics, guided SAF folder tree import (`OpenDocumentTree`), multi-zone queue pinning/quick-staging, album-aware ReplayGain normalization, R8 release minification, size-responsive multi-tier home widgets (`COMPACT`/`STANDARD`/`EXPANDED`), MiniPlayer quick-scrub & velocity-aware NowPlaying dismissal, batch duplicate cleanup (`MediaStore.createDeleteRequest` + transactional imported cleanup), Quick Settings tile, and 126 local JVM/Robolectric tests across 15 suites are implemented, while template identifiers (`applicationId = "com.example"`), root repo archive zips, and remaining large source file splitting can still be polished before store submission.
 
 ### Repository Layout at a Glance
 
@@ -40,14 +40,14 @@
         │   ├── java/com/example/
         │   │   ├── SonicBloomApplication.kt  # Manual DI AppContainer + AppErrorLogger install
         │   │   ├── MainActivity.kt           # Edge-to-edge host, ACTION_VIEW, dynamic shortcuts
-        │   │   ├── data/                     # Domain models, Room DB (v7), DataStore prefs, repositories
+        │   │   ├── data/                     # Domain models, Room DB (v8), DataStore prefs, repositories
         │   │   ├── diagnostics/              # AppErrorLogger (uncaught crash handler + non-fatal capture)
         │   │   ├── playback/                 # Media3 service, controller, PCM DSP processor, AudioFX, QS tile
         │   │   ├── ui/                       # Theme, routes, root shell/launchers/navgraph, 7 screens, 16 component files, 14 utils
         │   │   └── widget/                   # RemoteViews home-screen AppWidget provider
         │   └── res/                          # Adaptive icons, custom fonts, drawables, widget/file_paths XML, strings, themes
         └── test/
-            └── java/com/example/             # 12 JVM/Robolectric test suites (109 @Test methods total)
+            └── java/com/example/             # 15 JVM/Robolectric test suites (126 @Test methods total)
 ```
 
 ---
@@ -69,14 +69,14 @@ All versions below come directly from `gradle/libs.versions.toml` and `app/build
 | Concurrency | `kotlinx-coroutines-core` / `-android` | `1.10.2` | Async I/O, Flows, Media3 polling, crossfade & timer jobs |
 | Lifecycle & Activity | `lifecycle-runtime-ktx`, `lifecycle-runtime-compose`, `lifecycle-viewmodel-compose`, `activity-compose` | `2.8.7` / `1.10.1` | Edge-to-edge, `ViewModel`, `collectAsStateWithLifecycle` |
 | Audio Engine | AndroidX Media3 (`exoplayer`, `session`, `common`) | `1.5.1` | ExoPlayer playback, `MediaSessionService`, `MediaController`, `BaseAudioProcessor` |
-| Local Database | AndroidX Room (`runtime`, `ktx`, `compiler`) | `2.7.0` | SQLite persistence (`sonicbloom_library.db`, 15 entities, v7) |
+| Local Database | AndroidX Room (`runtime`, `ktx`, `compiler`) | `2.7.0` | SQLite persistence (`sonicbloom_library.db`, 16 entities, v8) |
 | Key-Value Prefs | AndroidX DataStore Preferences | `1.1.7` | User settings & last playback session snapshot (`sonicbloom_prefs`) |
 | Image Loading | Coil (`io.coil-kt:coil-compose`) | `2.7.0` | Async album art loading, disk cache, palette extraction |
 | Testing | JUnit 4, Robolectric, Coroutines Test, Compose UI Test, AndroidX Test (`core`, `junit`, `runner`) | `4.13.2` / `4.16.1` / `1.10.2` / `1.7.0` / `1.3.0` | Local JVM unit tests & Robolectric UI/DB tests |
 | Linting / Formatting | Android Lint via Gradle (`lint`), Kotlin official style (`kotlin.code.style=official`) | Built into AGP/Kotlin | Static checks (no ktlint/detekt configured) |
 | Backend / Cloud | **None** | — | 100% offline/on-device (`metadata.json` retains `MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API` per platform template, unused) |
 
-**Styling Approach:** Pure Jetpack Compose Material 3 (`MaterialTheme`) defined in `app/src/main/java/com/example/ui/theme/` (`Color.kt`, `Theme.kt`, `Type.kt`), plus minimal XML themes (`res/values/themes.xml`, `res/values-night/themes.xml`) for window background and RemoteViews widget styling (`res/layout/widget_sonicbloom.xml`).
+**Styling Approach:** Pure Jetpack Compose Material 3 (`MaterialTheme`) defined in `app/src/main/java/com/example/ui/theme/` (`Color.kt`, `Theme.kt`, `Type.kt`), plus minimal XML themes (`res/values/themes.xml`, `res/values-night/themes.xml`) for window background and size-responsive RemoteViews widget layouts (`res/layout/widget_sonicbloom.xml`, `widget_sonicbloom_compact.xml`, `widget_sonicbloom_expanded.xml`).
 
 ---
 
@@ -125,14 +125,14 @@ SonicBloom follows a **manual-DI MVVM + Repository + Foreground `MediaSessionSer
                                           v
                            +-----------------------------+
                            |  SonicBloomDatabase (Room)  |
-                           |  15 Entities / SonicBloomDao|
+                           |  16 Entities / SonicBloomDao|
                            +-----------------------------+
 ```
 
 ### Layer Responsibilities
 
 - **UI Layer (`app/src/main/java/com/example/ui/`):** Stateless screens (`HomeScreen`, `TracksScreen`, `BrowseScreen`, `PlaylistsScreen`, `CollectionDetailScreen`, `NowPlayingScreen`, `DriveModeScreen`) and modal sheets/dialogs render `LibraryUiState`, `PlaybackUiState`, and `EqualizerState` collected via `collectAsStateWithLifecycle()`. Transient user feedback flows through `SonicBloomViewModel.events` (`SharedFlow<UiEvent>`) to a root `SnackbarHost`.
-- **ViewModel Layer (`app/src/main/java/com/example/ui/viewmodel/`):** `SonicBloomViewModel.kt` combines repository `Flow`s, DataStore preferences, and debounced (`180 ms`) search/filter/sort `MutableStateFlow`s via `LibraryUiStateComputer` into `LibraryUiState` (`WhileSubscribed(5_000)` on `Dispatchers.Default`), delegates EQ profile persistence (`EqualizerPreferencesDelegate.kt`) and diagnostics/error triage (`ErrorLogDiagnosticsDelegate.kt`), derives `dynamicColors` (`Dispatchers.IO`), `currentWaveform`, `currentTrackLyrics` (`Dispatchers.IO`), `currentTrackBookmarks`, `globalSearchResults`, and `duplicateGroups`, and schedules thermal/battery-aware idle background waveform pre-indexing (`isBackgroundIndexingConstrained()`).
+- **ViewModel Layer (`app/src/main/java/com/example/ui/viewmodel/`):** `SonicBloomViewModel.kt` combines repository `Flow`s, DataStore preferences, and debounced (`180 ms`) search/filter/sort `MutableStateFlow`s via `LibraryUiStateComputer` (backed by `LibraryProjectionCache` with separate `StructuralCatalogSnapshot`, `BaseSlicesSnapshot`, and `InsightsSnapshot` keys so search/filter/sort/theme/rating/bookmark/waveform edits avoid rebuilding structural groupings or insights) into `LibraryUiState` (`WhileSubscribed(5_000)` on `Dispatchers.Default`), delegates EQ profile persistence (`EqualizerPreferencesDelegate.kt`) and diagnostics/error triage (`ErrorLogDiagnosticsDelegate.kt`), derives `dynamicColors` (`Dispatchers.IO`), `currentWaveform`, `currentTrackLyrics` (`Dispatchers.IO`), `currentTrackBookmarks`, `globalSearchResults`, and `duplicateGroups`, and schedules thermal/battery-aware idle background waveform pre-indexing (`isBackgroundIndexingConstrained()`).
 - **Playback Layer (`app/src/main/java/com/example/playback/`):**
   - `SonicBloomPlaybackService` hosts the foreground notification, `MediaSession`, dual `ExoPlayer` instances (`activePlayer` / `stagingPlayer`) for crossfading, accelerometer shake-to-skip, audio output route monitoring (`AudioDeviceCallback`), Bluetooth connect auto-play, soft resume fade-in, and media notification custom buttons (Favorite & Repeat).
   - `PlaybackController` binds via `MediaController` (`SessionToken`) to the service, owns the queue, persisted `queueHistory`, A–B loop wrap polling (120 ms / 250 ms ticker), sleep timer countdown/fade-out/auto-bookmark, infinite radio continuation (`RadioMixGenerator`), and 5-second periodic session checkpointing.
@@ -145,7 +145,7 @@ SonicBloom follows a **manual-DI MVVM + Repository + Foreground `MediaSessionSer
 1. `SonicBloomApplication` (`app/src/main/java/com/example/SonicBloomApplication.kt`): Instantiates `AppContainer`.
 2. `MainActivity` (`app/src/main/java/com/example/MainActivity.kt`): Hosts `SonicBloomTheme` + `SonicBloomApp`, handles `Intent.ACTION_VIEW` (`audio/*`) and app launcher dynamic shortcuts (`SHORTCUT_PLAY_FAVORITES`, `SHORTCUT_SHUFFLE_ALL`, `SHORTCUT_DRIVE_MODE`).
 3. `SonicBloomPlaybackService` (`app/src/main/java/com/example/playback/SonicBloomPlaybackService.kt`): Exported `MediaSessionService` (`foregroundServiceType="mediaPlayback"`), also handles AppWidget intents (`ACTION_WIDGET_PLAY_PAUSE`, `ACTION_WIDGET_NEXT`, `ACTION_WIDGET_PREVIOUS`) when process/session starts cold.
-4. `SonicBloomWidgetProvider` (`app/src/main/java/com/example/widget/SonicBloomWidgetProvider.kt`): 4×1 home-screen `AppWidgetProvider`.
+4. `SonicBloomWidgetProvider` (`app/src/main/java/com/example/widget/SonicBloomWidgetProvider.kt`): Size-responsive home-screen `AppWidgetProvider` (`COMPACT`, `STANDARD`, `EXPANDED` layouts via `onAppWidgetOptionsChanged`).
 5. `SonicBloomTileService` (`app/src/main/java/com/example/playback/SonicBloomTileService.kt`): Android Quick Settings `TileService`.
 
 ---
@@ -176,20 +176,20 @@ SonicBloom follows a **manual-DI MVVM + Repository + Foreground `MediaSessionSer
 - **Edge Cases & Limitations:** `StereoBalanceAudioProcessor` supports 16-bit PCM (`C.ENCODING_PCM_16BIT`) and 32-bit float (`C.ENCODING_PCM_FLOAT`); other exotic PCM bit depths pass through untouched. Hardware `Equalizer`/`Virtualizer` availability varies by OEM HAL and Android emulator audio drivers (sheet surfaces `statusMessage` when unavailable).
 - **Status:** ✅ Working (DSP works everywhere PCM 16/float is decoded; hardware FX depends on device HAL)
 
-### 4.4 Real PCM Waveform Extraction, ReplayGain & Normalization
-- **Summary:** Decodes local tracks via `MediaCodec` to compute 56-bucket RMS waveforms, parses ReplayGain/R128 tags, and drives `LoudnessEnhancer`.
-- **User Behavior:** Interactive waveform scrub bar on `NowPlayingScreen` (`WaveformScrubber`), automatic volume normalization toggle in Settings (`volumeNormalizationEnabled`), and idle background waveform pre-indexing (`isPreIndexingWaveforms`).
-- **Files Involved:** `WaveformExtractor.kt`, `AudioTagInspector.kt`, `MusicLibraryRepository.kt`, `SonicBloomViewModel.kt`, `NowPlayingPanels.kt`.
-- **Data / APIs:** `MediaExtractor`, `MediaCodec`, `WaveformPeakEntity` cache (`fileSignature` invalidates stale extractions).
-- **Edge Cases & Limitations:** Falls back cleanly to deterministic hash-seeded `WaveformExtractor.fallbackAmplitudes` if `MediaCodec` cannot decode a format/URI or during Robolectric JVM execution; `AudioTagInspector` scans up to 256 KB header bytes for ID3v2 `TXXX` / Vorbis `REPLAYGAIN_TRACK_GAIN` / `R128_TRACK_GAIN`.
+### 4.4 Real PCM Waveform Extraction, ReplayGain (Track & Album) & Normalization
+- **Summary:** Decodes local tracks via `MediaCodec` to compute 56-bucket RMS waveforms, parses track & album ReplayGain/R128 tags, and drives `LoudnessEnhancer`.
+- **User Behavior:** Interactive waveform scrub bar on `NowPlayingScreen` (`WaveformScrubber`), automatic volume normalization toggle in Settings (`volumeNormalizationEnabled`), **ReplayGain Album Mode** toggle (`replayGainAlbumMode`) for full-album consistent loudness, and idle background waveform pre-indexing (`isPreIndexingWaveforms`).
+- **Files Involved:** `WaveformExtractor.kt`, `AudioTagInspector.kt`, `MusicLibraryRepository.kt`, `SonicBloomViewModel.kt`, `StudioSettingsSheet.kt`, `NowPlayingPanels.kt`.
+- **Data / APIs:** `MediaExtractor`, `MediaCodec`, `WaveformPeakEntity` cache (`fileSignature` invalidates stale extractions), `AudioTagInspector.extractReplayGainSummaryFromBytes`, `WaveformExtractor.resolveAlbumOrTrackGainDb` (prefers `REPLAYGAIN_ALBUM_GAIN`/`R128_ALBUM_GAIN` or averages cached album peer gains when album tags are absent).
+- **Edge Cases & Limitations:** Falls back cleanly to deterministic hash-seeded `WaveformExtractor.fallbackAmplitudes` if `MediaCodec` cannot decode a format/URI or during Robolectric JVM execution; `AudioTagInspector` scans up to 256 KB header bytes for ID3v2 `TXXX` (`REPLAYGAIN_TRACK_GAIN` / `REPLAYGAIN_ALBUM_GAIN` / `RVA2_*`) and Vorbis/Opus (`REPLAYGAIN_*` / `R128_*`).
 - **Status:** ✅ Working
 
-### 4.5 Queue Management, Queue History & Infinite Radio Mix
-- **Summary:** Interactive play queue with drag-to-reorder, swipe/remove, save-as-playlist, played-track history stack, and infinite radio auto-queueing.
-- **User Behavior:** View current queue, drag handles to reorder (`reorder` callback), jump to items, remove items, clear queue, save queue as a playlist, view & replay `queueHistory`, or toggle `infiniteRadioEnabled` to append similar artist/genre/folder tracks automatically when reaching queue end.
+### 4.5 Queue Management, Pinning, Quick Staging, History & Infinite Radio Mix
+- **Summary:** Interactive play queue with drag-to-reorder, track pinning, quick staging actions, swipe/remove, save-as-playlist, played-track history stack, and infinite radio auto-queueing.
+- **User Behavior:** View current queue, drag handles to reorder (`reorder` callback), pin/unpin priority tracks (`Pinned` badge), open per-row staging menu (`Play next`, `Move to end`, `Move up`, `Move down`), tap `Unpinned` in header to clear unpinned non-current tracks while preserving pinned ones, jump to items, remove items, clear queue, save queue as a playlist, view & replay `queueHistory`, or toggle `infiniteRadioEnabled` to append similar artist/genre/folder tracks automatically when reaching queue end.
 - **Files Involved:** `PlaybackController.kt`, `QueueBottomSheet.kt`, `RadioMixGenerator.kt`.
-- **Data / APIs:** Media3 `MediaController` timeline, `PreferencesRepository` session snapshot (`session_queue_ids`, `session_queue_history_ids`, index, position, track title/artist/art).
-- **Edge Cases & Limitations:** Large queues/histories (>5,000 tracks) serialize comma-separated track IDs in DataStore rather than dedicated Room rows.
+- **Data / APIs:** Media3 `MediaController` timeline, `PlaybackUiState.pinnedTrackIds`, Room `queue_entries` (`SessionQueueEntryEntity` via `MusicLibraryRepository.saveSessionQueue`/`getSessionQueueSnapshot`, falling back cleanly to legacy DataStore `session_queue_ids`/`session_queue_history_ids`), plus `PreferencesRepository` index/position/metadata snapshot.
+- **Edge Cases & Limitations:** Large queues and playback histories persist transactionally in Room (`queue_entries`) without bloating DataStore; legacy DataStore session lists are read only as a fallback when Room `queue_entries` is empty.
 - **Status:** ✅ Working
 
 ### 4.6 Long-Track Auto-Resume & Bookmarks
@@ -226,17 +226,17 @@ SonicBloom follows a **manual-DI MVVM + Repository + Foreground `MediaSessionSer
 
 ### 4.10 Playlists, Built-in Smart Mixes, Custom Smart Rule Builder & M3U Codec
 - **Summary:** User playlists with drag-reordering, 5 built-in smart mixes, a custom rule-based smart playlist builder, and `.m3u` import/export.
-- **User Behavior:** Create, rename, delete, and drag-reorder playlists; multi-pick tracks; browse 5 built-in smart mixes (`LIKED`, `MOST_PLAYED`, `RECENTLY_ADDED`, `LOSSLESS_VAULT`, `UNPLAYED_GEMS`); build custom smart playlists with AND/OR rules (`RATING_AT_LEAST`, `LOSSLESS_ONLY`, `GENRE_CONTAINS`, `MOOD_CONTAINS`, `MIN_PLAYS`, `MAX_PLAYS`, `MIN_DURATION_MIN`); export/import `.m3u`.
+- **User Behavior:** Create, rename, delete, and drag-reorder playlists; multi-pick tracks; browse 5 built-in smart mixes (`LIKED`, `MOST_PLAYED`, `RECENTLY_ADDED`, `LOSSLESS_VAULT`, `UNPLAYED_GEMS`); build custom smart playlists with AND/OR rules (`RATING_AT_LEAST`, `LOSSLESS_ONLY`, `GENRE_CONTAINS`, `MOOD_CONTAINS`, `ARTIST_CONTAINS`, `YEAR_AT_LEAST`, `YEAR_RANGE`, `ADDED_WITHIN_DAYS`, `BITRATE_AT_LEAST`, `NEVER_PLAYED`, `MIN_PLAYS`, `MAX_PLAYS`, `MIN_DURATION_MIN`); export/import `.m3u`.
 - **Files Involved:** `PlaylistsScreen.kt`, `CollectionDetailScreen.kt`, `V7StudioSheets.kt` (`SmartPlaylistBuilderSheet`), `SmartPlaylistEvaluator.kt`, `M3uPlaylistCodec.kt`.
 - **Data / APIs:** Room `PlaylistEntity`, `PlaylistTrackCrossRef`, `CustomSmartPlaylistEntity`; SAF `.m3u` launchers.
 - **Edge Cases & Limitations:** `.m3u` import matches tracks against existing scanned tracks by filename/title/URI and reports unmatched lines in snackbar feedback.
 - **Status:** ✅ Working
 
 ### 4.11 Metadata Overrides, Custom Cover Art, Ratings, Mood Tags & Duplicate Finder
-- **Summary:** Non-destructive tag & artwork customization, 1–5 star ratings, mood tags, and duplicate track detection.
-- **User Behavior:** Edit single-track or batch Title/Artist/Album/Genre/Year overrides, set 1–5 star ratings, attach/remove mood tag chips, assign custom cover art via Android Photo Picker (`PickVisualMedia`), reset overrides, and scan for duplicate tracks (exact title+artist+duration or file size) with one-tap folder exclusion.
-- **Files Involved:** `TrackActionSheets.kt` (`TrackDetailsDialog`, `BatchTagEditorDialog`), `V6ToolSheets.kt` (`DuplicateTracksSheet`), `DuplicateTrackFinder.kt`, `ArtworkColorExtractor.kt` (`ArtDiskCacheManager`).
-- **Data / APIs:** Room `TrackMetadataOverrideEntity`, `TrackAnnotationEntity`; internal app storage (`filesDir/custom_art/`).
+- **Summary:** Non-destructive tag & artwork customization, 1–5 star ratings, mood tags, and duplicate track detection/cleanup.
+- **User Behavior:** Edit single-track or batch Title/Artist/Album/Genre/Year overrides, set 1–5 star ratings, attach/remove mood tag chips, assign custom cover art via Android Photo Picker (`PickVisualMedia`), reset overrides, and scan for duplicate tracks (exact title+artist+duration or file size) with side-by-side codec/bitrate/sample-rate/size comparison, reclaimable storage readout, one-tap `"Select Lower Quality"`, batch folder exclusion, and confirmed deletion (`MediaStore.createDeleteRequest` on API 30+ and transactional Room cleanup for SAF-imported copies).
+- **Files Involved:** `TrackActionSheets.kt` (`TrackDetailsDialog`, `BatchTagEditorDialog`), `V6ToolSheets.kt` (`DuplicateTracksSheet`), `DuplicateTrackFinder.kt`, `MusicLibraryRepository.kt`, `SonicBloomLaunchers.kt`, `ArtworkColorExtractor.kt` (`ArtDiskCacheManager`).
+- **Data / APIs:** Room `TrackMetadataOverrideEntity`, `TrackAnnotationEntity`; `MediaStore.createDeleteRequest` (`ActivityResultContracts.StartIntentSenderForResult`); internal app storage (`filesDir/custom_art/`).
 - **Edge Cases & Limitations:** Metadata overrides live in Room and do not write back to `.mp3`/`.flac` file headers on shared storage (avoids Scoped Storage `RecoverableSecurityException` prompts).
 - **Status:** ✅ Working
 
@@ -253,7 +253,7 @@ SonicBloom follows a **manual-DI MVVM + Repository + Foreground `MediaSessionSer
 - **User Behavior:** Switch Theme (`SYSTEM`, `LIGHT`, `DARK`), toggle Android 12+ Material You or pick 6 Studio Accent Presets, reorder/hide Home screen sections (`HomeCustomizeDialog`), swipe Now Playing artwork horizontally to skip tracks or switch between `COVER`, spinning `VINYL` (with animated tonearm), and real-time 16-band `SPECTRUM` + VU meters (`NowPlayingV6Stage.kt`), launch distraction-free `DriveModeScreen`, control playback from home-screen widget or Quick Settings tile.
 - **Files Involved:** `Theme.kt`, `HomeScreen.kt`, `NowPlayingScreen.kt`, `NowPlayingV6Stage.kt`, `DriveModeScreen.kt`, `MiniPlayerBar.kt`, `V7StudioSheets.kt`, `SonicBloomWidgetProvider.kt`, `SonicBloomTileService.kt`, `MainActivity.kt`.
 - **Data / APIs:** `SharedTransitionLayout` (`np_container`, `np_artwork`), `RemoteViews`, `TileService`, `ShortcutManagerCompat`.
-- **Edge Cases & Limitations:** `LiveAudioMeter` spectrum falls back to idle/zero when paused; `AppWidget` only updates on track/play-state/favorite changes and user taps (`updatePeriodMillis="0"`).
+- **Edge Cases & Limitations:** `LiveAudioMeter` spectrum falls back to idle/zero when paused; `SonicBloomWidgetProvider` inspects `AppWidgetManager.getAppWidgetOptions` (`onAppWidgetOptionsChanged` + updates) to pick `COMPACT` (`widget_sonicbloom_compact.xml`, `< 230dp` width), `STANDARD` (`widget_sonicbloom.xml`), or `EXPANDED` (`widget_sonicbloom_expanded.xml`, `>= 115dp` height with `widget_time_elapsed` / `widget_time_total` timestamps) and updates `widget_progress` on playback ticks, track transitions, play-state/favorite changes, and widget taps (`updatePeriodMillis="0"`).
 - **Status:** ✅ Working
 
 ### 4.14 Error Log & Offline Crash Diagnostics
@@ -288,7 +288,8 @@ Built exclusively on **Material Design 3** (`androidx.compose.material3`) with s
 - `StudioSettingsSheet.kt`: Modularized Studio Preferences, DSP normalization/crossfade toggles, backup/restore, and **Diagnostics & Error Log** card with unresolved count badge.
 - `ErrorLogSheet.kt`: Offline crash & error viewer with search, multi-facet filter chips, redacted export/share/copy bar, and `ErrorLogDetailDialog`.
 - `LibraryFeedbackComponents.kt`: Reusable `BatchSelectionBar`, `StudioEmptyState`, and `StudioErrorBanner`.
-- `MiniPlayerBar.kt`: Persistent playback bar with shared-bounds container (`np_container`) and artwork (`np_artwork`), horizontal swipe-to-skip, vertical swipe-up to expand.
+- **NowPlayingScreen (`app/src/main/java/com/example/ui/screens/NowPlayingScreen.kt`):** Velocity-aware header swipe-to-dismiss (`VelocityTracker` + spring `translationY` feedback), shared-bounds transition, artwork/Vinyl/Spectrum stage, and adaptive two-pane layout.
+- `MiniPlayerBar.kt`: Persistent playback bar with shared-bounds container (`np_container`) and artwork (`np_artwork`), horizontal swipe-to-skip, vertical swipe-up to expand, interactive `mini_player_scrub_bar` (tap, drag scrub, and TalkBack `SetProgress`), and inline elapsed/total timestamps when `maxWidth >= 500.dp`.
 - `AudioArtwork.kt`: Coil-backed cover renderer with vinyl fallback (`img_vinyl_bloom_art`), plus `BatchSelectionBar` and `StudioEmptyState`.
 - `NowPlayingPanels.kt` & `NowPlayingV6Stage.kt`: Custom `Canvas` waveform scrubber, 16-band audio spectrum/VU visualizer, rotating vinyl disc + animated tonearm, synced lyrics pager, and inline queue panel.
 
@@ -345,14 +346,14 @@ Defined in `Color.kt`, `Theme.kt`, and `Type.kt`:
 | `CustomSmartPlaylist` | `id: Long`, `name: String`, `ruleSet: SmartPlaylistRuleSet` (`matchAll: Boolean`, `rules: List<SmartPlaylistRule>`), `trackIds: List<String>`, `coverArtUri: String?` |
 | `TrackBookmark` | `id: Long`, `trackId: String`, `positionMs: Long`, `label: String`, `createdAt: Long` |
 | `TrackLyrics` | `trackId: String`, `lines: List<LyricsLine>`, `isSynced: Boolean`, `sourceLabel: String`, `offsetMs: Int` |
-| `WaveformData` | `trackId: String`, `amplitudes: List<Float>`, `isRealPcm: Boolean`, `suggestedGainDb: Float`, `replayGainDb: Float?`, `sampleRateHz: Int?`, `channelCount: Int?` |
+| `WaveformData` | `trackId: String`, `amplitudes: List<Float>`, `isRealPcm: Boolean`, `suggestedGainDb: Float`, `replayGainDb: Float?`, `albumReplayGainDb: Float?`, `sampleRateHz: Int?`, `channelCount: Int?` |
 | `EqualizerState` | `isAvailable`, `isEnabled`, `minLevelMb`, `maxLevelMb`, `bands: List<EqualizerBandUi>`, `dspBands: List<EqualizerBandUi>` (10 bands: `31..16000 Hz`), `stereoWidth: Float`, `activeOutputRoute: AudioOutputRoute`, `autoSwitchByOutput`, `activePreset`, `bassBoostStrength`, `virtualizerAvailable`, `virtualizerStrength`, `normalizationAvailable`, `customPresets: List<String>`, `statusMessage: String?` |
 | `DeviceEqProfile` | `route: AudioOutputRoute`, `dspBandLevelsMb: List<Int>`, `preampDb: Float`, `stereoWidth: Float`, `bassBoostStrength: Int`, `virtualizerStrength: Int`, `monoDownmix: Boolean` |
 | `ListeningInsights` | `totalPlays`, `totalListeningMs`, `topTracks`, `topArtists`, `formatBreakdown`, `dominantFormat`, `currentStreakDays`, `longestStreakDays`, `heatmapDays: List<ListeningHeatmapDay>`, `weeklyBars: List<WeeklyListeningBar>` |
 | `ErrorLogEntry` | `id: Long`, `timestampMs`, `appVersion`, `deviceModel`, `osVersion`, `severity: ErrorSeverity`, `status: ErrorStatus`, `likelyCause: ErrorCause`, `component`, `errorType`, `message` (redacted), `stackTrace` (redacted), `contextSummary`, `stepsToReproduce: List<String>` *(defined in `ErrorLogModels.kt`)* |
-| `PlaybackUiState` | `queue`, `currentIndex`, `currentTrack`, `queueHistory`, `isPlaying`, `positionMs`, `durationMs`, `shuffleEnabled`, `repeatMode`, `playbackSpeed`, `playbackPitch`, `skipSilenceEnabled`, `stereoBalance`, `preampGainDb`, `monoDownmixEnabled`, `infiniteRadioEnabled`, `activeRouteInfo: DeviceRouteInfo`, `pendingResumePromptTrackId`, `sleepTimer: SleepTimerState`, `loopStartMs`, `loopEndMs`, `isReady`, `errorMessage` *(defined in `PlaybackController.kt`)* |
+| `PlaybackUiState` | `queue`, `currentIndex`, `currentTrack`, `queueHistory`, `pinnedTrackIds`, `isPlaying`, `positionMs`, `durationMs`, `shuffleEnabled`, `repeatMode`, `playbackSpeed`, `playbackPitch`, `skipSilenceEnabled`, `stereoBalance`, `preampGainDb`, `monoDownmixEnabled`, `infiniteRadioEnabled`, `activeRouteInfo: DeviceRouteInfo`, `pendingResumePromptTrackId`, `sleepTimer: SleepTimerState`, `loopStartMs`, `loopEndMs`, `isReady`, `errorMessage` *(defined in `PlaybackController.kt`)* |
 
-### Room Database (`sonicbloom_library.db`, Version 7, `Entities.kt` & `SonicBloomDatabase.kt`)
+### Room Database (`sonicbloom_library.db`, Version 8, `Entities.kt` & `SonicBloomDatabase.kt`)
 
 | Table Name | Entity Class | Primary Key & Notable Columns |
 | :--- | :--- | :--- |
@@ -371,12 +372,13 @@ Defined in `Color.kt`, `Theme.kt`, and `Type.kt`:
 | `daily_listening_stats` | `DailyListeningStatEntity` | `epochDay` (PK), `playCount`, `listeningMs` |
 | `device_eq_profiles` | `DeviceEqProfileEntity` | `routeType` (PK), `dspBandLevelsCsv`, `preampDb`, `stereoWidth`, `bassBoostStrength`, `virtualizerStrength`, `monoDownmix`, `updatedAt` |
 | `error_logs` | `ErrorLogEntity` | `id` (PK auto), `timestampMs` (indexed), `appVersion`, `deviceModel`, `osVersion`, `severity` (indexed), `status` (indexed), `likelyCause`, `component`, `errorType`, `message`, `stackTrace`, `contextSummary`, `stepsJson` |
+| `queue_entries` | `SessionQueueEntryEntity` | `(listKind, position)` PK, `listKind` (indexed: `"QUEUE"` or `"HISTORY"`), `trackId` |
 
-*Migrations:* Explicit `MIGRATION_1_2`, `MIGRATION_2_3`, `MIGRATION_3_4`, `MIGRATION_4_5`, `MIGRATION_5_6`, and `MIGRATION_6_7` are defined with `.fallbackToDestructiveMigration(dropAllTables = false)`.
+*Migrations:* Explicit `MIGRATION_1_2`, `MIGRATION_2_3`, `MIGRATION_3_4`, `MIGRATION_4_5`, `MIGRATION_5_6`, `MIGRATION_6_7`, and `MIGRATION_7_8` are defined with `.fallbackToDestructiveMigration(dropAllTables = false)`.
 
 ### DataStore & File Storage (`PreferencesRepository.kt`, `ArtworkColorExtractor.kt`, `ErrorLogRepository.kt`)
 
-- **DataStore (`sonicbloom_prefs`):** Stores 37 preference keys covering speed, pitch, skip-silence, stereo balance, preamp gain, mono downmix, stereo width, 10-band DSP CSV, hardware EQ/preset/bass/virtualizer, auto-switch device EQ, shuffle/repeat, crossfade seconds, zero-gap album mode, soft resume fade-in, normalization, min track duration, excluded folders JSON, theme mode, Material You, accent preset, reduce motion override, Bluetooth autoplay, keep screen on, artwork stage mode, sleep timer fade-out & auto-bookmark, infinite radio, shake-to-skip, recent searches JSON, Home layout JSON, and `PlaybackSessionSnapshot` (`session_queue_ids`, `session_queue_history_ids`, `session_current_index`, `session_position_ms`, `session_last_*`).
+- **DataStore (`sonicbloom_prefs`):** Stores 38 preference keys covering speed, pitch, skip-silence, stereo balance, preamp gain, mono downmix, stereo width, 10-band DSP CSV, hardware EQ/preset/bass/virtualizer, auto-switch device EQ, shuffle/repeat, crossfade seconds, zero-gap album mode, soft resume fade-in, normalization, ReplayGain album mode, min track duration, excluded folders JSON, theme mode, Material You, accent preset, reduce motion override, Bluetooth autoplay, keep screen on, artwork stage mode, sleep timer fade-out & auto-bookmark, infinite radio, shake-to-skip, recent searches JSON, Home layout JSON, and `PlaybackSessionSnapshot` (`session_queue_ids`, `session_queue_history_ids`, `session_current_index`, `session_position_ms`, `session_last_*`).
 - **Internal App Files:** Custom track artwork copied into `context.filesDir/custom_art/` (`ArtDiskCacheManager` manages cleanup of orphaned files & Coil disk cache size reporting); synchronous uncaught crash fallback saved to `filesDir/pending_crash_log.json` and promoted to Room on next launch; shareable diagnostics written cleanly to `cacheDir/shared_logs/` (`FileProvider` `@xml/file_paths`).
 
 ### State Management & Android Permissions
@@ -398,7 +400,7 @@ Defined in `Color.kt`, `Theme.kt`, and `Type.kt`:
 - **Permissions (`AndroidManifest.xml` & `SonicBloomApp.kt`):**
   - Runtime: `READ_MEDIA_AUDIO` (API 33+) or `READ_EXTERNAL_STORAGE` (`maxSdkVersion="32"`), plus `POST_NOTIFICATIONS` (API 33+, requested after audio access is granted).
   - Normal / Service: `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `WAKE_LOCK`, `MODIFY_AUDIO_SETTINGS`.
-  - No user accounts or authentication model exist; media selection uses zero-permission `PickVisualMedia` (images) and SAF `OpenDocument`/`OpenMultipleDocuments`.
+  - No user accounts or authentication model exist; media selection uses zero-permission `PickVisualMedia` (images) and SAF `OpenDocument`/`OpenMultipleDocuments`/`OpenDocumentTree`.
 
 ---
 
@@ -440,7 +442,7 @@ gradle :app:testDebugUnitTest
 gradle :app:testDebugUnitTest -Drobolectric.offline=true -Drobolectric.dependency.dir=<path-to-cached-robolectric-jars>
 ```
 
-- **Current Test Suite (`app/src/test/java/com/example/` — 109 `@Test` methods across 12 files):**
+- **Current Test Suite (`app/src/test/java/com/example/` — 126 `@Test` methods across 15 files):**
   - `FormattersAndModelsTest.kt` (6 tests)
   - `LyricsAndArtworkUtilsTest.kt` (3 tests)
   - `SonicBloomUiRobolectricTest.kt` (10 tests)
@@ -453,6 +455,9 @@ gradle :app:testDebugUnitTest -Drobolectric.offline=true -Drobolectric.dependenc
   - `Phase3ImprovementsTest.kt` (7 tests)
   - `ErrorLogDiagnosticsTest.kt` (8 tests)
   - `Phase4ImprovementsTest.kt` (5 tests)
+  - `Phase5ImprovementsTest.kt` (4 tests)
+  - `Phase6ImprovementsTest.kt` (6 tests)
+  - `Phase7ImprovementsTest.kt` (7 tests)
 - **Instrumented Tests:** None (`app/src/androidTest/` does not exist).
 
 ### Deployment Target & Signing
@@ -507,12 +512,11 @@ gradle :app:testDebugUnitTest -Drobolectric.offline=true -Drobolectric.dependenc
    - `metadata.json` (`MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API`) and `.env.example` (`# GEMINI_API_KEY=...`) remain from the project template even though SonicBloom makes zero Gemini/network calls.
 4. **Non-Destructive Tag & Lyrics Edits Only:** `TrackDetailsDialog`, `BatchTagEditorDialog`, and `LyricsSyncStudioSheet` save changes to Room (`track_metadata_overrides`, `track_lyrics`), never writing back to the underlying audio files (`ID3` / `FLAC` tags) on external storage.
 5. **Dual-Player Crossfade Hardware EQ Transition:** While `SonicBloomPlaybackService` isolates active and staging players on separate `StereoBalanceAudioProcessor` DSP instances (gating meter writes via `isMeterPublisher`) and `AudioEffectManager` preserves `"Custom"` and `"Device:"` bands across `attachToAudioSession` handoffs, Android's hardware `Equalizer`/`BassBoost` HAL still attaches one `audioSessionId` at a time.
-6. **DataStore Queue Serialization at Huge Scale:** `queueHistoryIds` and `queueTrackIds` persist cleanly across restarts via `PreferencesRepository` (`PlaybackSessionSnapshot`), though libraries with >5,000 tracks in an active queue would benefit from migrating session storage to Room.
-7. **Testing Gaps:** Zero real-device instrumentation tests (`androidTest/`), meaning real `MediaCodec` PCM decoding, `Equalizer` HAL behavior across Bluetooth codecs, and `MediaSession` lock-screen controls are only exercised manually or via Robolectric shadows.
+6. **Testing Gaps:** Zero real-device instrumentation tests (`androidTest/`), meaning real `MediaCodec` PCM decoding, `Equalizer` HAL behavior across Bluetooth codecs, and `MediaSession` lock-screen controls are only exercised manually or via Robolectric shadows.
 
 ### Performance Concerns
 
-- **Combined `StateFlow` Recomputation (`SonicBloomViewModel.kt`):** `computeLibraryUiState` rebuilds albums, artists, folders, folder trees, genres, smart mixes, custom smart playlists, and insights on `Dispatchers.Default`; on very large libraries (5,000+ tracks), folder tree + insights computation could be cached incrementally.
+- **Combined `StateFlow` Recomputation (`SonicBloomViewModel.kt` & `LibraryUiStateComputer.kt`):** `LibraryProjectionCache` splits structural catalog keys (`StructuralTrackKey`: ID/title/artist/album/genre/year/folders/art/duration/size) from insights keys (`InsightsTrackKey`) and volatile playback/annotation slices (`BaseSlicesSnapshot`), so single-track rating/mood/resume/waveform updates or search/filter/sort/theme changes avoid rebuilding albums, artists, folders, folder trees, genres, or insights; only Room `combine(...)` itself still emits an updated `allTracks` list on annotation writes.
 - **Idle Waveform Pre-Indexing (`MusicLibraryRepository.kt`):** `runIdleWaveformPreIndex()` already pauses when `isBackgroundIndexingConstrained()` detects Power Saver mode or `THERMAL_STATUS_MODERATE`+, and paces tracks at 350 ms; additional charging-only or user-configurable limits could help on massive unindexed libraries.
 
 ---
@@ -522,23 +526,15 @@ gradle :app:testDebugUnitTest -Drobolectric.offline=true -Drobolectric.dependenc
 ### 🚀 New Feature Ideas
 1. **True File-Tag Writing (Scoped Storage `createWriteRequest`):** Allow users to optionally commit `TrackMetadataOverrideEntity` and synced `USLT`/`SYLT` lyrics directly into `.mp3`/`.flac` files using `MediaStore.createWriteRequest()` so edits survive device transfers.
 2. **31-Band / Parametric Equalizer & AutoEq Headphone Import:** Extend `StereoBalanceAudioProcessor` to load `.txt` parametric AutoEq curves (Q-factor + frequency + gain) for specific wired/Bluetooth headphone models alongside the 10-band graphic DSP.
-3. **ReplayGain Album-Mode + Cross-Track Peak Scanning:** Compute album-level gain alongside track-level gain in `WaveformExtractor` / `AudioTagInspector`, letting listeners switch between Track Gain (for shuffle/radio) and Album Gain (for full-LP listening).
-4. **Multi-Zone Queue / Up-Next Staging & "Play After Current":** Add queue pinning, "Play Last", and saved named queues (`QueueSnapshotEntity`) so users can switch between a workout queue and a podcast queue without losing positions.
+3. **Saved Named Queue Snapshots (`QueueSnapshotEntity`):** Complement the existing queue pinning and quick-staging (`Play next`, `Move to end`, `Unpinned`) with named queue snapshots so users can switch between a workout queue and a podcast queue without losing positions.
 
 ### ✨ Existing-Feature Enhancements
-5. **Persist Massive Queues & Queue History in Room:** Move `PlaybackSessionSnapshot` queue IDs and `queueHistory` from DataStore strings into a dedicated Room `queue_state` table so massive (>5,000-track) queues don't bloat DataStore.
-6. **Upgrade `SonicBloomWidgetProvider` to Size-Responsive 4×2 Progress Bar:** Add optional playback progress bar + size-responsive `RemoteViews` variants (`res/layout/widget_sonicbloom.xml`) alongside the existing Favorite & Transport buttons.
-7. **More Smart Playlist Rules (`YEAR_RANGE`, `ADDED_WITHIN_DAYS`):** Extend `SmartRuleField` beyond `ARTIST_CONTAINS`, `YEAR_AT_LEAST`, `BITRATE_AT_LEAST`, and `NEVER_PLAYED`.
-8. **Batch Waveform & Duplicate Cleanup Actions:** Upgrade `DuplicateTracksSheet` with side-by-side bitrate/codec/size comparison and direct `MediaStore.createDeleteRequest` trash support (keeping the lossless/higher-bitrate copy).
-
-### 🎨 UI Polish & 🧭 UX Flow Improvements
-9. **Direct Mini-Player Quick Scrub & Velocity-Aware Swipe-Down Close:** Add an optional thin interactive scrub/seek bar or quick bookmark/queue pill on expanded tablet `MiniPlayerBar`, and velocity-aware vertical swipe-to-dismiss on `NowPlayingScreen`.
-10. **Guided SAF Folder Picker (`OpenDocumentTree`):** In `TracksScreen` and `HomeScreen`, let users pick root music folders directly via `OpenDocumentTree` SAF alongside the existing `excludeFolder` blacklist.
+4. **Media3 `MediaLibraryService` / Android Auto Browse Tree:** Expose `Albums`, `Artists`, `Playlists`, and `Smart Mixes` via Media3 `MediaLibrarySession` for native car head-unit browsing alongside `DriveModeScreen`.
 
 ### 🐛 Likely Bug Fixes & ⚡ Code-Quality Wins
-11. **Clean Up `applicationId` & Repo Bloat:** Change `applicationId` from `"com.example"` in `app/build.gradle.kts` to a unique reverse-domain package ID, and remove legacy `.zip` archives from the root directory.
-12. **Further Decompose Remaining Large Files:** Split `SonicBloomViewModel.kt`, `MusicLibraryRepository.kt`, `PlaybackController.kt`, and `NowPlayingScreen.kt` below ~500 lines each for maintainability.
-13. **Incremental Album/Folder/Insights Memoization:** Cache computed `AlbumSummary`, `FolderTreeNode`, and `ListeningInsights` projections separately in `LibraryUiStateComputer.kt` so tag or bookmark edits don't recompute unaffected aggregations.
+5. **Clean Up `applicationId` & Repo Bloat:** Change `applicationId` from `"com.example"` in `app/build.gradle.kts` to a unique reverse-domain package ID, and remove legacy `.zip` archives from the root directory.
+6. **Further Decompose Remaining Large Files:** Split `SonicBloomViewModel.kt`, `MusicLibraryRepository.kt`, `PlaybackController.kt`, and `NowPlayingScreen.kt` below ~500 lines each for maintainability.
+7. **Isolate Annotation & Bookmark Tables Outside `MusicLibraryRepository.allTracks`:** Move per-track `rating`/`moodTags`/`resumePositionMs` lookups out of `allTracks`'s Room `combine(...)` into a lightweight map `StateFlow` so single-track writes never re-emit the entire catalog list on huge (5,000+ track) libraries.
 
 ---
 
@@ -553,9 +549,9 @@ gradle :app:testDebugUnitTest -Drobolectric.offline=true -Drobolectric.dependenc
 | Fonts & typography scale (`Syne`, `Plus Jakarta Sans`, `JetBrains Mono`) | `app/src/main/java/com/example/ui/theme/Type.kt`, `app/src/main/res/font/` |
 | Navigation routes & arguments | `app/src/main/java/com/example/ui/navigation/SonicBloomRoutes.kt` |
 | Root scaffold, adaptive rail/bar, NavHost & SAF launchers | `app/src/main/java/com/example/ui/SonicBloomApp.kt`, `SonicBloomNavGraph.kt`, `SonicBloomLaunchers.kt`, `SonicBloomModalHost.kt` |
-| ViewModel `StateFlow`s, UI computation & delegates | `app/src/main/java/com/example/ui/viewmodel/SonicBloomViewModel.kt`, `LibraryUiStateComputer.kt`, `EqualizerPreferencesDelegate.kt`, `ErrorLogDiagnosticsDelegate.kt` |
-| Domain models & enums (`AudioTrack`, `EqualizerState`, `ErrorLogEntry`) | `app/src/main/java/com/example/data/model/AudioTrack.kt`, `ErrorLogModels.kt` |
-| Room tables, DAOs, schema migrations (v1 → v7) | `app/src/main/java/com/example/data/local/Entities.kt`, `SonicBloomDao.kt`, `SonicBloomDatabase.kt` |
+| ViewModel `StateFlow`s, UI computation cache & delegates | `app/src/main/java/com/example/ui/viewmodel/SonicBloomViewModel.kt`, `LibraryUiStateComputer.kt`, `EqualizerPreferencesDelegate.kt`, `ErrorLogDiagnosticsDelegate.kt` |
+| Domain models & enums (`AudioTrack`, `SmartRuleField`, `EqualizerState`, `ErrorLogEntry`) | `app/src/main/java/com/example/data/model/AudioTrack.kt`, `ErrorLogModels.kt` |
+| Room tables, DAOs, schema migrations (v1 → v8) | `app/src/main/java/com/example/data/local/Entities.kt`, `SonicBloomDao.kt`, `SonicBloomDatabase.kt` |
 | DataStore preferences & session snapshot keys | `app/src/main/java/com/example/data/local/PreferencesRepository.kt` |
 | MediaStore scan, SAF import, JSON backup, thermal/battery waveform pacing | `app/src/main/java/com/example/data/repository/MusicLibraryRepository.kt` |
 | Offline crash capture, redaction, cause classification & export | `app/src/main/java/com/example/diagnostics/AppErrorLogger.kt`, `data/repository/ErrorLogRepository.kt`, `ui/util/ErrorDiagnosticsEngine.kt`, `ui/components/ErrorLogSheet.kt` |
@@ -568,7 +564,7 @@ gradle :app:testDebugUnitTest -Drobolectric.offline=true -Drobolectric.dependenc
 | Library empty/feedback states & batch selection bar | `app/src/main/java/com/example/ui/components/LibraryFeedbackComponents.kt` |
 | Smart rule builder, Home customizer, Lyrics sync studio, Bookmarks, Duplicates | `app/src/main/java/com/example/ui/components/V7StudioSheets.kt`, `V6ToolSheets.kt` |
 | Pure codecs & analyzers (LRC, M3U, ReplayGain/ID3, Waveform, Backup, Analytics) | `app/src/main/java/com/example/ui/util/*.kt` |
-| Home-screen widget & Quick Settings tile | `app/src/main/java/com/example/widget/SonicBloomWidgetProvider.kt`, `res/layout/widget_sonicbloom.xml`, `playback/SonicBloomTileService.kt` |
+| Home-screen widget & Quick Settings tile | `app/src/main/java/com/example/widget/SonicBloomWidgetProvider.kt`, `res/layout/widget_sonicbloom*.xml`, `playback/SonicBloomTileService.kt` |
 | Automated tests (JVM + Robolectric) | `app/src/test/java/com/example/*.kt` |
 
 ---

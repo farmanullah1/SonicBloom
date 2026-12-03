@@ -82,7 +82,8 @@ data class LibraryUiState(
     val softResumeFadeIn: Boolean = true,
     val reduceMotionEnabled: Boolean = false,
     val autoSwitchDeviceEq: Boolean = true,
-    val homeLayoutConfig: List<HomeSectionConfig> = defaultHomeLayout()
+    val homeLayoutConfig: List<HomeSectionConfig> = defaultHomeLayout(),
+    val replayGainAlbumMode: Boolean = false
 ) {
     val hasActiveTrackFilters: Boolean
         get() = searchQuery.isNotBlank() || filterOption != TrackFilterOption.ALL
@@ -190,6 +191,292 @@ internal fun computeGlobalSearchResults(query: String, state: LibraryUiState): G
     )
 }
 
+internal class LibraryProjectionCache {
+    private data class StructuralTrackKey(
+        val id: String,
+        val title: String,
+        val artist: String,
+        val album: String,
+        val genre: String,
+        val year: Int,
+        val folderName: String,
+        val relativeFolderPath: String,
+        val albumArtUri: String?,
+        val durationMs: Long,
+        val sizeBytes: Long
+    )
+
+    private data class InsightsTrackKey(
+        val id: String,
+        val artist: String,
+        val durationMs: Long,
+        val playCount: Int,
+        val lastPlayedAt: Long,
+        val codecShortName: String
+    )
+
+    private data class StructuralCatalogSnapshot(
+        val structuralKeys: List<StructuralTrackKey>,
+        val minTrackDurationSec: Int,
+        val excludedFolders: Set<String>,
+        val availableFolders: List<String>,
+        val allAlbums: List<AlbumSummary>,
+        val allArtists: List<ArtistSummary>,
+        val allFolders: List<FolderSummary>,
+        val allGenres: List<GenreSummary>,
+        val folderTreeRoot: FolderTreeNode,
+        val totalDurationMs: Long,
+        val totalSizeBytes: Long
+    )
+
+    private data class BaseSlicesSnapshot(
+        val rawTracks: List<AudioTrack>,
+        val minTrackDurationSec: Int,
+        val excludedFolders: Set<String>,
+        val filteredTracksBase: List<AudioTrack>,
+        val recentlyPlayed: List<AudioTrack>,
+        val favorites: List<AudioTrack>,
+        val mostPlayed: List<AudioTrack>,
+        val recentlyAdded: List<AudioTrack>,
+        val losslessVault: List<AudioTrack>,
+        val unplayedGems: List<AudioTrack>
+    )
+
+    private data class InsightsSnapshot(
+        val insightsKeys: List<InsightsTrackKey>,
+        val dailyStats: List<DailyListeningStatEntity>,
+        val insights: ListeningInsights
+    )
+
+    private val lock = Any()
+    private var structuralSnapshot: StructuralCatalogSnapshot? = null
+    private var baseSlicesSnapshot: BaseSlicesSnapshot? = null
+    private var insightsSnapshot: InsightsSnapshot? = null
+
+    @Volatile
+    var catalogProjectionComputations: Int = 0
+        private set
+
+    @Volatile
+    var structuralGroupingComputations: Int = 0
+        private set
+
+    @Volatile
+    var insightsComputations: Int = 0
+        private set
+
+    internal fun getOrComputeCatalogAndInsights(
+        rawTracks: List<AudioTrack>,
+        minTrackDurationSec: Int,
+        excludedFolders: Set<String>,
+        dailyStats: List<DailyListeningStatEntity>
+    ): Pair<CachedCatalogResult, ListeningInsights> = synchronized(lock) {
+        val currentSlices = baseSlicesSnapshot
+        val resolvedSlices = if (
+            currentSlices != null &&
+            (currentSlices.rawTracks === rawTracks || currentSlices.rawTracks == rawTracks) &&
+            currentSlices.minTrackDurationSec == minTrackDurationSec &&
+            currentSlices.excludedFolders == excludedFolders
+        ) {
+            currentSlices
+        } else {
+            catalogProjectionComputations++
+            val minDurationMs = minTrackDurationSec * 1000L
+            val tracks = rawTracks.filter { track ->
+                !excludedFolders.contains(track.folderName) &&
+                    (minDurationMs <= 0L || track.durationMs >= minDurationMs)
+            }
+
+            BaseSlicesSnapshot(
+                rawTracks = rawTracks,
+                minTrackDurationSec = minTrackDurationSec,
+                excludedFolders = excludedFolders,
+                filteredTracksBase = tracks,
+                recentlyPlayed = tracks
+                    .filter { it.lastPlayedAt > 0L }
+                    .sortedByDescending { it.lastPlayedAt }
+                    .take(15),
+                favorites = tracks.filter { it.isFavorite },
+                mostPlayed = tracks.filter { it.playCount > 0 }.sortedByDescending { it.playCount }.take(25),
+                recentlyAdded = tracks.sortedByDescending { it.dateAddedSec }.take(25),
+                losslessVault = tracks
+                    .filter { it.isLossless || (it.bitrateKbps ?: 0) >= 320 }
+                    .sortedByDescending { it.bitrateKbps ?: 0 }
+                    .take(30),
+                unplayedGems = tracks
+                    .filter { it.playCount == 0 }
+                    .sortedByDescending { it.dateAddedSec }
+                    .take(25)
+            ).also { baseSlicesSnapshot = it }
+        }
+
+        val tracks = resolvedSlices.filteredTracksBase
+        val structuralKeys = tracks.map {
+            StructuralTrackKey(
+                id = it.id,
+                title = it.title,
+                artist = it.artist,
+                album = it.album,
+                genre = it.genre,
+                year = it.year,
+                folderName = it.folderName,
+                relativeFolderPath = it.relativeFolderPath,
+                albumArtUri = it.albumArtUri,
+                durationMs = it.durationMs,
+                sizeBytes = it.sizeBytes
+            )
+        }
+        val currentStructural = structuralSnapshot
+        val resolvedStructural = if (
+            currentStructural != null &&
+            currentStructural.minTrackDurationSec == minTrackDurationSec &&
+            currentStructural.excludedFolders == excludedFolders &&
+            currentStructural.structuralKeys == structuralKeys
+        ) {
+            currentStructural
+        } else {
+            structuralGroupingComputations++
+            val availableFolders = rawTracks.map { it.folderName }
+                .distinct()
+                .sortedBy { it.lowercase() }
+
+            val allAlbums = tracks
+                .groupBy { "${it.album}||${it.artist}" }
+                .map { (key, list) ->
+                    val first = list.first()
+                    AlbumSummary(
+                        key = key,
+                        title = first.album,
+                        artist = first.artist,
+                        albumArtUri = list.firstNotNullOfOrNull { it.albumArtUri },
+                        trackCount = list.size,
+                        totalDurationMs = list.sumOf { it.durationMs },
+                        year = list.mapNotNull { it.year.takeIf { y -> y > 0 } }.maxOrNull() ?: 0
+                    )
+                }
+                .sortedBy { it.title.lowercase() }
+
+            val allArtists = tracks
+                .groupBy { it.artist }
+                .map { (artistName, list) ->
+                    ArtistSummary(
+                        name = artistName,
+                        trackCount = list.size,
+                        albumCount = list.map { it.album }.distinct().size,
+                        coverArtUri = list.firstNotNullOfOrNull { it.albumArtUri }
+                    )
+                }
+                .sortedBy { it.name.lowercase() }
+
+            val allFolders = tracks
+                .groupBy { it.folderName }
+                .map { (folderName, list) ->
+                    FolderSummary(
+                        name = folderName,
+                        trackCount = list.size,
+                        totalDurationMs = list.sumOf { it.durationMs }
+                    )
+                }
+                .sortedBy { it.name.lowercase() }
+
+            val allGenres = tracks
+                .groupBy { it.genre.ifBlank { "Other / Unlabeled" } }
+                .map { (genreName, list) ->
+                    GenreSummary(
+                        name = genreName,
+                        trackCount = list.size,
+                        totalDurationMs = list.sumOf { it.durationMs },
+                        coverArtUri = list.firstNotNullOfOrNull { it.albumArtUri }
+                    )
+                }
+                .sortedWith(
+                    compareBy<GenreSummary> { it.name == "Other / Unlabeled" }
+                        .thenBy { it.name.lowercase() }
+                )
+
+            val folderTreeRoot = FolderTreeBuilder.buildRoot(tracks)
+
+            StructuralCatalogSnapshot(
+                structuralKeys = structuralKeys,
+                minTrackDurationSec = minTrackDurationSec,
+                excludedFolders = excludedFolders,
+                availableFolders = availableFolders,
+                allAlbums = allAlbums,
+                allArtists = allArtists,
+                allFolders = allFolders,
+                allGenres = allGenres,
+                folderTreeRoot = folderTreeRoot,
+                totalDurationMs = tracks.sumOf { it.durationMs },
+                totalSizeBytes = tracks.sumOf { it.sizeBytes }
+            ).also { structuralSnapshot = it }
+        }
+
+        val insightsKeys = tracks.map {
+            InsightsTrackKey(
+                id = it.id,
+                artist = it.artist,
+                durationMs = it.durationMs,
+                playCount = it.playCount,
+                lastPlayedAt = it.lastPlayedAt,
+                codecShortName = it.codecShortName
+            )
+        }
+        val currentInsights = insightsSnapshot
+        val resolvedInsights = if (
+            currentInsights != null &&
+            currentInsights.insightsKeys == insightsKeys &&
+            (currentInsights.dailyStats === dailyStats || currentInsights.dailyStats == dailyStats)
+        ) {
+            currentInsights.insights
+        } else {
+            insightsComputations++
+            computeListeningInsights(tracks, dailyStats).also { computed ->
+                insightsSnapshot = InsightsSnapshot(
+                    insightsKeys = insightsKeys,
+                    dailyStats = dailyStats,
+                    insights = computed
+                )
+            }
+        }
+
+        CachedCatalogResult(
+            availableFolders = resolvedStructural.availableFolders,
+            tracks = tracks,
+            recentlyPlayed = resolvedSlices.recentlyPlayed,
+            favorites = resolvedSlices.favorites,
+            mostPlayed = resolvedSlices.mostPlayed,
+            recentlyAdded = resolvedSlices.recentlyAdded,
+            losslessVault = resolvedSlices.losslessVault,
+            unplayedGems = resolvedSlices.unplayedGems,
+            allAlbums = resolvedStructural.allAlbums,
+            allArtists = resolvedStructural.allArtists,
+            allFolders = resolvedStructural.allFolders,
+            allGenres = resolvedStructural.allGenres,
+            folderTreeRoot = resolvedStructural.folderTreeRoot,
+            totalDurationMs = resolvedStructural.totalDurationMs,
+            totalSizeBytes = resolvedStructural.totalSizeBytes
+        ) to resolvedInsights
+    }
+}
+
+internal data class CachedCatalogResult(
+    val availableFolders: List<String>,
+    val tracks: List<AudioTrack>,
+    val recentlyPlayed: List<AudioTrack>,
+    val favorites: List<AudioTrack>,
+    val mostPlayed: List<AudioTrack>,
+    val recentlyAdded: List<AudioTrack>,
+    val losslessVault: List<AudioTrack>,
+    val unplayedGems: List<AudioTrack>,
+    val allAlbums: List<AlbumSummary>,
+    val allArtists: List<ArtistSummary>,
+    val allFolders: List<FolderSummary>,
+    val allGenres: List<GenreSummary>,
+    val folderTreeRoot: FolderTreeNode,
+    val totalDurationMs: Long,
+    val totalSizeBytes: Long
+)
+
 internal fun computeLibraryUiState(
     rawTracks: List<AudioTrack>,
     playlists: List<PlaylistInfo>,
@@ -208,17 +495,17 @@ internal fun computeLibraryUiState(
     artCacheSizeBytes: Long,
     prefs: PlayerPreferences,
     customSmartPlaylists: List<CustomSmartPlaylist> = emptyList(),
-    dailyStats: List<DailyListeningStatEntity> = emptyList()
+    dailyStats: List<DailyListeningStatEntity> = emptyList(),
+    projectionCache: LibraryProjectionCache? = null
 ): LibraryUiState {
-    val availableFolders = rawTracks.map { it.folderName }
-        .distinct()
-        .sortedBy { it.lowercase() }
-
-    val minDurationMs = prefs.minTrackDurationSec * 1000L
-    val tracks = rawTracks.filter { track ->
-        !prefs.excludedFolders.contains(track.folderName) &&
-            (minDurationMs <= 0L || track.durationMs >= minDurationMs)
-    }
+    val activeCache = projectionCache ?: LibraryProjectionCache()
+    val (catalog, insights) = activeCache.getOrComputeCatalogAndInsights(
+        rawTracks = rawTracks,
+        minTrackDurationSec = prefs.minTrackDurationSec,
+        excludedFolders = prefs.excludedFolders,
+        dailyStats = dailyStats
+    )
+    val tracks = catalog.tracks
 
     val filteredByType = when (filterOption) {
         TrackFilterOption.ALL -> tracks
@@ -268,94 +555,37 @@ internal fun computeLibraryUiState(
         }
     }
 
-    val recentlyPlayed = tracks
-        .filter { it.lastPlayedAt > 0L }
-        .sortedByDescending { it.lastPlayedAt }
-        .take(15)
-
-    val favorites = tracks.filter { it.isFavorite }
-    val mostPlayed = tracks.filter { it.playCount > 0 }.sortedByDescending { it.playCount }.take(25)
-    val recentlyAdded = tracks.sortedByDescending { it.dateAddedSec }.take(25)
-    val losslessVault = tracks
-        .filter { it.isLossless || (it.bitrateKbps ?: 0) >= 320 }
-        .sortedByDescending { it.bitrateKbps ?: 0 }
-        .take(30)
-    val unplayedGems = tracks
-        .filter { it.playCount == 0 }
-        .sortedByDescending { it.dateAddedSec }
-        .take(25)
-
     val bq = browseQuery.trim().lowercase()
-    val albums = tracks
-        .groupBy { "${it.album}||${it.artist}" }
-        .map { (key, list) ->
-            val first = list.first()
-            AlbumSummary(
-                key = key,
-                title = first.album,
-                artist = first.artist,
-                albumArtUri = list.firstNotNullOfOrNull { it.albumArtUri },
-                trackCount = list.size,
-                totalDurationMs = list.sumOf { it.durationMs },
-                year = list.mapNotNull { it.year.takeIf { y -> y > 0 } }.maxOrNull() ?: 0
-            )
-        }
-        .filter { bq.isEmpty() || it.title.lowercase().contains(bq) || it.artist.lowercase().contains(bq) }
-        .sortedBy { it.title.lowercase() }
-
-    val artists = tracks
-        .groupBy { it.artist }
-        .map { (artistName, list) ->
-            ArtistSummary(
-                name = artistName,
-                trackCount = list.size,
-                albumCount = list.map { it.album }.distinct().size,
-                coverArtUri = list.firstNotNullOfOrNull { it.albumArtUri }
-            )
-        }
-        .filter { bq.isEmpty() || it.name.lowercase().contains(bq) }
-        .sortedBy { it.name.lowercase() }
-
-    val folders = tracks
-        .groupBy { it.folderName }
-        .map { (folderName, list) ->
-            FolderSummary(
-                name = folderName,
-                trackCount = list.size,
-                totalDurationMs = list.sumOf { it.durationMs }
-            )
-        }
-        .filter { bq.isEmpty() || it.name.lowercase().contains(bq) }
-        .sortedBy { it.name.lowercase() }
-
-    val genres = tracks
-        .groupBy { it.genre.ifBlank { "Other / Unlabeled" } }
-        .map { (genreName, list) ->
-            GenreSummary(
-                name = genreName,
-                trackCount = list.size,
-                totalDurationMs = list.sumOf { it.durationMs },
-                coverArtUri = list.firstNotNullOfOrNull { it.albumArtUri }
-            )
-        }
-        .filter { bq.isEmpty() || it.name.lowercase().contains(bq) }
-        .sortedWith(
-            compareBy<GenreSummary> { it.name == "Other / Unlabeled" }
-                .thenBy { it.name.lowercase() }
-        )
-
-    val insights = computeListeningInsights(tracks, dailyStats)
-    val folderTreeRoot = FolderTreeBuilder.buildRoot(tracks)
+    val albums = if (bq.isEmpty()) {
+        catalog.allAlbums
+    } else {
+        catalog.allAlbums.filter { it.title.lowercase().contains(bq) || it.artist.lowercase().contains(bq) }
+    }
+    val artists = if (bq.isEmpty()) {
+        catalog.allArtists
+    } else {
+        catalog.allArtists.filter { it.name.lowercase().contains(bq) }
+    }
+    val folders = if (bq.isEmpty()) {
+        catalog.allFolders
+    } else {
+        catalog.allFolders.filter { it.name.lowercase().contains(bq) }
+    }
+    val genres = if (bq.isEmpty()) {
+        catalog.allGenres
+    } else {
+        catalog.allGenres.filter { it.name.lowercase().contains(bq) }
+    }
 
     return LibraryUiState(
         allTracks = tracks,
         filteredTracks = sortedTracks,
-        recentlyPlayed = recentlyPlayed,
-        favoriteTracks = favorites,
-        mostPlayedTracks = mostPlayed,
-        recentlyAddedTracks = recentlyAdded,
-        losslessVaultTracks = losslessVault,
-        unplayedGemsTracks = unplayedGems,
+        recentlyPlayed = catalog.recentlyPlayed,
+        favoriteTracks = catalog.favorites,
+        mostPlayedTracks = catalog.mostPlayed,
+        recentlyAddedTracks = catalog.recentlyAdded,
+        losslessVaultTracks = catalog.losslessVault,
+        unplayedGemsTracks = catalog.unplayedGems,
         albums = albums,
         artists = artists,
         folders = folders,
@@ -381,20 +611,21 @@ internal fun computeLibraryUiState(
         artworkStageMode = prefs.artworkStageMode,
         shakeToSkipEnabled = prefs.shakeToSkipEnabled,
         recentSearchQueries = prefs.recentSearchQueries,
-        totalDurationMs = tracks.sumOf { it.durationMs },
-        totalSizeBytes = tracks.sumOf { it.sizeBytes },
+        totalDurationMs = catalog.totalDurationMs,
+        totalSizeBytes = catalog.totalSizeBytes,
         artCacheSizeBytes = artCacheSizeBytes,
         crossfadeSeconds = prefs.crossfadeSeconds,
         volumeNormalizationEnabled = prefs.volumeNormalizationEnabled,
         minTrackDurationSec = prefs.minTrackDurationSec,
         excludedFolders = prefs.excludedFolders,
-        availableFolders = availableFolders,
+        availableFolders = catalog.availableFolders,
         customSmartPlaylists = customSmartPlaylists,
-        folderTreeRoot = folderTreeRoot,
+        folderTreeRoot = catalog.folderTreeRoot,
         zeroGapAlbumMode = prefs.zeroGapAlbumMode,
         softResumeFadeIn = prefs.softResumeFadeIn,
         reduceMotionEnabled = prefs.reduceMotionEnabled,
         autoSwitchDeviceEq = prefs.autoSwitchDeviceEq,
-        homeLayoutConfig = prefs.homeLayoutConfig
+        homeLayoutConfig = prefs.homeLayoutConfig,
+        replayGainAlbumMode = prefs.replayGainAlbumMode
     )
 }

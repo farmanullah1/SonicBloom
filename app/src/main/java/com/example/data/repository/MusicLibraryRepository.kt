@@ -1,5 +1,6 @@
 package com.example.data.repository
 
+import android.app.PendingIntent
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
@@ -7,6 +8,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.graphics.Bitmap
@@ -21,6 +23,7 @@ import com.example.data.local.ImportedTrackEntity
 import com.example.data.local.PlayHistoryEntity
 import com.example.data.local.PlaylistEntity
 import com.example.data.local.PlaylistTrackCrossRef
+import com.example.data.local.SessionQueueEntryEntity
 import com.example.data.local.SonicBloomDao
 import com.example.data.local.SonicBloomDatabase
 import com.example.data.local.TrackAnnotationEntity
@@ -133,7 +136,8 @@ class MusicLibraryRepository(
                 bitrateKbps = entity.bitrateKbps,
                 sizeBytes = entity.sizeBytes,
                 dateAddedSec = entity.addedAt / 1000L,
-                isImported = true
+                isImported = true,
+                relativeFolderPath = if (entity.folderName != "Imported Files") entity.folderName else ""
             )
         }
 
@@ -475,7 +479,107 @@ class MusicLibraryRepository(
         }
     }
 
-    suspend fun importAudioUris(uris: List<Uri>): ImportAudioResult = withContext(Dispatchers.IO) {
+    private fun isSupportedAudioDocument(mimeType: String?, displayName: String?): Boolean {
+        if (!mimeType.isNullOrBlank() && mimeType.startsWith("audio/", ignoreCase = true)) {
+            return true
+        }
+        val ext = displayName?.substringAfterLast('.', "")?.lowercase().orEmpty()
+        return ext in SUPPORTED_AUDIO_EXTENSIONS
+    }
+
+    suspend fun collectAudioUrisFromTree(
+        treeUri: Uri,
+        maxDepth: Int = 4,
+        maxFiles: Int = 400
+    ): Pair<String?, List<Pair<Uri, String>>> = withContext(Dispatchers.IO) {
+        val resolver = context.contentResolver
+        val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
+            ?: return@withContext null to emptyList()
+        val rootDocUri = runCatching {
+            DocumentsContract.buildDocumentUriUsingTree(treeUri, rootDocId)
+        }.getOrNull()
+        val rootDisplayName = rootDocUri?.let { docUri ->
+            runCatching {
+                resolver.query(
+                    docUri,
+                    arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME, OpenableColumns.DISPLAY_NAME),
+                    null,
+                    null,
+                    null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val idx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                            .takeIf { it >= 0 }
+                            ?: cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0) cursor.getString(idx) else null
+                    } else null
+                }
+            }.getOrNull()
+        }?.takeIf { it.isNotBlank() }
+            ?: treeUri.lastPathSegment?.substringAfterLast(':')?.substringAfterLast('/')
+                ?.takeIf { it.isNotBlank() }
+
+        val folderLabelRoot = rootDisplayName ?: "Imported Folder"
+        val collected = mutableListOf<Pair<Uri, String>>()
+        val queue = ArrayDeque<Triple<String, String, Int>>()
+        queue.add(Triple(rootDocId, folderLabelRoot, 0))
+        val visitedDirs = mutableSetOf<String>()
+
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME
+        )
+
+        while (queue.isNotEmpty() && collected.size < maxFiles) {
+            coroutineContext.ensureActive()
+            val (parentDocId, currentFolderPath, depth) = queue.removeFirst()
+            if (!visitedDirs.add(parentDocId)) continue
+            val childrenUri = runCatching {
+                DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+            }.getOrNull() ?: continue
+
+            runCatching {
+                resolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                    val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                    val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                    val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                    while (cursor.moveToNext() && collected.size < maxFiles) {
+                        val childId = if (idIdx >= 0) cursor.getString(idIdx) else null
+                        if (childId.isNullOrBlank()) continue
+                        val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx) else null
+                        val name = if (nameIdx >= 0) cursor.getString(nameIdx) else null
+                        if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                            if (depth < maxDepth) {
+                                val nextPath = if (!name.isNullOrBlank()) {
+                                    "$currentFolderPath/$name"
+                                } else {
+                                    currentFolderPath
+                                }
+                                queue.add(Triple(childId, nextPath, depth + 1))
+                            }
+                        } else if (isSupportedAudioDocument(mime, name)) {
+                            val fileUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
+                            collected.add(fileUri to currentFolderPath)
+                        }
+                    }
+                }
+            }.onFailure { err ->
+                AppErrorLogger.logNonFatal(
+                    component = "LibraryRepository",
+                    message = err.localizedMessage ?: "Failed while scanning SAF folder tree.",
+                    throwable = err,
+                    severity = ErrorSeverity.WARNING
+                )
+            }
+        }
+        rootDisplayName to collected
+    }
+
+    suspend fun importAudioUris(
+        uris: List<Uri>,
+        folderOverridesByUri: Map<String, String> = emptyMap()
+    ): ImportAudioResult = withContext(Dispatchers.IO) {
         val imported = mutableListOf<AudioTrack>()
         var failedCount = 0
         var lastError: String? = null
@@ -487,7 +591,8 @@ class MusicLibraryRepository(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
             }
-            val result = extractImportedEntity(uri)
+            val folderOverride = folderOverridesByUri[uri.toString()]
+            val result = extractImportedEntity(uri, folderOverride)
             result.onSuccess { entity ->
                 dao.insertImportedTrack(entity)
                 imported.add(
@@ -505,7 +610,8 @@ class MusicLibraryRepository(
                         bitrateKbps = entity.bitrateKbps,
                         sizeBytes = entity.sizeBytes,
                         dateAddedSec = entity.addedAt / 1000L,
-                        isImported = true
+                        isImported = true,
+                        relativeFolderPath = if (entity.folderName != "Imported Files") entity.folderName else ""
                     )
                 )
             }.onFailure { err ->
@@ -527,7 +633,10 @@ class MusicLibraryRepository(
         )
     }
 
-    private fun extractImportedEntity(uri: Uri): Result<ImportedTrackEntity> = runCatching {
+    private fun extractImportedEntity(
+        uri: Uri,
+        folderOverride: String? = null
+    ): Result<ImportedTrackEntity> = runCatching {
         var displayName: String? = null
         var sizeBytes = 0L
         context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
@@ -570,6 +679,7 @@ class MusicLibraryRepository(
         val finalTitle = title.ifBlank {
             displayName?.substringBeforeLast('.')?.ifBlank { "Imported Track" } ?: "Imported Track"
         }
+        val finalFolder = folderOverride?.trim()?.takeIf { it.isNotEmpty() } ?: "Imported Files"
         ImportedTrackEntity(
             id = trackId,
             contentUri = uriString,
@@ -580,7 +690,7 @@ class MusicLibraryRepository(
             mimeType = mimeType,
             bitrateKbps = bitrateKbps,
             sizeBytes = sizeBytes,
-            folderName = "Imported Files",
+            folderName = finalFolder,
             albumArtUri = embeddedArtUri
         )
     }
@@ -631,6 +741,9 @@ class MusicLibraryRepository(
         if (cached != null && cached.fileSignature == signature) {
             val decoded = WaveformExtractor.decodePeaksCsv(cached.peaksCsv)
             if (decoded.isNotEmpty()) {
+                val albumGain = runCatching {
+                    AudioTagInspector.extractReplayGainAndFormat(context, Uri.parse(track.contentUri)).albumReplayGainDb
+                }.getOrNull()
                 return@withContext WaveformData(
                     trackId = track.id,
                     amplitudes = decoded,
@@ -641,7 +754,8 @@ class MusicLibraryRepository(
                     ),
                     replayGainDb = cached.replayGainDb,
                     sampleRateHz = cached.sampleRateHz.takeIf { it > 0 },
-                    channelCount = cached.channelCount.takeIf { it > 0 }
+                    channelCount = cached.channelCount.takeIf { it > 0 },
+                    albumReplayGainDb = albumGain
                 )
             }
         }
@@ -670,7 +784,8 @@ class MusicLibraryRepository(
                 suggestedGainDb = extracted.suggestedGainDb,
                 replayGainDb = extracted.replayGainDb,
                 sampleRateHz = extracted.sampleRateHz,
-                channelCount = extracted.channelCount
+                channelCount = extracted.channelCount,
+                albumReplayGainDb = extracted.albumReplayGainDb
             )
         } else {
             val techInfo = AudioTagInspector.extractReplayGainAndFormat(
@@ -684,8 +799,18 @@ class MusicLibraryRepository(
                 suggestedGainDb = techInfo.replayGainDb ?: 0f,
                 replayGainDb = techInfo.replayGainDb,
                 sampleRateHz = techInfo.sampleRateHz,
-                channelCount = techInfo.channelCount
+                channelCount = techInfo.channelCount,
+                albumReplayGainDb = techInfo.albumReplayGainDb
             )
+        }
+    }
+
+    suspend fun getCachedGainsForAlbumTracks(trackIds: List<String>): List<Float> = withContext(Dispatchers.IO) {
+        if (trackIds.isEmpty()) return@withContext emptyList()
+        trackIds.mapNotNull { id ->
+            dao.getWaveformPeak(id)?.let { peak ->
+                WaveformExtractor.resolveEffectiveGainDb(peak.replayGainDb, peak.suggestedGainDb)
+            }
         }
     }
 
@@ -1446,6 +1571,60 @@ class MusicLibraryRepository(
                 virtualizerStrength = profile.virtualizerStrength.coerceIn(0, 1000),
                 monoDownmix = profile.monoDownmix
             )
+        )
+    }
+
+    suspend fun saveSessionQueue(
+        queueTrackIds: List<String>,
+        historyTrackIds: List<String>
+    ) = withContext(Dispatchers.IO) {
+        runInTransaction {
+            dao.clearAllSessionQueueEntries()
+            val queueEntities = queueTrackIds.mapIndexed { index, id ->
+                SessionQueueEntryEntity(listKind = KIND_QUEUE, position = index, trackId = id)
+            }
+            val historyEntities = historyTrackIds.mapIndexed { index, id ->
+                SessionQueueEntryEntity(listKind = KIND_HISTORY, position = index, trackId = id)
+            }
+            val combined = queueEntities + historyEntities
+            if (combined.isNotEmpty()) {
+                dao.insertSessionQueueEntries(combined)
+            }
+        }
+    }
+
+    suspend fun getSessionQueueSnapshot(): Pair<List<String>, List<String>> = withContext(Dispatchers.IO) {
+        val queueIds = dao.getSessionQueueEntries(KIND_QUEUE)
+        val historyIds = dao.getSessionQueueEntries(KIND_HISTORY)
+        queueIds to historyIds
+    }
+
+    suspend fun removeImportedTracks(trackIds: List<String>): Int = withContext(Dispatchers.IO) {
+        if (trackIds.isEmpty()) return@withContext 0
+        runInTransaction {
+            trackIds.forEach { id ->
+                dao.deleteImportedTrack(id)
+                dao.removeTrackFromAllPlaylists(id)
+                dao.deleteFavorite(id)
+                dao.deleteMetadataOverride(id)
+                dao.deleteLyrics(id)
+            }
+        }
+        trackIds.size
+    }
+
+    fun createMediaStoreDeleteRequest(uris: List<Uri>): PendingIntent? {
+        if (uris.isEmpty() || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        return runCatching {
+            MediaStore.createDeleteRequest(context.contentResolver, uris)
+        }.getOrNull()
+    }
+
+    private companion object {
+        const val KIND_QUEUE = "QUEUE"
+        const val KIND_HISTORY = "HISTORY"
+        val SUPPORTED_AUDIO_EXTENSIONS = setOf(
+            "mp3", "flac", "m4a", "aac", "wav", "ogg", "opus", "wma", "aiff", "alac"
         )
     }
 }

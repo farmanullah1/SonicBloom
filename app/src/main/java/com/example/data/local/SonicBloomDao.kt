@@ -62,6 +62,9 @@ interface SonicBloomDao {
     @Query("DELETE FROM imported_tracks WHERE id = :trackId")
     suspend fun deleteImportedTrack(trackId: String)
 
+    @Query("DELETE FROM playlist_tracks WHERE trackId = :trackId")
+    suspend fun removeTrackFromAllPlaylists(trackId: String)
+
     @Query("SELECT * FROM track_lyrics WHERE trackId = :trackId LIMIT 1")
     fun observeLyricsForTrack(trackId: String): Flow<TrackLyricsEntity?>
 
@@ -201,5 +204,16 @@ interface SonicBloomDao {
         "DELETE FROM error_logs WHERE id NOT IN (SELECT id FROM error_logs ORDER BY timestampMs DESC, id DESC LIMIT :keepCount)"
     )
     suspend fun trimErrorLogsBeyondLimit(keepCount: Int)
-}
 
+    @Query("SELECT trackId FROM queue_entries WHERE listKind = :listKind ORDER BY position ASC")
+    suspend fun getSessionQueueEntries(listKind: String): List<String>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSessionQueueEntries(entries: List<SessionQueueEntryEntity>)
+
+    @Query("DELETE FROM queue_entries WHERE listKind = :listKind")
+    suspend fun deleteSessionQueueEntriesByKind(listKind: String)
+
+    @Query("DELETE FROM queue_entries")
+    suspend fun clearAllSessionQueueEntries()
+}

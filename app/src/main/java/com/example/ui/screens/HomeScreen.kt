@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.FolderOpen
@@ -111,7 +112,8 @@ fun HomeScreen(
     currentTrack: AudioTrack? = null,
     currentPositionMs: Long = 0L,
     onResumeQuickTrack: ((AudioTrack) -> Unit)? = null,
-    onOpenCustomizeHome: (() -> Unit)? = null
+    onOpenCustomizeHome: (() -> Unit)? = null,
+    onImportAudioFolder: () -> Unit = {}
 ) {
     val orderedVisibleSections = remember(libraryState.homeLayoutConfig) {
         val base = if (libraryState.homeLayoutConfig.isEmpty()) {
@@ -159,7 +161,9 @@ fun HomeScreen(
         )
 
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("home_feed_list"),
             contentPadding = PaddingValues(top = 14.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
@@ -218,7 +222,8 @@ fun HomeScreen(
                         hasPermission = libraryState.hasAudioPermission,
                         onGrantAccess = onRequestAudioPermission,
                         onOpenAppSettings = onOpenAppSettings,
-                        onImportFiles = onImportAudioFiles
+                        onImportFiles = onImportAudioFiles,
+                        onImportFolder = onImportAudioFolder
                     )
                 }
             }
@@ -247,6 +252,13 @@ fun HomeScreen(
                                     accentColor = MaterialTheme.colorScheme.secondary,
                                     testTag = "home_chip_import",
                                     onClick = onImportAudioFiles
+                                )
+                                QuickStudioChip(
+                                    icon = Icons.Filled.CreateNewFolder,
+                                    label = stringResource(R.string.action_import_folder),
+                                    accentColor = MaterialTheme.colorScheme.secondary,
+                                    testTag = "home_chip_import_folder",
+                                    onClick = onImportAudioFolder
                                 )
                                 QuickStudioChip(
                                     icon = Icons.Filled.Equalizer,
@@ -815,7 +827,8 @@ private fun LibraryAccessCard(
     hasPermission: Boolean,
     onGrantAccess: () -> Unit,
     onOpenAppSettings: () -> Unit,
-    onImportFiles: () -> Unit
+    onImportFiles: () -> Unit,
+    onImportFolder: () -> Unit = {}
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
@@ -875,6 +888,21 @@ private fun LibraryAccessCard(
                 ) {
                     Text(stringResource(R.string.action_import_audio_files), maxLines = 1)
                 }
+            }
+            OutlinedButton(
+                onClick = onImportFolder,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("home_import_folder_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.CreateNewFolder,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(stringResource(R.string.action_import_folder), maxLines = 1)
             }
             if (!hasPermission) {
                 TextButton(

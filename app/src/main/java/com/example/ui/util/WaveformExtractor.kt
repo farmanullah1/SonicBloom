@@ -24,13 +24,34 @@ data class ExtractedWaveform(
     val suggestedGainDb: Float,
     val replayGainDb: Float? = null,
     val sampleRateHz: Int? = null,
-    val channelCount: Int? = null
+    val channelCount: Int? = null,
+    val albumReplayGainDb: Float? = null
 )
 
 object WaveformExtractor {
 
     fun resolveEffectiveGainDb(replayGainDb: Float?, rmsSuggestedGainDb: Float): Float {
         return (replayGainDb ?: rmsSuggestedGainDb).coerceIn(-12.0f, 10.0f)
+    }
+
+    fun resolveAlbumOrTrackGainDb(
+        trackGainDb: Float?,
+        albumGainDb: Float?,
+        rmsSuggestedGainDb: Float,
+        peerAlbumGainsDb: List<Float> = emptyList(),
+        albumMode: Boolean = false
+    ): Float {
+        if (!albumMode) {
+            return resolveEffectiveGainDb(trackGainDb, rmsSuggestedGainDb)
+        }
+        if (albumGainDb != null) {
+            return albumGainDb.coerceIn(-12.0f, 10.0f)
+        }
+        if (peerAlbumGainsDb.isNotEmpty()) {
+            val average = peerAlbumGainsDb.average().toFloat()
+            return average.coerceIn(-12.0f, 10.0f)
+        }
+        return resolveEffectiveGainDb(trackGainDb, rmsSuggestedGainDb)
     }
 
     const val DEFAULT_BUCKET_COUNT = 56
@@ -208,7 +229,8 @@ object WaveformExtractor {
                 suggestedGainDb = effectiveGain,
                 replayGainDb = tagInfo.replayGainDb,
                 sampleRateHz = sampleRateHz ?: tagInfo.sampleRateHz,
-                channelCount = channelCount ?: tagInfo.channelCount
+                channelCount = channelCount ?: tagInfo.channelCount,
+                albumReplayGainDb = tagInfo.albumReplayGainDb
             )
         } catch (ce: CancellationException) {
             throw ce

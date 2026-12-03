@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
@@ -121,7 +122,8 @@ fun TracksScreen(
     onSwipeQueueNext: ((AudioTrack) -> Unit)? = null,
     onSwipeToggleFavorite: ((AudioTrack) -> Unit)? = null,
     onOpenGlobalSearch: (() -> Unit)? = null,
-    onBatchEditTags: ((List<AudioTrack>) -> Unit)? = null
+    onBatchEditTags: ((List<AudioTrack>) -> Unit)? = null,
+    onImportAudioFolder: () -> Unit = {}
 ) {
     var sortMenuExpanded by remember { mutableStateOf(false) }
     var multiSelectToggle by remember { mutableStateOf(false) }
@@ -152,6 +154,18 @@ fun TracksScreen(
                         Icon(
                             imageVector = Icons.Filled.AudioFile,
                             contentDescription = stringResource(R.string.action_import_audio_files),
+                            tint = MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                    IconButton(
+                        onClick = onImportAudioFolder,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("tracks_import_folder_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.CreateNewFolder,
+                            contentDescription = stringResource(R.string.action_import_folder),
                             tint = MaterialTheme.colorScheme.secondary
                         )
                     }

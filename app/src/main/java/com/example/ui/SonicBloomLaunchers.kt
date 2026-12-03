@@ -1,18 +1,22 @@
 package com.example.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.IntentSender
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -29,6 +33,7 @@ internal class SonicBloomLaunchers(
     val launchPermission: () -> Unit,
     val openAppSettings: () -> Unit,
     val launchImport: () -> Unit,
+    val launchImportFolder: () -> Unit = {},
     val launchLyricsImport: () -> Unit,
     val launchM3uImport: () -> Unit,
     val launchM3uExport: (String, List<AudioTrack>) -> Unit,
@@ -36,7 +41,8 @@ internal class SonicBloomLaunchers(
     val launchJsonBackupExport: () -> Unit,
     val launchJsonBackupImport: () -> Unit,
     val launchLrcExport: (String, String) -> Unit,
-    val launchErrorLogExport: (List<ErrorLogEntry>, ErrorLogExportFormat) -> Unit
+    val launchErrorLogExport: (List<ErrorLogEntry>, ErrorLogExportFormat) -> Unit,
+    val launchMediaStoreDelete: (IntentSender, Int) -> Unit
 )
 
 @Composable
@@ -51,6 +57,7 @@ internal fun rememberSonicBloomLaunchers(
         mutableStateOf<Pair<List<ErrorLogEntry>, ErrorLogExportFormat>?>(null)
     }
     var pendingCustomArtTracks by remember { mutableStateOf<List<AudioTrack>>(emptyList()) }
+    var pendingMediaStoreDeleteCount by remember { mutableIntStateOf(0) }
 
     val audioPermission = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -86,6 +93,15 @@ internal fun rememberSonicBloomLaunchers(
         onResult = { uris ->
             if (uris.isNotEmpty()) {
                 viewModel.importAudioFiles(uris, playImmediately = !hasCurrentTrack())
+            }
+        }
+    )
+
+    val safFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+        onResult = { treeUri ->
+            if (treeUri != null) {
+                viewModel.importAudioFolder(treeUri, playImmediately = !hasCurrentTrack())
             }
         }
     )
@@ -181,6 +197,17 @@ internal fun rememberSonicBloomLaunchers(
         }
     )
 
+    val mediaStoreDeleteLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+        onResult = { result ->
+            val count = pendingMediaStoreDeleteCount
+            pendingMediaStoreDeleteCount = 0
+            if (result.resultCode == Activity.RESULT_OK && count > 0) {
+                viewModel.onMediaStoreDuplicatesDeleted(count)
+            }
+        }
+    )
+
     return remember(context, viewModel, audioPermission) {
         SonicBloomLaunchers(
             audioPermission = audioPermission,
@@ -206,6 +233,10 @@ internal fun rememberSonicBloomLaunchers(
             },
             launchImport = {
                 runCatching { safImportLauncher.launch(arrayOf("audio/*")) }
+                    .onFailure { viewModel.rescanLibrary(showFeedback = false) }
+            },
+            launchImportFolder = {
+                runCatching { safFolderLauncher.launch(null) }
                     .onFailure { viewModel.rescanLibrary(showFeedback = false) }
             },
             launchLyricsImport = {
@@ -264,6 +295,12 @@ internal fun rememberSonicBloomLaunchers(
                         ErrorLogExportFormat.TEXT -> errorLogTextExportLauncher.launch(fileName)
                     }
                 }.onFailure { pendingErrorLogExportPayload = null }
+            },
+            launchMediaStoreDelete = { intentSender, count ->
+                pendingMediaStoreDeleteCount = count
+                runCatching {
+                    mediaStoreDeleteLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
+                }.onFailure { pendingMediaStoreDeleteCount = 0 }
             }
         )
     }

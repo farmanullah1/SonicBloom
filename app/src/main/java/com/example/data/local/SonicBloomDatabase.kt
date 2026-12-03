@@ -23,9 +23,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CustomSmartPlaylistEntity::class,
         DailyListeningStatEntity::class,
         DeviceEqProfileEntity::class,
-        ErrorLogEntity::class
+        ErrorLogEntity::class,
+        SessionQueueEntryEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class SonicBloomDatabase : RoomDatabase() {
@@ -201,6 +202,22 @@ abstract class SonicBloomDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `queue_entries` (
+                        `listKind` TEXT NOT NULL,
+                        `position` INTEGER NOT NULL,
+                        `trackId` TEXT NOT NULL,
+                        PRIMARY KEY(`listKind`, `position`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_queue_entries_listKind` ON `queue_entries` (`listKind`)")
+            }
+        }
+
         fun getInstance(context: Context): SonicBloomDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -214,7 +231,8 @@ abstract class SonicBloomDatabase : RoomDatabase() {
                         MIGRATION_3_4,
                         MIGRATION_4_5,
                         MIGRATION_5_6,
-                        MIGRATION_6_7
+                        MIGRATION_6_7,
+                        MIGRATION_7_8
                     )
                     .fallbackToDestructiveMigration(dropAllTables = false)
                     .build()

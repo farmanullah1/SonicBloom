@@ -111,7 +111,8 @@ internal fun SonicBloomNavGraph(
                         viewModel.playTracks(listOf(track), 0)
                     }
                 },
-                onOpenCustomizeHome = onOpenCustomizeHome
+                onOpenCustomizeHome = onOpenCustomizeHome,
+                onImportAudioFolder = launchers.launchImportFolder
             )
         }
 
@@ -144,7 +145,8 @@ internal fun SonicBloomNavGraph(
                 onSwipeQueueNext = viewModel::playNext,
                 onSwipeToggleFavorite = viewModel::toggleFavorite,
                 onOpenGlobalSearch = onOpenGlobalSearch,
-                onBatchEditTags = onOpenBatchTagPool
+                onBatchEditTags = onOpenBatchTagPool,
+                onImportAudioFolder = launchers.launchImportFolder
             )
         }
 

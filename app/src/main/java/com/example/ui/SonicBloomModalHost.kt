@@ -100,6 +100,7 @@ internal fun SonicBloomModalHost(
     showLyricsStudio: Boolean,
     onDismissLyricsStudio: () -> Unit,
     onLaunchImport: () -> Unit,
+    onLaunchImportFolder: () -> Unit = {},
     onLaunchJsonBackupExport: () -> Unit,
     onLaunchJsonBackupImport: () -> Unit,
     onLaunchLrcExport: (String, String) -> Unit,
@@ -108,7 +109,8 @@ internal fun SonicBloomModalHost(
     onDismissErrorLog: () -> Unit = {},
     onShareErrorLogs: (List<ErrorLogEntry>, ErrorLogExportFormat) -> Unit = { _, _ -> },
     onExportErrorLogs: (List<ErrorLogEntry>, ErrorLogExportFormat) -> Unit = { _, _ -> },
-    onCopyErrorLogs: (List<ErrorLogEntry>) -> Unit = {}
+    onCopyErrorLogs: (List<ErrorLogEntry>) -> Unit = {},
+    onDeleteDuplicateTracks: (List<AudioTrack>) -> Unit = {}
 ) {
     val allErrorLogs by viewModel.errorLogs.collectAsStateWithLifecycle()
     val filteredErrorLogs by viewModel.filteredErrorLogs.collectAsStateWithLifecycle()
@@ -242,7 +244,9 @@ internal fun SonicBloomModalHost(
                 onOpenCustomizeHome()
             },
             unresolvedErrorCount = unresolvedErrorCount,
-            onOpenErrorLog = onOpenErrorLog
+            onOpenErrorLog = onOpenErrorLog,
+            onImportAudioFolder = onLaunchImportFolder,
+            onReplayGainAlbumModeChange = viewModel::setReplayGainAlbumMode
         )
     }
 
@@ -335,7 +339,12 @@ internal fun SonicBloomModalHost(
             onToggleInfiniteRadio = viewModel::setInfiniteRadioEnabled,
             queueHistory = playbackState.queueHistory,
             onJumpToHistoryTrack = viewModel::jumpToHistoryTrack,
-            onClearHistory = viewModel::clearQueueHistory
+            onClearHistory = viewModel::clearQueueHistory,
+            pinnedTrackIds = playbackState.pinnedTrackIds,
+            onTogglePinTrack = viewModel::togglePinQueueTrack,
+            onMoveToPlayNext = viewModel::moveQueueItemToPlayNext,
+            onMoveToEnd = viewModel::moveQueueItemToEnd,
+            onClearUnpinned = viewModel::clearUnpinnedQueue
         )
     }
 
@@ -389,7 +398,9 @@ internal fun SonicBloomModalHost(
             groups = duplicateGroups,
             onPlayTrack = { track -> viewModel.playTracks(listOf(track), 0) },
             onExcludeFolder = { folder -> viewModel.toggleExcludedFolder(folder) },
-            onDismiss = onDismissDuplicateFinder
+            onDismiss = onDismissDuplicateFinder,
+            onExcludeFolders = viewModel::excludeFoldersBatch,
+            onDeleteDuplicateTracks = onDeleteDuplicateTracks
         )
     }
 

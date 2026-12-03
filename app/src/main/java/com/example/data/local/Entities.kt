@@ -175,3 +175,13 @@ data class ErrorLogEntity(
     val stepsJson: String = "[]"
 )
 
+@Entity(
+    tableName = "queue_entries",
+    primaryKeys = ["listKind", "position"],
+    indices = [Index("listKind")]
+)
+data class SessionQueueEntryEntity(
+    val listKind: String,
+    val position: Int,
+    val trackId: String
+)

@@ -788,7 +788,9 @@ class SonicBloomPlaybackService : MediaSessionService() {
     private suspend fun restoreSavedQueueIntoPlayer(player: ExoPlayer) {
         val container = (application as? SonicBloomApplication)?.container ?: return
         val snapshot = container.preferencesRepository.getSavedPlaybackSession()
-        if (snapshot.queueTrackIds.isEmpty()) return
+        val (roomQueueIds, _) = container.musicLibraryRepository.getSessionQueueSnapshot()
+        val effectiveQueueIds = if (roomQueueIds.isNotEmpty()) roomQueueIds else snapshot.queueTrackIds
+        if (effectiveQueueIds.isEmpty()) return
 
         var tracks = container.musicLibraryRepository.allTracks.first()
         if (tracks.isEmpty()) {
@@ -796,7 +798,7 @@ class SonicBloomPlaybackService : MediaSessionService() {
             tracks = container.musicLibraryRepository.allTracks.first()
         }
         val byId = tracks.associateBy { it.id }
-        val restoredQueue = snapshot.queueTrackIds.mapNotNull { byId[it] }
+        val restoredQueue = effectiveQueueIds.mapNotNull { byId[it] }
         if (restoredQueue.isEmpty()) return
 
         val safeIndex = snapshot.currentIndex.coerceIn(0, restoredQueue.lastIndex)
@@ -830,7 +832,9 @@ class SonicBloomPlaybackService : MediaSessionService() {
             artist = metadata?.artist?.toString(),
             artUri = metadata?.artworkUri?.toString(),
             isPlaying = player.isPlaying,
-            isFavorite = isFav
+            isFavorite = isFav,
+            positionMs = player.currentPosition.coerceAtLeast(0L),
+            durationMs = player.duration.coerceAtLeast(0L)
         )
     }
 

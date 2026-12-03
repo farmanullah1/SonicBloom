@@ -7,18 +7,26 @@ import com.example.data.model.SmartRuleField
 
 object SmartPlaylistEvaluator {
 
-    fun matchingTracks(tracks: List<AudioTrack>, ruleSet: SmartPlaylistRuleSet): List<AudioTrack> {
+    fun matchingTracks(
+        tracks: List<AudioTrack>,
+        ruleSet: SmartPlaylistRuleSet,
+        nowEpochSec: Long = System.currentTimeMillis() / 1000L
+    ): List<AudioTrack> {
         if (ruleSet.rules.isEmpty()) return tracks
         return tracks.filter { track ->
             if (ruleSet.matchAll) {
-                ruleSet.rules.all { matchesRule(track, it) }
+                ruleSet.rules.all { matchesRule(track, it, nowEpochSec) }
             } else {
-                ruleSet.rules.any { matchesRule(track, it) }
+                ruleSet.rules.any { matchesRule(track, it, nowEpochSec) }
             }
         }
     }
 
-    fun matchesRule(track: AudioTrack, rule: SmartPlaylistRule): Boolean {
+    fun matchesRule(
+        track: AudioTrack,
+        rule: SmartPlaylistRule,
+        nowEpochSec: Long = System.currentTimeMillis() / 1000L
+    ): Boolean {
         val v = rule.value.trim()
         return when (rule.field) {
             SmartRuleField.RATING_AT_LEAST -> {
@@ -41,6 +49,23 @@ object SmartPlaylistEvaluator {
             SmartRuleField.YEAR_AT_LEAST -> {
                 val minYear = v.toIntOrNull()?.coerceIn(1900, 2100) ?: 2000
                 track.year >= minYear
+            }
+            SmartRuleField.YEAR_RANGE -> {
+                val bounds = Regex("""\d{4}""").findAll(v).mapNotNull { it.value.toIntOrNull() }.toList()
+                when {
+                    bounds.size >= 2 -> {
+                        val low = minOf(bounds[0], bounds[1])
+                        val high = maxOf(bounds[0], bounds[1])
+                        track.year in low..high
+                    }
+                    bounds.size == 1 -> track.year == bounds[0]
+                    else -> true
+                }
+            }
+            SmartRuleField.ADDED_WITHIN_DAYS -> {
+                val days = v.toLongOrNull()?.coerceIn(1L, 3650L) ?: 30L
+                val cutoffSec = (nowEpochSec - days * 86_400L).coerceAtLeast(0L)
+                track.dateAddedSec >= cutoffSec
             }
             SmartRuleField.BITRATE_AT_LEAST -> {
                 val minBitrate = v.toIntOrNull()?.coerceAtLeast(32) ?: 320

@@ -276,7 +276,8 @@ data class WaveformData(
     val suggestedGainDb: Float = 0f,
     val replayGainDb: Float? = null,
     val sampleRateHz: Int? = null,
-    val channelCount: Int? = null
+    val channelCount: Int? = null,
+    val albumReplayGainDb: Float? = null
 )
 
 val STUDIO_10_BAND_FREQS_HZ = listOf(
@@ -316,6 +317,8 @@ enum class SmartRuleField(val label: String) {
     MOOD_CONTAINS("Mood Tag"),
     ARTIST_CONTAINS("Artist Contains"),
     YEAR_AT_LEAST("Release Year >="),
+    YEAR_RANGE("Release Year Range"),
+    ADDED_WITHIN_DAYS("Added Within (Days)"),
     BITRATE_AT_LEAST("Min Bitrate (kbps)"),
     NEVER_PLAYED("Never Played"),
     MIN_PLAYS("Minimum Plays"),

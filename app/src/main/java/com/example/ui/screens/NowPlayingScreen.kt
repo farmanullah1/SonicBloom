@@ -116,6 +116,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
@@ -251,6 +252,7 @@ fun NowPlayingScreen(
         .compositeOver(MaterialTheme.colorScheme.surfaceContainerLow)
 
     val dismissThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
+    val flickMinDragPx = with(LocalDensity.current) { 24.dp.toPx() }
     val swipeSkipThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
     val haptics = LocalHapticFeedback.current
     val latestOnClose by rememberUpdatedState(onClose)
@@ -277,16 +279,33 @@ fun NowPlayingScreen(
     } else Modifier
 
     val controlsAndArtworkBlock: @Composable (Boolean, Boolean) -> Unit = { isTwoPane, isCompactHeight ->
+        var headerDragY by remember { mutableFloatStateOf(0f) }
+        val animatedHeaderOffsetY by animateFloatAsState(
+            targetValue = headerDragY.coerceIn(0f, 180f),
+            animationSpec = spring(stiffness = Spring.StiffnessMedium),
+            label = "np_header_dismiss_offset"
+        )
         val headerGestureModifier = Modifier.pointerInput(Unit) {
-            var dragY = 0f
+            val velocityTracker = VelocityTracker()
             detectVerticalDragGestures(
-                onDragStart = { dragY = 0f },
-                onVerticalDrag = { _, delta -> dragY += delta },
+                onDragStart = {
+                    headerDragY = 0f
+                    velocityTracker.resetTracking()
+                },
+                onVerticalDrag = { change, delta ->
+                    headerDragY = (headerDragY + delta).coerceAtLeast(0f)
+                    velocityTracker.addPosition(change.uptimeMillis, Offset(0f, headerDragY))
+                },
                 onDragEnd = {
-                    if (dragY >= dismissThresholdPx) {
+                    val velocityY = velocityTracker.calculateVelocity().y
+                    if (headerDragY >= dismissThresholdPx || (velocityY >= 850f && headerDragY >= flickMinDragPx)) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         latestOnClose()
                     }
-                    dragY = 0f
+                    headerDragY = 0f
+                },
+                onDragCancel = {
+                    headerDragY = 0f
                 }
             )
         }
@@ -294,6 +313,11 @@ fun NowPlayingScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer {
+                    if (!reduceMotion && animatedHeaderOffsetY > 0f) {
+                        translationY = animatedHeaderOffsetY
+                    }
+                }
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
@@ -306,7 +330,8 @@ fun NowPlayingScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .then(headerGestureModifier),
+                        .then(headerGestureModifier)
+                        .testTag("now_playing_header"),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {

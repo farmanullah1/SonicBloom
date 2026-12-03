@@ -255,6 +255,8 @@ fun SmartPlaylistBuilderSheet(
                                                         SmartRuleField.RATING_AT_LEAST -> "4"
                                                         SmartRuleField.LOSSLESS_ONLY -> "true"
                                                         SmartRuleField.YEAR_AT_LEAST -> "2020"
+                                                        SmartRuleField.YEAR_RANGE -> "2010-2024"
+                                                        SmartRuleField.ADDED_WITHIN_DAYS -> "30"
                                                         SmartRuleField.BITRATE_AT_LEAST -> "320"
                                                         SmartRuleField.NEVER_PLAYED -> "true"
                                                         SmartRuleField.MIN_PLAYS -> "3"
@@ -343,11 +345,17 @@ fun SmartPlaylistBuilderSheet(
                                         rule.field == SmartRuleField.MAX_PLAYS ||
                                         rule.field == SmartRuleField.MIN_DURATION_MIN ||
                                         rule.field == SmartRuleField.YEAR_AT_LEAST ||
+                                        rule.field == SmartRuleField.ADDED_WITHIN_DAYS ||
                                         rule.field == SmartRuleField.BITRATE_AT_LEAST
+                                    val isYearRange = rule.field == SmartRuleField.YEAR_RANGE
                                     OutlinedTextField(
                                         value = rule.value,
                                         onValueChange = { input ->
-                                            val cleaned = if (isNumeric) input.filter { it.isDigit() } else input
+                                            val cleaned = when {
+                                                isNumeric -> input.filter { it.isDigit() }
+                                                isYearRange -> input.filter { it.isDigit() || it == '-' || it == ' ' }
+                                                else -> input
+                                            }
                                             rules[idx] = rule.copy(value = cleaned)
                                         },
                                         label = {
@@ -357,6 +365,8 @@ fun SmartPlaylistBuilderSheet(
                                                     SmartRuleField.MOOD_CONTAINS -> "Mood tag (e.g. Chill)"
                                                     SmartRuleField.ARTIST_CONTAINS -> "Artist name keyword"
                                                     SmartRuleField.YEAR_AT_LEAST -> "Minimum release year (e.g. 2020)"
+                                                    SmartRuleField.YEAR_RANGE -> "Year range (e.g. 1990-1999)"
+                                                    SmartRuleField.ADDED_WITHIN_DAYS -> "Added within last N days"
                                                     SmartRuleField.BITRATE_AT_LEAST -> "Minimum bitrate (kbps, e.g. 320)"
                                                     SmartRuleField.MIN_PLAYS -> "Minimum plays"
                                                     SmartRuleField.MAX_PLAYS -> "Maximum plays"

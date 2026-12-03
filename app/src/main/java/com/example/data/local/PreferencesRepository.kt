@@ -67,7 +67,8 @@ data class PlayerPreferences(
     val softResumeFadeIn: Boolean = true,
     val reduceMotionEnabled: Boolean = false,
     val homeLayoutConfig: List<HomeSectionConfig> = defaultHomeLayout(),
-    val sleepTimerAutoBookmark: Boolean = false
+    val sleepTimerAutoBookmark: Boolean = false,
+    val replayGainAlbumMode: Boolean = false
 )
 
 data class PlaybackSessionSnapshot(
@@ -130,6 +131,7 @@ class PreferencesRepository(private val context: Context) {
         val SESSION_LAST_IS_PLAYING = booleanPreferencesKey("session_last_is_playing")
         val SESSION_QUEUE_HISTORY_IDS = stringPreferencesKey("session_queue_history_ids")
         val SLEEP_TIMER_AUTO_BOOKMARK = booleanPreferencesKey("sleep_timer_auto_bookmark")
+        val REPLAYGAIN_ALBUM_MODE = booleanPreferencesKey("replaygain_album_mode")
     }
 
     val preferences: Flow<PlayerPreferences> = context.sonicBloomDataStore.data
@@ -240,7 +242,8 @@ class PreferencesRepository(private val context: Context) {
                 softResumeFadeIn = prefs[Keys.SOFT_RESUME_FADE_IN] ?: true,
                 reduceMotionEnabled = prefs[Keys.REDUCE_MOTION_ENABLED] ?: false,
                 homeLayoutConfig = homeLayout,
-                sleepTimerAutoBookmark = prefs[Keys.SLEEP_TIMER_AUTO_BOOKMARK] ?: false
+                sleepTimerAutoBookmark = prefs[Keys.SLEEP_TIMER_AUTO_BOOKMARK] ?: false,
+                replayGainAlbumMode = prefs[Keys.REPLAYGAIN_ALBUM_MODE] ?: false
             )
         }
 
@@ -519,6 +522,12 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setSleepTimerAutoBookmark(enabled: Boolean) {
         context.sonicBloomDataStore.edit {
             it[Keys.SLEEP_TIMER_AUTO_BOOKMARK] = enabled
+        }
+    }
+
+    suspend fun setReplayGainAlbumMode(enabled: Boolean) {
+        context.sonicBloomDataStore.edit {
+            it[Keys.REPLAYGAIN_ALBUM_MODE] = enabled
         }
     }
 }

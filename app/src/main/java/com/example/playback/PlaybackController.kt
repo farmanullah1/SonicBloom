@@ -66,7 +66,8 @@ data class PlaybackUiState(
     val loopStartMs: Long? = null,
     val loopEndMs: Long? = null,
     val isReady: Boolean = false,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val pinnedTrackIds: Set<String> = emptySet()
 ) {
     val isAbLoopActive: Boolean
         get() = loopStartMs != null && loopEndMs != null && loopEndMs > loopStartMs
@@ -784,6 +785,55 @@ class PlaybackController(
         }
     }
 
+    fun togglePinQueueTrack(trackId: String) {
+        if (trackId.isBlank()) return
+        val current = _uiState.value.pinnedTrackIds
+        val updated = if (current.contains(trackId)) current - trackId else current + trackId
+        _uiState.value = _uiState.value.copy(pinnedTrackIds = updated)
+    }
+
+    fun moveQueueItemToPlayNext(index: Int) {
+        val player = controller ?: return
+        val count = player.mediaItemCount
+        if (index !in 0 until count) return
+        val cur = player.currentMediaItemIndex
+        if (cur < 0) {
+            moveQueueItem(index, 0)
+            return
+        }
+        if (index == cur) return
+        val targetIndex = if (index > cur) (cur + 1).coerceAtMost(count - 1) else cur
+        if (index != targetIndex) {
+            moveQueueItem(index, targetIndex)
+        }
+    }
+
+    fun moveQueueItemToEnd(index: Int) {
+        val player = controller ?: return
+        val last = player.mediaItemCount - 1
+        if (index in 0 until last) {
+            moveQueueItem(index, last)
+        }
+    }
+
+    fun clearUnpinnedQueue() {
+        val player = controller ?: return
+        val curIdx = player.currentMediaItemIndex
+        val pinned = _uiState.value.pinnedTrackIds
+        var removedAny = false
+        for (i in player.mediaItemCount - 1 downTo 0) {
+            val mediaId = player.getMediaItemAt(i).mediaId
+            if (i != curIdx && !pinned.contains(mediaId)) {
+                player.removeMediaItem(i)
+                removedAny = true
+            }
+        }
+        if (removedAny) {
+            syncFromPlayer()
+            persistSessionSnapshot(force = true)
+        }
+    }
+
     fun clearQueue() {
         val player = controller ?: return
         player.stop()
@@ -799,7 +849,8 @@ class PlaybackController(
             durationMs = 0L,
             loopStartMs = null,
             loopEndMs = null,
-            errorMessage = null
+            errorMessage = null,
+            pinnedTrackIds = emptySet()
         )
         persistSessionSnapshot(force = true)
     }
@@ -1015,12 +1066,15 @@ class PlaybackController(
         if (player.mediaItemCount > 0 || pendingPlayRequest != null) return
         scope.launch {
             val snapshot = preferencesRepository.getSavedPlaybackSession()
-            if (snapshot.queueTrackIds.isEmpty()) return@launch
+            val (roomQueueIds, roomHistoryIds) = libraryRepository.getSessionQueueSnapshot()
+            val effectiveQueueIds = if (roomQueueIds.isNotEmpty()) roomQueueIds else snapshot.queueTrackIds
+            val effectiveHistoryIds = if (roomHistoryIds.isNotEmpty()) roomHistoryIds else snapshot.queueHistoryIds
+            if (effectiveQueueIds.isEmpty()) return@launch
             val availableTracks = libraryRepository.allTracks.first()
             if (availableTracks.isEmpty()) return@launch
             hasAttemptedSessionRestore = true
             val byId = availableTracks.associateBy { it.id }
-            val restoredQueue = snapshot.queueTrackIds.mapNotNull { byId[it] }
+            val restoredQueue = effectiveQueueIds.mapNotNull { byId[it] }
             if (restoredQueue.isEmpty()) return@launch
 
             val safeIndex = snapshot.currentIndex.coerceIn(0, restoredQueue.lastIndex)
@@ -1033,7 +1087,7 @@ class PlaybackController(
             if (autoPlayAfterRestore) {
                 player.play()
             }
-            val restoredHistory = snapshot.queueHistoryIds.mapNotNull { byId[it] }
+            val restoredHistory = effectiveHistoryIds.mapNotNull { byId[it] }
             _uiState.value = _uiState.value.copy(
                 queue = restoredQueue,
                 currentIndex = safeIndex,
@@ -1053,7 +1107,9 @@ class PlaybackController(
                 artist = currentTrack.artist,
                 artUri = currentTrack.albumArtUri,
                 isPlaying = autoPlayAfterRestore,
-                isFavorite = currentTrack.isFavorite
+                isFavorite = currentTrack.isFavorite,
+                positionMs = clampedPos,
+                durationMs = currentTrack.durationMs
             )
         }
     }
@@ -1081,12 +1137,13 @@ class PlaybackController(
         }
         val dur = player.duration.takeIf { it > 0L } ?: currentTrack?.durationMs ?: 0L
 
+        val posMs = player.currentPosition.coerceAtLeast(0L)
         _uiState.value = _uiState.value.copy(
             queue = resolvedQueue,
             currentIndex = index,
             currentTrack = currentTrack,
             isPlaying = player.isPlaying,
-            positionMs = player.currentPosition.coerceAtLeast(0L),
+            positionMs = posMs,
             durationMs = dur
         )
         if (currentTrack != null) {
@@ -1098,7 +1155,9 @@ class PlaybackController(
             artist = currentTrack?.artist,
             artUri = currentTrack?.albumArtUri,
             isPlaying = player.isPlaying,
-            isFavorite = currentTrack?.isFavorite == true
+            isFavorite = currentTrack?.isFavorite == true,
+            positionMs = posMs,
+            durationMs = dur
         )
     }
 
@@ -1120,13 +1179,16 @@ class PlaybackController(
                     currentTrack = updatedCurrent
                 )
                 if (updatedCurrent?.id == track.id) {
+                    val snapshot = _uiState.value
                     SonicBloomWidgetProvider.updateWidgets(
                         context = context,
                         title = updatedCurrent.title,
                         artist = updatedCurrent.artist,
                         artUri = resolved,
-                        isPlaying = _uiState.value.isPlaying,
-                        isFavorite = updatedCurrent.isFavorite
+                        isPlaying = snapshot.isPlaying,
+                        isFavorite = updatedCurrent.isFavorite,
+                        positionMs = snapshot.positionMs,
+                        durationMs = snapshot.durationMs
                     )
                 }
             }
@@ -1145,15 +1207,19 @@ class PlaybackController(
         val cur = state.currentTrack
         val historyIds = state.queueHistory.map { it.id }
         scope.launch {
-            preferencesRepository.savePlaybackSession(
+            libraryRepository.saveSessionQueue(
                 queueTrackIds = ids,
+                historyTrackIds = historyIds
+            )
+            preferencesRepository.savePlaybackSession(
+                queueTrackIds = emptyList(),
                 currentIndex = idx,
                 positionMs = pos,
                 lastTrackTitle = cur?.title.orEmpty(),
                 lastTrackArtist = cur?.artist.orEmpty(),
                 lastTrackArtUri = cur?.albumArtUri,
                 isPlaying = state.isPlaying,
-                queueHistoryIds = historyIds
+                queueHistoryIds = emptyList()
             )
         }
     }

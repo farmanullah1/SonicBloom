@@ -11,14 +11,22 @@ import java.nio.charset.Charset
 data class TrackTechnicalInfo(
     val replayGainDb: Float? = null,
     val sampleRateHz: Int? = null,
-    val channelCount: Int? = null
+    val channelCount: Int? = null,
+    val albumReplayGainDb: Float? = null
+)
+
+data class ReplayGainTags(
+    val trackGainDb: Float? = null,
+    val albumGainDb: Float? = null
 )
 
 object AudioTagInspector {
 
     private val replayGainValueRegex = Regex("""([+-]?\d+(?:\.\d+)?)\s*(?:dB)?""", RegexOption.IGNORE_CASE)
     private val vorbisReplayGainRegex = Regex("""REPLAYGAIN_TRACK_GAIN\s*=\s*([+-]?\d+(?:\.\d+)?)\s*(?:dB)?""", RegexOption.IGNORE_CASE)
+    private val vorbisAlbumReplayGainRegex = Regex("""REPLAYGAIN_ALBUM_GAIN\s*=\s*([+-]?\d+(?:\.\d+)?)\s*(?:dB)?""", RegexOption.IGNORE_CASE)
     private val r128GainRegex = Regex("""R128_TRACK_GAIN\s*=\s*([+-]?\d+)""", RegexOption.IGNORE_CASE)
+    private val r128AlbumGainRegex = Regex("""R128_ALBUM_GAIN\s*=\s*([+-]?\d+)""", RegexOption.IGNORE_CASE)
 
     fun parseReplayGainDbString(raw: String?): Float? {
         if (raw.isNullOrBlank()) return null
@@ -50,28 +58,36 @@ object AudioTagInspector {
     }
 
     fun extractReplayGainFromBytes(bytes: ByteArray): Float? {
+        return extractReplayGainSummaryFromBytes(bytes).trackGainDb
+    }
+
+    fun extractReplayGainSummaryFromBytes(bytes: ByteArray): ReplayGainTags {
+        var id3Tags: ReplayGainTags? = null
         if (bytes.size >= 10 &&
             bytes[0] == 'I'.code.toByte() &&
             bytes[1] == 'D'.code.toByte() &&
             bytes[2] == '3'.code.toByte()
         ) {
-            extractFromId3Bytes(bytes)?.let { return it }
+            id3Tags = extractFromId3Bytes(bytes)
+            if (id3Tags.trackGainDb != null && id3Tags.albumGainDb != null) {
+                return id3Tags
+            }
         }
         // Fallback: Vorbis / FLAC / APE / textual comment header scan
         val ascii = String(bytes, Charsets.ISO_8859_1)
-        vorbisReplayGainRegex.find(ascii)?.let { match ->
-            parseReplayGainDbString(match.groupValues[1])?.let { return it }
-        }
-        r128GainRegex.find(ascii)?.let { match ->
-            parseR128GainQ78(match.groupValues[1])?.let { return it }
-        }
-        return null
+        val trackGain = id3Tags?.trackGainDb
+            ?: vorbisReplayGainRegex.find(ascii)?.let { match -> parseReplayGainDbString(match.groupValues[1]) }
+            ?: r128GainRegex.find(ascii)?.let { match -> parseR128GainQ78(match.groupValues[1]) }
+        val albumGain = id3Tags?.albumGainDb
+            ?: vorbisAlbumReplayGainRegex.find(ascii)?.let { match -> parseReplayGainDbString(match.groupValues[1]) }
+            ?: r128AlbumGainRegex.find(ascii)?.let { match -> parseR128GainQ78(match.groupValues[1]) }
+        return ReplayGainTags(trackGainDb = trackGain, albumGainDb = albumGain)
     }
 
-    private fun extractFromId3Bytes(bytes: ByteArray): Float? {
-        if (bytes.size < 10) return null
+    private fun extractFromId3Bytes(bytes: ByteArray): ReplayGainTags {
+        if (bytes.size < 10) return ReplayGainTags()
         val majorVersion = bytes[3].toInt() and 0xFF
-        if (majorVersion !in 3..4) return null
+        if (majorVersion !in 3..4) return ReplayGainTags()
 
         val tagSize = ((bytes[6].toInt() and 0x7F) shl 21) or
             ((bytes[7].toInt() and 0x7F) shl 14) or
@@ -80,6 +96,8 @@ object AudioTagInspector {
 
         val limit = (10 + tagSize).coerceAtMost(bytes.size)
         var pos = 10
+        var trackGain: Float? = null
+        var albumGain: Float? = null
         while (pos + 10 <= limit) {
             val frameId = String(bytes, pos, 4, Charsets.ISO_8859_1)
             if (frameId.all { it == '\u0000' }) break
@@ -100,12 +118,20 @@ object AudioTagInspector {
                 if (desc.equals("REPLAYGAIN_TRACK_GAIN", ignoreCase = true) ||
                     desc.equals("RVA2_TRACK_GAIN", ignoreCase = true)
                 ) {
-                    parseReplayGainDbString(value)?.let { return it }
+                    if (trackGain == null) {
+                        trackGain = parseReplayGainDbString(value)
+                    }
+                } else if (desc.equals("REPLAYGAIN_ALBUM_GAIN", ignoreCase = true) ||
+                    desc.equals("RVA2_ALBUM_GAIN", ignoreCase = true)
+                ) {
+                    if (albumGain == null) {
+                        albumGain = parseReplayGainDbString(value)
+                    }
                 }
             }
             pos += 10 + frameSize
         }
-        return null
+        return ReplayGainTags(trackGainDb = trackGain, albumGainDb = albumGain)
     }
 
     private fun decodeTxxxFrame(data: ByteArray, offset: Int, length: Int): Pair<String, String> {
@@ -151,7 +177,7 @@ object AudioTagInspector {
     }
 
     fun extractReplayGainAndFormat(context: Context, uri: Uri): TrackTechnicalInfo {
-        val replayGainDb = runCatching {
+        val gainTags = runCatching {
             context.contentResolver.openInputStream(uri)?.use { stream ->
                 val maxHeaderBytes = 192 * 1024
                 val buffer = ByteArray(maxHeaderBytes)
@@ -162,12 +188,12 @@ object AudioTagInspector {
                     totalRead += count
                 }
                 if (totalRead > 0) {
-                    extractReplayGainFromBytes(buffer.copyOf(totalRead))
+                    extractReplayGainSummaryFromBytes(buffer.copyOf(totalRead))
                 } else {
-                    null
+                    ReplayGainTags()
                 }
             }
-        }.getOrNull()
+        }.getOrNull() ?: ReplayGainTags()
 
         var sampleRateHz: Int? = null
         var channelCount: Int? = null
@@ -199,9 +225,10 @@ object AudioTagInspector {
         }
 
         return TrackTechnicalInfo(
-            replayGainDb = replayGainDb,
+            replayGainDb = gainTags.trackGainDb,
             sampleRateHz = sampleRateHz,
-            channelCount = channelCount
+            channelCount = channelCount,
+            albumReplayGainDb = gainTags.albumGainDb
         )
     }
 }

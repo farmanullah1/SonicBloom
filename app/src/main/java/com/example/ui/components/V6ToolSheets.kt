@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,12 +24,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.FolderOff
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -332,9 +338,36 @@ fun DuplicateTracksSheet(
     groups: List<DuplicateGroup>,
     onPlayTrack: (AudioTrack) -> Unit,
     onExcludeFolder: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onExcludeFolders: (Set<String>) -> Unit = { folders -> folders.forEach(onExcludeFolder) },
+    onDeleteDuplicateTracks: ((List<AudioTrack>) -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val bestIdsByGroup = remember(groups) {
+        groups.associate { group ->
+            val bestId = group.tracks.maxWithOrNull(
+                compareBy<AudioTrack> { it.isLossless }
+                    .thenBy { it.bitrateKbps ?: 0 }
+                    .thenBy { it.sampleRateHz ?: 0 }
+                    .thenBy { it.sizeBytes }
+            )?.id
+            group.key to bestId
+        }
+    }
+    val lowerQualityTracks = remember(groups, bestIdsByGroup) {
+        groups.flatMap { group ->
+            val bestId = bestIdsByGroup[group.key]
+            group.tracks.filter { it.id != bestId }
+        }.distinctBy { it.id }
+    }
+    val reclaimableBytes = remember(lowerQualityTracks) {
+        lowerQualityTracks.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+    }
+    val allTracksById = remember(groups) {
+        groups.flatMap { it.tracks }.associateBy { it.id }
+    }
+    var selectedTrackIds by remember(groups) { mutableStateOf<Set<String>>(emptySet()) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -360,11 +393,21 @@ fun DuplicateTracksSheet(
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.secondary
                 )
-                Text(
-                    text = stringResource(R.string.duplicates_title),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.duplicates_title),
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (groups.isNotEmpty()) {
+                        Text(
+                            text = "${groups.size} group(s) • ${formatFileSize(reclaimableBytes)} reclaimable",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("duplicate_summary_text")
+                        )
+                    }
+                }
             }
 
             if (groups.isEmpty()) {
@@ -380,10 +423,51 @@ fun DuplicateTracksSheet(
                     subtitle = stringResource(R.string.duplicates_empty_subtitle)
                 )
             } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("duplicate_summary_bar"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilterChip(
+                        selected = selectedTrackIds.isNotEmpty(),
+                        onClick = {
+                            selectedTrackIds = if (selectedTrackIds.isEmpty()) {
+                                lowerQualityTracks.map { it.id }.toSet()
+                            } else {
+                                emptySet()
+                            }
+                        },
+                        leadingIcon = if (selectedTrackIds.isNotEmpty()) {
+                            { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        } else {
+                            null
+                        },
+                        label = {
+                            Text(
+                                text = if (selectedTrackIds.isEmpty()) {
+                                    stringResource(R.string.duplicates_select_lower_quality)
+                                } else {
+                                    stringResource(R.string.duplicates_clear_selection)
+                                },
+                                maxLines = 1
+                            )
+                        },
+                        modifier = Modifier.testTag("duplicate_select_lower_quality_button")
+                    )
+                    Text(
+                        text = "${lowerQualityTracks.size} redundant",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(420.dp),
+                        .weight(1f, fill = false)
+                        .heightIn(max = 400.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     itemsIndexed(groups, key = { idx, g -> "${idx}_${g.key}" }) { idx, group ->
@@ -410,35 +494,68 @@ fun DuplicateTracksSheet(
                                         color = MaterialTheme.colorScheme.secondary
                                     )
                                 }
-                                val bestTrackId = remember(group.tracks) {
-                                    group.tracks.maxWithOrNull(
-                                        compareBy<AudioTrack> { it.isLossless }
-                                            .thenBy { it.bitrateKbps ?: 0 }
-                                            .thenBy { it.sizeBytes }
-                                    )?.id
-                                }
+                                val bestTrackId = bestIdsByGroup[group.key]
                                 group.tracks.forEach { track ->
                                     val isBestCopy = track.id == bestTrackId
+                                    val isSelected = selectedTrackIds.contains(track.id)
+                                    val qualitySummary = buildString {
+                                        append(track.codecShortName)
+                                        track.bitrateKbps?.let { append(" ${it}kbps") }
+                                        track.sampleRateHz?.takeIf { it > 0 }?.let {
+                                            append(" • ${it / 1000}kHz")
+                                        }
+                                        append(" • ${formatFileSize(track.sizeBytes)}")
+                                    }
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(12.dp))
+                                            .border(
+                                                width = if (isBestCopy) 1.dp else 0.dp,
+                                                color = if (isBestCopy) {
+                                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                                                } else {
+                                                    Color.Transparent
+                                                },
+                                                shape = RoundedCornerShape(12.dp)
+                                            )
                                             .padding(horizontal = 4.dp, vertical = 4.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text(
-                                                text = track.title,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f)
+                                            Checkbox(
+                                                checked = isSelected,
+                                                onCheckedChange = { checked ->
+                                                    selectedTrackIds = if (checked) {
+                                                        selectedTrackIds + track.id
+                                                    } else {
+                                                        selectedTrackIds - track.id
+                                                    }
+                                                },
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("duplicate_select_${track.id}")
                                             )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = track.title,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "${track.folderName} • $qualitySummary",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
                                             if (isBestCopy) {
                                                 Surface(
                                                     color = MaterialTheme.colorScheme.primaryContainer,
@@ -457,17 +574,9 @@ fun DuplicateTracksSheet(
                                         }
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            horizontalArrangement = Arrangement.End,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text(
-                                                text = "${track.folderName} • ${track.formatLabel} • ${formatFileSize(track.sizeBytes)}",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f)
-                                            )
                                             IconButton(
                                                 onClick = { onPlayTrack(track) },
                                                 modifier = Modifier
@@ -495,7 +604,92 @@ fun DuplicateTracksSheet(
                         }
                     }
                 }
+
+                if (selectedTrackIds.isNotEmpty()) {
+                    val selectedTracks = selectedTrackIds.mapNotNull { allTracksById[it] }
+                    val selectedFolders = selectedTracks.map { it.folderName }.toSet()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp)
+                            .testTag("duplicate_batch_actions_bar"),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                onExcludeFolders(selectedFolders)
+                                selectedTrackIds = emptySet()
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("duplicate_batch_exclude_button")
+                        ) {
+                            Icon(Icons.Filled.FolderOff, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.duplicates_hide_folders_count, selectedFolders.size),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (onDeleteDuplicateTracks != null) {
+                            Button(
+                                onClick = { showDeleteConfirm = true },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.error,
+                                    contentColor = MaterialTheme.colorScheme.onError
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("duplicate_batch_delete_button")
+                            ) {
+                                Icon(Icons.Filled.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(R.string.duplicates_delete_selected_count, selectedTracks.size),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
+    }
+
+    if (showDeleteConfirm && onDeleteDuplicateTracks != null) {
+        val selectedTracks = selectedTrackIds.mapNotNull { allTracksById[it] }
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text(stringResource(R.string.duplicates_delete_confirm_title)) },
+            text = {
+                Text(stringResource(R.string.duplicates_delete_confirm_body, selectedTracks.size))
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onDeleteDuplicateTracks(selectedTracks)
+                        selectedTrackIds = emptySet()
+                    },
+                    modifier = Modifier.testTag("duplicate_delete_confirm_button")
+                ) {
+                    Text(
+                        text = stringResource(R.string.action_delete),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+            modifier = Modifier.testTag("duplicate_delete_confirm_dialog")
+        )
     }
 }
