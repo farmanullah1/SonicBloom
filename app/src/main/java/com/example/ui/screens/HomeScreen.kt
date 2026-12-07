@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Timer
@@ -44,11 +46,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -56,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -76,9 +81,9 @@ import com.example.ui.components.StudioErrorBanner
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.TrackRowItem
 import com.example.ui.theme.AlabasterText
-import com.example.ui.theme.BloomCoralDark
 import com.example.ui.theme.ObsidianNight
-import com.example.ui.theme.SageTealDark
+import com.example.ui.theme.SageTealSoft
+import com.example.ui.theme.contrastOnAccent
 import com.example.ui.util.formatDurationMs
 import com.example.ui.viewmodel.LibraryUiState
 
@@ -164,7 +169,7 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("home_feed_list"),
-            contentPadding = PaddingValues(top = 14.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(top = 14.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             if (libraryState.libraryError != null) {
@@ -202,7 +207,9 @@ fun HomeScreen(
                         )
                         TextButton(
                             onClick = onOpenCustomizeHome,
-                            modifier = Modifier.testTag("home_customize_button")
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("home_customize_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Tune,
@@ -458,7 +465,7 @@ fun HomeScreen(
                                                 .width(170.dp)
                                                 .border(
                                                     1.dp,
-                                                    MaterialTheme.colorScheme.outlineVariant,
+                                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
                                                     RoundedCornerShape(18.dp)
                                                 )
                                                 .clip(RoundedCornerShape(18.dp))
@@ -483,7 +490,7 @@ fun HomeScreen(
                                                 )
                                                 Text(
                                                     text = "${folder.trackCount} tracks • ${formatDurationMs(folder.totalDurationMs)}",
-                                                    style = MaterialTheme.typography.labelMedium,
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             }
@@ -538,63 +545,93 @@ private fun QuickResumeCard(
         shape = RoundedCornerShape(18.dp),
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+            .border(
+                1.dp,
+                if (isPlaying) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                RoundedCornerShape(18.dp)
+            )
             .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onResume)
             .testTag("home_quick_resume_card")
     ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            TrackArtwork(
-                albumArtUri = track.albumArtUri,
-                size = 56.dp,
-                shape = RoundedCornerShape(12.dp)
-            )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+        val rawFraction = if (track.durationMs > 0L && savedPositionMs > 0L) {
+            (savedPositionMs.toFloat() / track.durationMs.toFloat())
+        } else 0f
+        val resumeFraction = if (rawFraction.isFinite()) rawFraction.coerceIn(0f, 1f) else 0f
+        Column {
+            Row(
+                modifier = Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = stringResource(R.string.home_quick_resume_title),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = track.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                val posSuffix = if (savedPositionMs > 0L) {
-                    " • ${formatDurationMs(savedPositionMs)} / ${formatDurationMs(track.durationMs)}"
-                } else {
-                    " • ${formatDurationMs(track.durationMs)}"
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onResume),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    TrackArtwork(
+                        albumArtUri = track.albumArtUri,
+                        size = 56.dp,
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.home_quick_resume_title),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = track.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val posSuffix = if (savedPositionMs > 0L) {
+                            " • ${formatDurationMs(savedPositionMs)} / ${formatDurationMs(track.durationMs)}"
+                        } else {
+                            " • ${formatDurationMs(track.durationMs)}"
+                        }
+                        Text(
+                            text = "${track.artist}$posSuffix",
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
-                Text(
-                    text = "${track.artist}$posSuffix",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                val primaryAccent = MaterialTheme.colorScheme.primary
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(primaryAccent)
+                        .clickable(onClick = onResume)
+                        .testTag("home_quick_resume_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = if (isPlaying) stringResource(R.string.cd_play_pause) else "Resume",
+                        tint = contrastOnAccent(primaryAccent)
+                    )
+                }
             }
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary)
-                    .clickable(onClick = onResume)
-                    .testTag("home_quick_resume_button"),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.PlayArrow,
-                    contentDescription = if (isPlaying) "Playing" else "Resume",
-                    tint = MaterialTheme.colorScheme.onPrimary
+            if (resumeFraction > 0f) {
+                LinearProgressIndicator(
+                    progress = { resumeFraction },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
                 )
             }
         }
@@ -618,7 +655,7 @@ private fun HomeMixCard(
             .width(172.dp)
             .border(
                 1.dp,
-                MaterialTheme.colorScheme.outlineVariant,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
                 RoundedCornerShape(18.dp)
             )
             .clip(RoundedCornerShape(18.dp))
@@ -665,35 +702,43 @@ private fun HeroStudioBanner(
     albumCount: Int,
     onShuffleAll: () -> Unit
 ) {
+    val badgeAccent = if (MaterialTheme.colorScheme.secondary.luminance() > 0.35f) {
+        MaterialTheme.colorScheme.secondary
+    } else {
+        SageTealSoft
+    }
+    val heroAccent = MaterialTheme.colorScheme.primary
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .height(188.dp)
+            .heightIn(min = 184.dp)
             .clip(RoundedCornerShape(22.dp))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(22.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
     ) {
         Image(
             painter = painterResource(R.drawable.img_sonicbloom_hero),
             contentDescription = stringResource(R.string.app_name),
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.matchParentSize()
         )
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .matchParentSize()
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            ObsidianNight.copy(alpha = 0.28f),
-                            ObsidianNight.copy(alpha = 0.88f)
+                            ObsidianNight.copy(alpha = 0.16f),
+                            ObsidianNight.copy(alpha = 0.56f),
+                            ObsidianNight.copy(alpha = 0.92f)
                         )
                     )
                 )
         )
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .heightIn(min = 184.dp)
                 .padding(18.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
@@ -707,7 +752,7 @@ private fun HeroStudioBanner(
                     shape = RoundedCornerShape(50),
                     modifier = Modifier.border(
                         1.dp,
-                        SageTealDark.copy(alpha = 0.45f),
+                        badgeAccent.copy(alpha = 0.45f),
                         RoundedCornerShape(50)
                     )
                 ) {
@@ -719,13 +764,13 @@ private fun HeroStudioBanner(
                         Icon(
                             imageVector = Icons.Filled.GraphicEq,
                             contentDescription = null,
-                            tint = SageTealDark,
+                            tint = badgeAccent,
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
                             text = stringResource(R.string.home_hero_eyebrow),
                             style = MaterialTheme.typography.labelSmall,
-                            color = SageTealDark
+                            color = badgeAccent
                         )
                     }
                 }
@@ -733,7 +778,7 @@ private fun HeroStudioBanner(
                 if (trackCount > 0) {
                     Text(
                         text = stringResource(R.string.home_library_stats, trackCount, albumCount),
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         color = AlabasterText
                     )
                 }
@@ -764,7 +809,7 @@ private fun HeroStudioBanner(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(BloomCoralDark)
+                            .background(heroAccent)
                             .clickable(onClick = onShuffleAll)
                             .testTag("hero_shuffle_button"),
                         contentAlignment = Alignment.Center
@@ -772,7 +817,7 @@ private fun HeroStudioBanner(
                         Icon(
                             imageVector = Icons.Filled.Shuffle,
                             contentDescription = stringResource(R.string.action_shuffle_all),
-                            tint = ObsidianNight
+                            tint = contrastOnAccent(heroAccent)
                         )
                     }
                 }
@@ -795,7 +840,7 @@ private fun QuickStudioChip(
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier
             .height(48.dp)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .testTag(testTag)
@@ -837,7 +882,7 @@ private fun LibraryAccessCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
@@ -876,7 +921,11 @@ private fun LibraryAccessCard(
                             .height(48.dp)
                             .testTag("grant_audio_permission_button")
                     ) {
-                        Text(stringResource(R.string.action_grant_audio_access), maxLines = 1)
+                        Text(
+                            text = stringResource(R.string.action_grant_audio_access),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
                 OutlinedButton(
@@ -886,7 +935,11 @@ private fun LibraryAccessCard(
                         .height(48.dp)
                         .testTag("import_audio_files_button")
                 ) {
-                    Text(stringResource(R.string.action_import_audio_files), maxLines = 1)
+                    Text(
+                        text = stringResource(R.string.action_import_audio_files),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
             OutlinedButton(
@@ -902,13 +955,18 @@ private fun LibraryAccessCard(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.action_import_folder), maxLines = 1)
+                Text(
+                    text = stringResource(R.string.action_import_folder),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             if (!hasPermission) {
                 TextButton(
                     onClick = onOpenAppSettings,
                     modifier = Modifier
                         .align(Alignment.CenterHorizontally)
+                        .minimumInteractiveComponentSize()
                         .testTag("open_app_settings_button")
                 ) {
                     Text(
@@ -938,16 +996,22 @@ private fun SectionHeader(
         Text(
             text = title,
             style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onBackground
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
         )
         if (actionLabel != null && onAction != null) {
+            Spacer(modifier = Modifier.width(8.dp))
             FilledTonalButton(
                 onClick = onAction,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.minimumInteractiveComponentSize()
             ) {
                 Text(
                     text = actionLabel,
-                    style = MaterialTheme.typography.labelLarge
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1
                 )
             }
         }

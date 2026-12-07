@@ -101,6 +101,7 @@
     <string name="widget_description">Quick SonicBloom playback controls and track artwork.</string>
     <string name="widget_empty_title">SonicBloom</string>
     <string name="widget_empty_subtitle">Tap to open your local library</string>
+    <string name="widget_time_zero">0:00</string>
 
     <string name="equalizer_title">Studio Equalizer</string>
     <string name="equalizer_bass_boost">Bass Boost</string>
@@ -136,7 +137,6 @@
 
     <string name="drive_mode_label">Drive Mode</string>
     <string name="drive_mode_exit">Exit Drive Mode</string>
-    <string name="keep_screen_on_label">Keep Screen On</string>
     <string name="skip_silence_label">Skip Silence</string>
     <string name="pitch_control_label">Pitch Shift</string>
 
@@ -175,15 +175,12 @@
     <string name="stage_mode_spectrum">Spectrum</string>
 
     <string name="bookmarks_title">Track Bookmarks</string>
-    <string name="bookmarks_add_here">Drop Bookmark Here</string>
-    <string name="bookmarks_empty">No bookmarks saved for this track yet.</string>
     <string name="bookmarks_empty_title">No bookmarks saved yet</string>
     <string name="bookmarks_empty_subtitle">Tap the timestamp button above to mark drops, solos, or mix transitions.</string>
     <string name="bookmarks_note_hint">Section note (optional)</string>
 
     <string name="global_search_title">Studio Search</string>
     <string name="global_search_hint">Search tracks, albums, artists, genres, playlists…</string>
-    <string name="recent_searches_label">Recent Searches</string>
     <string name="global_search_recent">Recent Searches</string>
     <string name="global_search_clear_recent">Clear</string>
 
@@ -192,7 +189,6 @@
     <string name="action_batch_edit_tags">Batch Edit Tags</string>
     <string name="batch_edit_tags_title">Edit Tags (%1$d tracks)</string>
     <string name="duplicates_title">Duplicate Track Finder</string>
-    <string name="duplicates_empty">No duplicate audio files detected across folders.</string>
     <string name="duplicates_empty_title">No duplicate tracks found</string>
     <string name="duplicates_empty_subtitle">Your audio folders have no matching duplicate copies.</string>
     <string name="duplicates_exclude_folder">Hide Folder</string>
@@ -201,8 +197,6 @@
     <string name="backup_subtitle">Export or restore playlists, favorites, EQ presets, lyrics, bookmarks, and tag edits.</string>
     <string name="backup_export">Export JSON</string>
     <string name="backup_restore">Restore JSON</string>
-    <string name="backup_export_json">Export JSON Backup</string>
-    <string name="backup_import_json">Restore JSON Backup</string>
 
     <string name="shortcut_favorites_short">Favorites</string>
     <string name="shortcut_favorites_long">Play Liked Songs</string>
@@ -271,7 +265,6 @@
     <string name="settings_diagnostics_subtitle_empty">No unresolved issues logged</string>
     <string name="settings_diagnostics_subtitle_count">%1$d unresolved log(s) • Offline privacy-safe</string>
     <string name="error_log_title">Diagnostics &amp; Error Log</string>
-    <string name="error_log_subtitle">Stored offline only with paths, URIs, and identifiers redacted.</string>
     <string name="error_log_search_hint">Search messages, components, or stack traces…</string>
     <string name="error_log_empty_title">No error logs recorded</string>
     <string name="error_log_empty_subtitle">Crashes and non-fatal playback or storage issues appear here automatically with privacy redaction.</string>
@@ -289,8 +282,6 @@
     <string name="error_log_context_title">Context</string>
     <string name="error_log_device_info">Environment</string>
     <string name="error_log_copied_toast">Copied redacted error log to clipboard.</string>
-    <string name="error_log_exported_toast">Exported redacted error log file.</string>
-    <string name="error_log_cleared_toast">Error logs cleared.</string>
     <string name="duplicates_select_lower_quality">Select Lower-Quality</string>
     <string name="duplicates_clear_selection">Clear Selection</string>
     <string name="duplicates_hide_folders_count">Hide Folders (%1$d)</string>

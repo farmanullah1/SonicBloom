@@ -5,6 +5,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,6 +24,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,9 +39,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BatchSelectionBar(
     selectedCount: Int,
@@ -57,50 +62,79 @@ fun BatchSelectionBar(
         shape = RoundedCornerShape(16.dp),
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .padding(horizontal = 16.dp, vertical = 4.dp)
             .border(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
             .testTag("batch_selection_bar")
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .padding(horizontal = 6.dp, vertical = 2.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = onClearSelection,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("batch_close_button")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = stringResource(R.string.action_cancel),
-                        tint = MaterialTheme.colorScheme.onSurface
-                    )
+                    IconButton(
+                        onClick = onClearSelection,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("batch_close_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.action_cancel),
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Text(
+                            text = "$selectedCount selected",
+                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
                 }
-                Text(
-                    text = "$selectedCount selected",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(
                     onClick = onSelectAll,
-                    modifier = Modifier.testTag("batch_select_all_button")
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("batch_select_all_button")
                 ) {
                     Icon(Icons.Filled.SelectAll, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(stringResource(R.string.action_select_all))
+                    Text(stringResource(R.string.action_select_all), maxLines = 1)
                 }
+            }
+
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                modifier = Modifier.padding(horizontal = 6.dp)
+            )
+
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalArrangement = Arrangement.Center
+            ) {
                 IconButton(
                     onClick = onPlayNext,
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
+                        .size(48.dp)
                         .testTag("batch_play_next_button")
                 ) {
                     Icon(
@@ -112,7 +146,7 @@ fun BatchSelectionBar(
                 IconButton(
                     onClick = onAddToQueue,
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
+                        .size(48.dp)
                         .testTag("batch_add_queue_button")
                 ) {
                     Icon(
@@ -124,7 +158,7 @@ fun BatchSelectionBar(
                 IconButton(
                     onClick = onAddToPlaylist,
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
+                        .size(48.dp)
                         .testTag("batch_add_playlist_button")
                 ) {
                     Icon(
@@ -138,7 +172,7 @@ fun BatchSelectionBar(
                         enabled = selectedCount > 0,
                         onClick = onEditTags,
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
+                            .size(48.dp)
                             .testTag("batch_edit_tags_button")
                     ) {
                         Icon(
@@ -152,7 +186,7 @@ fun BatchSelectionBar(
                     IconButton(
                         onClick = onRemoveFromPlaylist,
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
+                            .size(48.dp)
                             .testTag("batch_remove_playlist_button")
                     ) {
                         Icon(
@@ -187,7 +221,7 @@ fun StudioEmptyState(
                 .size(60.dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.surfaceContainer)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
             icon()

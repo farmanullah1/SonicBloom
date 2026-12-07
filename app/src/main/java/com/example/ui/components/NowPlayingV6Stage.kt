@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -80,7 +81,8 @@ fun ArtworkStageSwitcher(
                     text = label,
                     style = MaterialTheme.typography.labelMedium,
                     maxLines = 1,
-                    softWrap = false
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -223,7 +225,7 @@ fun LiveSpectrumStage(
         modifier = modifier
             .fillMaxWidth()
             .height(stageSize)
-            .border(1.dp, outlineColor, RoundedCornerShape(24.dp))
+            .border(1.dp, outlineColor.copy(alpha = 0.55f), RoundedCornerShape(24.dp))
             .testTag("np_live_spectrum_stage")
     ) {
         Column(
@@ -275,7 +277,7 @@ fun LiveSpectrumStage(
                 val xOffset = (slotWidth - barWidth) / 2f
 
                 bands.forEachIndexed { idx, rawLevel ->
-                    val level = rawLevel.coerceIn(0.05f, 1f)
+                    val level = if (rawLevel.isFinite()) rawLevel.coerceIn(0.05f, 1f) else 0.05f
                     val barHeight = size.height * level
                     val left = idx * slotWidth + xOffset
                     val top = size.height - barHeight
@@ -308,13 +310,15 @@ fun StereoVuMeterStrip(
     reduceMotion: Boolean = LocalReduceMotion.current
 ) {
     val trackBg = MaterialTheme.colorScheme.surfaceContainerHighest
+    val safeLeft = if (meter.leftLevel.isFinite()) meter.leftLevel else 0f
+    val safeRight = if (meter.rightLevel.isFinite()) meter.rightLevel else 0f
     val leftAnimated by animateFloatAsState(
-        targetValue = if (reduceMotion) meter.leftLevel.coerceIn(0f, 0.65f) else meter.leftLevel.coerceIn(0f, 1f),
+        targetValue = if (reduceMotion) safeLeft.coerceIn(0f, 0.65f) else safeLeft.coerceIn(0f, 1f),
         animationSpec = tween(durationMillis = if (reduceMotion) 0 else 85),
         label = "vu_left"
     )
     val rightAnimated by animateFloatAsState(
-        targetValue = if (reduceMotion) meter.rightLevel.coerceIn(0f, 0.65f) else meter.rightLevel.coerceIn(0f, 1f),
+        targetValue = if (reduceMotion) safeRight.coerceIn(0f, 0.65f) else safeRight.coerceIn(0f, 1f),
         animationSpec = tween(durationMillis = if (reduceMotion) 0 else 85),
         label = "vu_right"
     )
@@ -324,7 +328,7 @@ fun StereoVuMeterStrip(
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
             .padding(horizontal = 12.dp, vertical = 6.dp)
             .testTag("np_live_vu_meter"),
         verticalAlignment = Alignment.CenterVertically,

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -27,6 +28,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -93,6 +95,7 @@ fun SleepTimerDialog(
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .clickable {
                                 onSelectMinutes(minutes)
@@ -112,6 +115,7 @@ fun SleepTimerDialog(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .clickable {
                             onSelectEndOfTrack()
@@ -121,7 +125,7 @@ fun SleepTimerDialog(
                 )
 
                 HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
                     modifier = Modifier.padding(vertical = 6.dp)
                 )
 
@@ -190,6 +194,7 @@ fun SleepTimerDialog(
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .clickable {
                                 onCancelTimer()
@@ -201,7 +206,10 @@ fun SleepTimerDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.minimumInteractiveComponentSize()
+            ) {
                 Text(stringResource(R.string.action_cancel))
             }
         }
@@ -219,6 +227,8 @@ fun PlaybackSpeedDialog(
     onToggleSkipSilence: (Boolean) -> Unit = {}
 ) {
     val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+    val safeSpeed = if (currentSpeed.isFinite()) currentSpeed.coerceIn(0.5f, 2.0f) else 1.0f
+    val safePitch = if (currentPitch.isFinite()) currentPitch.coerceIn(0.5f, 2.0f) else 1.0f
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
@@ -242,7 +252,7 @@ fun PlaybackSpeedDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     speeds.forEach { speed ->
-                        val selected = kotlin.math.abs(currentSpeed - speed) < 0.05f
+                        val selected = kotlin.math.abs(safeSpeed - speed) < 0.05f
                         FilterChip(
                             selected = selected,
                             onClick = { onSelectSpeed(speed) },
@@ -269,14 +279,16 @@ fun PlaybackSpeedDialog(
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = String.format(java.util.Locale.US, "%.2fx", currentPitch),
-                                style = MaterialTheme.typography.labelMedium,
+                                text = String.format(java.util.Locale.US, "%.2fx", safePitch),
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.secondary
                             )
-                            if (kotlin.math.abs(currentPitch - 1.0f) >= 0.03f) {
+                            if (kotlin.math.abs(safePitch - 1.0f) >= 0.03f) {
                                 TextButton(
                                     onClick = { onSelectPitch(1.0f) },
-                                    modifier = Modifier.testTag("pitch_reset_button")
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("pitch_reset_button")
                                 ) {
                                     Text("1.0x")
                                 }
@@ -284,7 +296,7 @@ fun PlaybackSpeedDialog(
                         }
                     }
                     Slider(
-                        value = currentPitch,
+                        value = safePitch,
                         onValueChange = { onSelectPitch(it.coerceIn(0.5f, 2.0f)) },
                         valueRange = 0.5f..2.0f,
                         steps = 14,
@@ -296,7 +308,7 @@ fun PlaybackSpeedDialog(
                     )
                 }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -325,7 +337,10 @@ fun PlaybackSpeedDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.minimumInteractiveComponentSize()
+            ) {
                 Text("Done")
             }
         }

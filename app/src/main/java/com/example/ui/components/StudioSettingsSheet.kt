@@ -8,11 +8,14 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -53,6 +56,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -72,12 +76,13 @@ import com.example.R
 import com.example.data.model.StudioAccentPreset
 import com.example.data.model.ThemeMode
 import com.example.ui.theme.accentPreviewColor
+import com.example.ui.theme.contrastOnAccent
 import com.example.ui.util.formatDurationMs
 import com.example.ui.util.formatFileSize
 import com.example.ui.viewmodel.LibraryUiState
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun StudioSettingsSheet(
     libraryState: LibraryUiState,
@@ -135,31 +140,127 @@ fun StudioSettingsSheet(
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = stringResource(R.string.theme_mode_label),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                val modes = listOf(
-                    ThemeMode.SYSTEM to stringResource(R.string.theme_system),
-                    ThemeMode.LIGHT to stringResource(R.string.theme_light),
-                    ThemeMode.DARK to stringResource(R.string.theme_dark)
-                )
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    modes.forEachIndexed { index, (mode, label) ->
-                        SegmentedButton(
-                            selected = libraryState.themeMode == mode,
-                            onClick = { onSelectThemeMode(mode) },
-                            shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
-                            modifier = Modifier.testTag("settings_theme_${mode.name}")
-                        ) {
-                            Text(label, maxLines = 1, softWrap = false)
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.theme_mode_label),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    val modes = listOf(
+                        ThemeMode.SYSTEM to stringResource(R.string.theme_system),
+                        ThemeMode.LIGHT to stringResource(R.string.theme_light),
+                        ThemeMode.DARK to stringResource(R.string.theme_dark)
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        modes.forEachIndexed { index, (mode, label) ->
+                            SegmentedButton(
+                                selected = libraryState.themeMode == mode,
+                                onClick = { onSelectThemeMode(mode) },
+                                shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
+                                modifier = Modifier.testTag("settings_theme_${mode.name}")
+                            ) {
+                                Text(label, maxLines = 1, softWrap = false)
+                            }
                         }
                     }
-                }
 
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.settings_material_you),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Adapt UI palette to Android system wallpaper",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Switch(
+                                checked = libraryState.useMaterialYou,
+                                onCheckedChange = onMaterialYouChange,
+                                modifier = Modifier.testTag("settings_material_you_switch")
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.alpha(if (libraryState.useMaterialYou) 0.5f else 1f)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_studio_accent),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            StudioAccentPreset.entries.forEach { preset ->
+                                val selected = !libraryState.useMaterialYou && libraryState.studioAccentPreset == preset
+                                val swatch = accentPreviewColor(preset)
+                                val checkTint = contrastOnAccent(swatch)
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .clickable(enabled = !libraryState.useMaterialYou) {
+                                            onAccentPresetChange(preset)
+                                        }
+                                        .testTag("settings_accent_${preset.name}"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(CircleShape)
+                                            .background(swatch)
+                                            .border(
+                                                width = if (selected) 2.5.dp else 1.dp,
+                                                color = if (selected) MaterialTheme.colorScheme.onSurface else Color.White.copy(alpha = 0.2f),
+                                                shape = CircleShape
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (selected) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Check,
+                                                contentDescription = preset.displayName,
+                                                tint = checkTint,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -167,102 +268,23 @@ fun StudioSettingsSheet(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = stringResource(R.string.settings_material_you),
+                                text = stringResource(R.string.settings_reduce_motion),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Adapt UI palette to Android system wallpaper",
+                                text = stringResource(R.string.settings_reduce_motion_subtitle),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Switch(
-                            checked = libraryState.useMaterialYou,
-                            onCheckedChange = onMaterialYouChange,
-                            modifier = Modifier.testTag("settings_material_you_switch")
+                            checked = libraryState.reduceMotionEnabled,
+                            onCheckedChange = onReduceMotionChange,
+                            modifier = Modifier.testTag("settings_reduce_motion_switch")
                         )
                     }
-                }
-
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.alpha(if (libraryState.useMaterialYou) 0.5f else 1f)
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_studio_accent),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        StudioAccentPreset.entries.forEach { preset ->
-                            val selected = !libraryState.useMaterialYou && libraryState.studioAccentPreset == preset
-                            val swatch = accentPreviewColor(preset)
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .clickable(enabled = !libraryState.useMaterialYou) {
-                                        onAccentPresetChange(preset)
-                                    }
-                                    .testTag("settings_accent_${preset.name}"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(swatch)
-                                        .border(
-                                            width = if (selected) 2.5.dp else 1.dp,
-                                            color = if (selected) MaterialTheme.colorScheme.onSurface else Color.White.copy(alpha = 0.2f),
-                                            shape = CircleShape
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (selected) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Check,
-                                            contentDescription = preset.displayName,
-                                            tint = Color.Black,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.settings_reduce_motion),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_reduce_motion_subtitle),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Switch(
-                        checked = libraryState.reduceMotionEnabled,
-                        onCheckedChange = onReduceMotionChange,
-                        modifier = Modifier.testTag("settings_reduce_motion_switch")
-                    )
                 }
             }
 
@@ -271,7 +293,7 @@ fun StudioSettingsSheet(
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -294,7 +316,7 @@ fun StudioSettingsSheet(
                         )
                         Text(
                             text = if (libraryState.crossfadeSeconds == 0) "Off" else "${libraryState.crossfadeSeconds}s",
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
@@ -495,7 +517,7 @@ fun StudioSettingsSheet(
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -530,6 +552,7 @@ fun StudioSettingsSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .clickable { showExcludedFoldersDialog = true }
                             .padding(vertical = 6.dp)
@@ -578,7 +601,7 @@ fun StudioSettingsSheet(
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -589,9 +612,10 @@ fun StudioSettingsSheet(
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         StatMetric(label = "Tracks", value = libraryState.allTracks.size.toString())
                         StatMetric(label = "Albums", value = libraryState.albums.size.toString())
@@ -625,7 +649,9 @@ fun StudioSettingsSheet(
                         }
                         TextButton(
                             onClick = onClearArtworkCache,
-                            modifier = Modifier.testTag("settings_clear_cache_button")
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("settings_clear_cache_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.DeleteSweep,
@@ -640,6 +666,7 @@ fun StudioSettingsSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .clickable {
                                 onDismiss()
@@ -736,7 +763,7 @@ fun StudioSettingsSheet(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
                         .clip(RoundedCornerShape(14.dp))
                         .clickable {
                             onDismiss()
@@ -768,7 +795,7 @@ fun StudioSettingsSheet(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
                             .clip(RoundedCornerShape(14.dp))
                             .clickable {
                                 onDismiss()
@@ -808,7 +835,7 @@ fun StudioSettingsSheet(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
                             .clip(RoundedCornerShape(14.dp))
                             .clickable {
                                 onDismiss()
@@ -962,6 +989,7 @@ private fun ExcludedFoldersDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 48.dp)
                                 .clickable { onToggleFolder(folder) }
                                 .padding(vertical = 6.dp)
                                 .testTag("excluded_folder_row_$folder"),
@@ -992,7 +1020,10 @@ private fun ExcludedFoldersDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.minimumInteractiveComponentSize()
+            ) {
                 Text("Done")
             }
         },
@@ -1000,7 +1031,9 @@ private fun ExcludedFoldersDialog(
             if (excludedFolders.isNotEmpty()) {
                 TextButton(
                     onClick = onClearAll,
-                    modifier = Modifier.testTag("clear_excluded_folders_button")
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("clear_excluded_folders_button")
                 ) {
                     Text("Include All")
                 }
@@ -1014,7 +1047,7 @@ private fun StatMetric(label: String, value: String) {
     Column(horizontalAlignment = Alignment.Start) {
         Text(
             text = value,
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
             color = MaterialTheme.colorScheme.primary
         )
         Text(

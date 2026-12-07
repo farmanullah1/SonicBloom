@@ -1,6 +1,7 @@
 package com.example.ui.util
 
 import android.content.Context
+import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -11,6 +12,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
@@ -28,10 +30,18 @@ data class ExtractedWaveform(
     val albumReplayGainDb: Float? = null
 )
 
+data class PcmChunkStats(
+    val sumSq: Double,
+    val sampleCount: Long,
+    val maxAbsPeak: Float
+)
+
 object WaveformExtractor {
 
     fun resolveEffectiveGainDb(replayGainDb: Float?, rmsSuggestedGainDb: Float): Float {
-        return (replayGainDb ?: rmsSuggestedGainDb).coerceIn(-12.0f, 10.0f)
+        val safeReplay = replayGainDb?.takeIf { it.isFinite() }
+        val safeRms = rmsSuggestedGainDb.takeIf { it.isFinite() } ?: 0f
+        return (safeReplay ?: safeRms).coerceIn(-12.0f, 10.0f)
     }
 
     fun resolveAlbumOrTrackGainDb(
@@ -44,12 +54,16 @@ object WaveformExtractor {
         if (!albumMode) {
             return resolveEffectiveGainDb(trackGainDb, rmsSuggestedGainDb)
         }
-        if (albumGainDb != null) {
-            return albumGainDb.coerceIn(-12.0f, 10.0f)
+        val safeAlbum = albumGainDb?.takeIf { it.isFinite() }
+        if (safeAlbum != null) {
+            return safeAlbum.coerceIn(-12.0f, 10.0f)
         }
-        if (peerAlbumGainsDb.isNotEmpty()) {
-            val average = peerAlbumGainsDb.average().toFloat()
-            return average.coerceIn(-12.0f, 10.0f)
+        val finitePeers = peerAlbumGainsDb.filter { it.isFinite() }
+        if (finitePeers.isNotEmpty()) {
+            val average = finitePeers.average().toFloat()
+            if (average.isFinite()) {
+                return average.coerceIn(-12.0f, 10.0f)
+            }
         }
         return resolveEffectiveGainDb(trackGainDb, rmsSuggestedGainDb)
     }
@@ -66,34 +80,90 @@ object WaveformExtractor {
 
     fun encodePeaksCsv(amplitudes: List<Float>): String {
         return amplitudes.joinToString(",") { value ->
-            ((value.coerceIn(0.10f, 1.0f) * 1000f).toInt() / 1000f).toString()
+            val safe = value.takeIf { it.isFinite() } ?: 0.2f
+            ((safe.coerceIn(0.10f, 1.0f) * 1000f).toInt() / 1000f).toString()
         }
     }
 
     fun decodePeaksCsv(csv: String): List<Float> {
         if (csv.isBlank()) return emptyList()
         return csv.split(',')
-            .mapNotNull { it.trim().toFloatOrNull() }
+            .mapNotNull { it.trim().toFloatOrNull()?.takeIf { v -> v.isFinite() } }
             .map { it.coerceIn(0.12f, 1.0f) }
     }
 
     fun normalizeBucketEnergies(energies: List<Float>): List<Float> {
         if (energies.isEmpty()) return emptyList()
-        val maxEnergy = energies.maxOrNull()?.takeIf { it > 0.0001f } ?: 1f
+        val maxEnergy = energies.filter { it.isFinite() }.maxOrNull()?.takeIf { it > 0.0001f } ?: 1f
         return energies.map { e ->
-            val scaled = (e / maxEnergy).coerceIn(0f, 1f)
+            val safeE = e.takeIf { it.isFinite() } ?: 0f
+            val scaled = (safeE / maxEnergy).coerceIn(0f, 1f)
             (0.16f + 0.84f * sqrt(scaled)).coerceIn(0.16f, 1.0f)
         }
     }
 
     fun computeSuggestedGainDb(overallRmsNormalized: Float, maxPeakNormalized: Float): Float {
-        if (overallRmsNormalized <= 0.0005f) return 0f
+        if (!overallRmsNormalized.isFinite() || overallRmsNormalized <= 0.0005f) return 0f
         val rmsDb = 20f * log10(overallRmsNormalized)
         val targetRmsDb = -14.5f
         val desiredGain = (targetRmsDb - rmsDb).coerceIn(-6.0f, 8.0f)
-        val peakDb = if (maxPeakNormalized > 0.0005f) 20f * log10(maxPeakNormalized) else 0f
+        val safePeak = maxPeakNormalized.takeIf { it.isFinite() } ?: 0f
+        val peakDb = if (safePeak > 0.0005f) 20f * log10(safePeak) else 0f
         val safeHeadroomMax = (-0.5f - peakDb).coerceAtLeast(-6.0f)
         return desiredGain.coerceAtMost(safeHeadroomMax).coerceIn(-6.0f, 8.0f)
+    }
+
+    fun decodePcmSamplesPeakAndSumSq(
+        buffer: ByteBuffer,
+        pcmEncoding: Int = AudioFormat.ENCODING_PCM_16BIT
+    ): PcmChunkStats {
+        val slice = buffer.slice().order(ByteOrder.LITTLE_ENDIAN)
+        var sumSq = 0.0
+        var sampleCount = 0L
+        var peak = 0f
+        when (pcmEncoding) {
+            AudioFormat.ENCODING_PCM_FLOAT -> {
+                val floatBuf = slice.asFloatBuffer()
+                while (floatBuf.hasRemaining()) {
+                    val raw = floatBuf.get()
+                    if (raw.isFinite()) {
+                        val clamped = raw.coerceIn(-1.5f, 1.5f)
+                        val absVal = abs(clamped)
+                        if (absVal > peak) peak = absVal
+                        sumSq += clamped.toDouble() * clamped.toDouble()
+                        sampleCount++
+                    }
+                }
+            }
+            AudioFormat.ENCODING_PCM_8BIT -> {
+                while (slice.hasRemaining()) {
+                    val unsigned = slice.get().toInt() and 0xFF
+                    val normalized = (unsigned - 128) / 128.0
+                    val absVal = abs(normalized).toFloat()
+                    if (absVal > peak) peak = absVal
+                    sumSq += normalized * normalized
+                    sampleCount++
+                }
+            }
+            else -> {
+                val shortBuf = slice.asShortBuffer()
+                while (shortBuf.hasRemaining()) {
+                    val normalized = shortBuf.get() / 32768.0
+                    val absVal = abs(normalized).toFloat()
+                    if (absVal > peak) peak = absVal
+                    sumSq += normalized * normalized
+                    sampleCount++
+                }
+            }
+        }
+        return PcmChunkStats(sumSq = sumSq, sampleCount = sampleCount, maxAbsPeak = peak)
+    }
+
+    private fun readPcmEncoding(format: MediaFormat?): Int {
+        if (format != null && format.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+            return format.getInteger(MediaFormat.KEY_PCM_ENCODING)
+        }
+        return AudioFormat.ENCODING_PCM_16BIT
     }
 
     suspend fun extractFromAudioUri(
@@ -127,11 +197,14 @@ object WaveformExtractor {
                 audioFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT).takeIf { it > 0 }
             } else null
             val tagInfo = AudioTagInspector.extractReplayGainAndFormat(context, uri)
-            val formatDurationUs = if (audioFormat.containsKey(MediaFormat.KEY_DURATION)) {
+            val rawFormatDurationUs = if (audioFormat.containsKey(MediaFormat.KEY_DURATION)) {
                 audioFormat.getLong(MediaFormat.KEY_DURATION)
             } else {
-                durationMs * 1000L
-            }.coerceAtLeast(1_000_000L)
+                0L
+            }
+            val formatDurationUs = (if (rawFormatDurationUs > 0L) rawFormatDurationUs else durationMs * 1000L)
+                .coerceAtLeast(1_000_000L)
+            var outputPcmEncoding = readPcmEncoding(audioFormat)
 
             extractor.selectTrack(audioTrackIndex)
             codec = MediaCodec.createDecoderByType(mime).apply {
@@ -157,8 +230,11 @@ object WaveformExtractor {
                 var sampleCount = 0L
                 var eosReached = false
                 var inputPackets = 0
+                var iterations = 0
 
-                while (!eosReached && sampleCount < 2200 && inputPackets < 5) {
+                while (!eosReached && sampleCount < 2200 && inputPackets < 5 && iterations < 48) {
+                    coroutineContext.ensureActive()
+                    iterations++
                     val inIdx = codec.dequeueInputBuffer(4_000L)
                     if (inIdx >= 0) {
                         val inBuf = codec.getInputBuffer(inIdx)
@@ -181,23 +257,21 @@ object WaveformExtractor {
                         if (outBuf != null && bufferInfo.size > 0) {
                             outBuf.position(bufferInfo.offset)
                             outBuf.limit(bufferInfo.offset + bufferInfo.size)
-                            val shortBuf = outBuf.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-                            while (shortBuf.hasRemaining()) {
-                                val normalized = shortBuf.get() / 32768.0
-                                val absVal = abs(normalized).toFloat()
-                                if (absVal > globalPeak) globalPeak = absVal
-                                sumSq += normalized * normalized
-                                sampleCount++
-                            }
+                            val stats = decodePcmSamplesPeakAndSumSq(outBuf, outputPcmEncoding)
+                            if (stats.maxAbsPeak > globalPeak) globalPeak = stats.maxAbsPeak
+                            sumSq += stats.sumSq
+                            sampleCount += stats.sampleCount
                         }
                         codec.releaseOutputBuffer(outIdx, false)
+                    } else if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        outputPcmEncoding = readPcmEncoding(codec.outputFormat)
                     } else if (outIdx == MediaCodec.INFO_TRY_AGAIN_LATER && inputPackets >= 4) {
                         break
                     }
                 }
 
                 if (sampleCount > 0L) {
-                    val rms = sqrt(sumSq / sampleCount).toFloat()
+                    val rms = sqrt(sumSq / sampleCount).toFloat().takeIf { it.isFinite() } ?: 0f
                     buckets[bucket] = rms
                     overallSumSq += sumSq
                     overallSampleCount += sampleCount
@@ -209,15 +283,15 @@ object WaveformExtractor {
 
             // Smooth any missing individual bucket using neighbor interpolation
             for (i in buckets.indices) {
-                if (buckets[i] == 0f) {
-                    val prev = if (i > 0) buckets[i - 1] else 0.1f
-                    val next = if (i < buckets.lastIndex) buckets[i + 1] else prev
+                if (buckets[i] == 0f || !buckets[i].isFinite()) {
+                    val prev = if (i > 0 && buckets[i - 1].isFinite()) buckets[i - 1] else 0.1f
+                    val next = if (i < buckets.lastIndex && buckets[i + 1].isFinite()) buckets[i + 1] else prev
                     buckets[i] = max(0.05f, (prev + next) / 2f)
                 }
             }
 
             val overallRms = if (overallSampleCount > 0L) {
-                sqrt(overallSumSq / overallSampleCount).toFloat()
+                sqrt(overallSumSq / overallSampleCount).toFloat().takeIf { it.isFinite() } ?: 0.2f
             } else {
                 0.2f
             }

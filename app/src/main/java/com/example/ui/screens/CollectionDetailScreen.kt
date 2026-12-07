@@ -38,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -55,8 +56,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.Surface
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.data.model.AudioTrack
 import com.example.ui.components.BatchSelectionBar
@@ -101,6 +105,15 @@ fun CollectionDetailScreen(
 ) {
     val totalDurationMs = tracks.sumOf { it.durationMs }
     var multiSelectToggle by remember(title, playlistContextId) { mutableStateOf(false) }
+    var hadSelectedItems by remember(title, playlistContextId) { mutableStateOf(false) }
+    LaunchedEffect(selectedTrackIds) {
+        if (selectedTrackIds.isNotEmpty()) {
+            hadSelectedItems = true
+        } else if (hadSelectedItems) {
+            hadSelectedItems = false
+            multiSelectToggle = false
+        }
+    }
     val isSelectionMode = selectedTrackIds.isNotEmpty() || multiSelectToggle
 
     val listState = rememberLazyListState()
@@ -296,86 +309,116 @@ fun CollectionDetailScreen(
                 )
             }
         } else {
+            val rowKeys = remember(tracks) {
+                val counts = HashMap<String, Int>(tracks.size)
+                tracks.map { track ->
+                    val occ = (counts[track.id] ?: 0) + 1
+                    counts[track.id] = occ
+                    "${track.id}#$occ"
+                }
+            }
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)
             ) {
                 item {
-                    Row(
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = RoundedCornerShape(22.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
                     ) {
-                        TrackArtwork(
-                            albumArtUri = coverArtUri ?: tracks.firstNotNullOfOrNull { it.albumArtUri },
-                            size = 96.dp,
-                            shape = RoundedCornerShape(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(16.dp))
                         Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            Text(
-                                text = title,
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = if (albumYear > 0) "$subtitle • $albumYear" else subtitle,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${tracks.size} tracks • ${formatDurationMs(totalDurationMs)}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.secondary
-                            )
-                        }
-                    }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TrackArtwork(
+                                    albumArtUri = coverArtUri ?: tracks.firstNotNullOfOrNull { it.albumArtUri },
+                                    size = 92.dp,
+                                    shape = RoundedCornerShape(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(16.dp))
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = title,
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = if (albumYear > 0) "$subtitle • $albumYear" else subtitle,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${tracks.size} tracks • ${formatDurationMs(totalDurationMs)}",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                }
+                            }
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Button(
-                            onClick = { onPlayTracks(tracks, 0) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("detail_play_all")
-                        ) {
-                            Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.action_play_all), maxLines = 1)
-                        }
-                        FilledTonalButton(
-                            onClick = { onPlayTracks(tracks, tracks.indices.random()) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("detail_shuffle_all")
-                        ) {
-                            Icon(Icons.Filled.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.action_shuffle_all), maxLines = 1)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Button(
+                                    onClick = { onPlayTracks(tracks, 0) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("detail_play_all")
+                                ) {
+                                    Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = stringResource(R.string.action_play_all),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                FilledTonalButton(
+                                    onClick = { onPlayTracks(tracks, tracks.indices.random()) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("detail_shuffle_all")
+                                ) {
+                                    Icon(Icons.Filled.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = stringResource(R.string.action_shuffle_all),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
                     }
 
                     Spacer(modifier = Modifier.height(6.dp))
                 }
 
-                itemsIndexed(tracks, key = { idx, item -> "${idx}_${item.id}" }) { index, track ->
+                itemsIndexed(tracks, key = { idx, _ -> rowKeys[idx] }) { index, track ->
                     val isDragging = index == draggedIndex
                     val latestIndex by rememberUpdatedState(index)
+                    val rowKey = rowKeys[index]
                     val secondaryAction: (() -> Unit)? = if (playlistContextId != null && onRemoveTrackFromPlaylist != null) {
                         { onRemoveTrackFromPlaylist(playlistContextId, track.id) }
                     } else if (onSwipeToggleFavorite != null) {
@@ -388,7 +431,7 @@ fun CollectionDetailScreen(
                                 Box(
                                     modifier = Modifier
                                         .size(48.dp)
-                                        .pointerInput(track.id, playlistContextId) {
+                                        .pointerInput(rowKey, playlistContextId) {
                                             detectVerticalDragGestures(
                                                 onDragStart = {
                                                     draggedIndex = latestIndex
@@ -451,11 +494,13 @@ fun CollectionDetailScreen(
                         },
                         onToggleFavorite = { onToggleFavorite(track) },
                         onMoreClick = { onTrackMoreClick(track, playlistContextId) },
-                        modifier = Modifier.graphicsLayer {
-                            translationY = if (isDragging) dragOffsetY else 0f
-                            scaleX = if (isDragging) 1.02f else 1f
-                            scaleY = if (isDragging) 1.02f else 1f
-                        },
+                        modifier = Modifier
+                            .zIndex(if (isDragging) 1f else 0f)
+                            .graphicsLayer {
+                                translationY = if (isDragging) dragOffsetY else 0f
+                                scaleX = if (isDragging) 1.02f else 1f
+                                scaleY = if (isDragging) 1.02f else 1f
+                            },
                         selectionMode = isSelectionMode,
                         isSelected = selectedTrackIds.contains(track.id),
                         onLongPress = {

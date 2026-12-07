@@ -138,7 +138,7 @@ fun PlaylistsScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("playlists_lazy_list"),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 24.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item {
@@ -252,7 +252,11 @@ fun PlaylistsScreen(
                                     ) {
                                         Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text(stringResource(R.string.smart_mix_new), maxLines = 1)
+                                        Text(
+                                            text = stringResource(R.string.smart_mix_new),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                             }
@@ -272,7 +276,7 @@ fun PlaylistsScreen(
                                     .fillMaxWidth()
                                     .border(
                                         1.dp,
-                                        if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                        if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
                                         RoundedCornerShape(16.dp)
                                     )
                                     .clip(RoundedCornerShape(16.dp))
@@ -361,7 +365,11 @@ fun PlaylistsScreen(
                                 ) {
                                     Icon(Icons.Filled.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text(stringResource(R.string.action_import_m3u), maxLines = 1)
+                                    Text(
+                                        text = stringResource(R.string.action_import_m3u),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                                 FilledTonalButton(
                                     onClick = { showCreateDialog = true },
@@ -371,7 +379,11 @@ fun PlaylistsScreen(
                                 ) {
                                     Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text(stringResource(R.string.action_create_playlist), maxLines = 1)
+                                    Text(
+                                        text = stringResource(R.string.action_create_playlist),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }
@@ -417,7 +429,7 @@ fun PlaylistsScreen(
                                     .fillMaxWidth()
                                     .border(
                                         1.dp,
-                                        if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                        if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
                                         RoundedCornerShape(16.dp)
                                     )
                                     .clip(RoundedCornerShape(16.dp))
@@ -560,6 +572,9 @@ fun PlaylistsScreen(
                         .fillMaxHeight()
                         .testTag("playlists_detail_pane")
                 ) {
+                    val tracksById = remember(libraryState.allTracks) {
+                        libraryState.allTracks.associateBy { it.id }
+                    }
                     when (val active = paneSelection) {
                         is PlaylistSelection.Smart -> {
                             val tracks = when (active.type) {
@@ -602,8 +617,7 @@ fun PlaylistsScreen(
                         }
                         is PlaylistSelection.Custom -> {
                             val playlist = libraryState.playlists.find { it.id == active.id }
-                            val byId = libraryState.allTracks.associateBy { it.id }
-                            val tracks = playlist?.trackIds?.mapNotNull { byId[it] }.orEmpty()
+                            val tracks = playlist?.trackIds?.mapNotNull { tracksById[it] }.orEmpty()
                             CollectionDetailScreen(
                                 title = playlist?.name ?: "Playlist",
                                 subtitle = "Custom Playlist",
@@ -638,8 +652,7 @@ fun PlaylistsScreen(
                         }
                         is PlaylistSelection.CustomSmart -> {
                             val smart = libraryState.customSmartPlaylists.find { it.id == active.id }
-                            val byId = libraryState.allTracks.associateBy { it.id }
-                            val tracks = smart?.trackIds?.mapNotNull { byId[it] }.orEmpty()
+                            val tracks = smart?.trackIds?.mapNotNull { tracksById[it] }.orEmpty()
                             CollectionDetailScreen(
                                 title = smart?.name ?: "Smart Mix",
                                 subtitle = "Custom Smart Mix (${smart?.ruleSet?.rules?.size ?: 0} rules)",
@@ -712,7 +725,7 @@ private fun SmartPlaylistCard(
             .fillMaxWidth()
             .border(
                 1.dp,
-                if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
                 RoundedCornerShape(16.dp)
             )
             .clip(RoundedCornerShape(16.dp))

@@ -376,7 +376,9 @@ class SonicBloomViewModel(
             audioEffectManager.setVirtualizerStrength(prefs.virtualizerStrength)
             audioEffectManager.setNormalizationEnabled(prefs.volumeNormalizationEnabled)
             audioEffectManager.applyPreset(prefs.eqPresetName)
-            audioEffectManager.setDspBandLevels(prefs.dspBandLevelsMb)
+            if (prefs.eqPresetName == "Custom" || prefs.dspBandLevelsMb.any { it != 0 }) {
+                audioEffectManager.setDspBandLevels(prefs.dspBandLevelsMb, prefs.eqPresetName)
+            }
             audioEffectManager.setStereoWidth(prefs.stereoWidth)
             audioEffectManager.setAutoSwitchByOutput(prefs.autoSwitchDeviceEq)
         }
@@ -802,6 +804,10 @@ class SonicBloomViewModel(
     fun setSleepTimerFadeOut(enabled: Boolean) = playbackController.setSleepTimerFadeOut(enabled)
     fun setSleepTimerAutoBookmark(enabled: Boolean) = playbackController.setSleepTimerAutoBookmark(enabled)
     fun clearPlaybackError() = playbackController.clearError()
+
+    fun reportUiMessage(message: String, isError: Boolean = false) {
+        _events.tryEmit(UiEvent.ShowMessage(message = message, isError = isError))
+    }
 
     fun onAbLoopClick() {
         val notice = playbackController.onAbLoopClick()

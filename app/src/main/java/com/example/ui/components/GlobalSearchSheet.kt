@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -83,6 +85,7 @@ fun GlobalSearchSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
                 .testTag("global_search_sheet"),
@@ -132,7 +135,9 @@ fun GlobalSearchSheet(
                         )
                         TextButton(
                             onClick = onClearRecentQueries,
-                            modifier = Modifier.testTag("global_search_clear_recent")
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("global_search_clear_recent")
                         ) {
                             Text(stringResource(R.string.global_search_clear_recent))
                         }
@@ -187,7 +192,8 @@ fun GlobalSearchSheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(420.dp),
+                        .weight(1f, fill = false)
+                        .heightIn(min = 120.dp, max = 380.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     if (results.tracks.isNotEmpty()) {

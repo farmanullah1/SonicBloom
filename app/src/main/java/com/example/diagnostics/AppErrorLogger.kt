@@ -15,11 +15,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+
+interface ErrorLogWriter {
+    suspend fun logEntry(entry: ErrorLogEntry): Long
+}
 
 object AppErrorLogger {
 
@@ -30,10 +32,10 @@ object AppErrorLogger {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     @Volatile
-    private var appContext: Context? = null
+    private var crashFilesDir: File? = null
 
     @Volatile
-    private var repository: ErrorLogRepository? = null
+    private var errorLogWriter: ErrorLogWriter? = null
 
     @Volatile
     private var crashHandlerInstalled = false
@@ -47,8 +49,8 @@ object AppErrorLogger {
         installCrashHandler: Boolean = true
     ) {
         val cleanContext = context.applicationContext ?: context
-        appContext = cleanContext
-        repository = errorLogRepository
+        crashFilesDir = cleanContext.filesDir
+        errorLogWriter = errorLogRepository
 
         scope.launch {
             promotePendingCrashIfPresent(cleanContext, errorLogRepository)
@@ -97,9 +99,9 @@ object AppErrorLogger {
             errorCodeHint = errorCodeHint,
             likelyCauseOverride = likelyCauseOverride
         )
-        val repo = repository ?: return
+        val writer = errorLogWriter ?: return
         scope.launch {
-            runCatching { repo.logEntry(entry) }
+            runCatching { writer.logEntry(entry) }
         }
     }
 
@@ -120,26 +122,30 @@ object AppErrorLogger {
             errorCodeHint = throwable.javaClass.name
         )
 
-        val ctx = appContext
-        val fallbackFile = ctx?.let { File(it.filesDir, PENDING_CRASH_FILE) }
-        if (fallbackFile != null) {
+        val filesDir = crashFilesDir
+        val fallbackFile = filesDir?.let { File(it, PENDING_CRASH_FILE) }
+        val encoded = runCatching { json.encodeToString(entry) }.getOrNull()
+        if (fallbackFile != null && encoded != null) {
             runCatching {
-                fallbackFile.writeText(json.encodeToString(entry), Charsets.UTF_8)
+                val tmpFile = File(filesDir, "$PENDING_CRASH_FILE.tmp")
+                tmpFile.writeText(encoded, Charsets.UTF_8)
+                if (!tmpFile.renameTo(fallbackFile)) {
+                    fallbackFile.writeText(encoded, Charsets.UTF_8)
+                    runCatching { tmpFile.delete() }
+                }
             }
         }
 
-        val repo = repository
-        if (repo != null) {
-            val persisted = runCatching {
-                runBlocking {
-                    withTimeoutOrNull(750L) {
-                        repo.logEntry(entry)
-                        true
-                    } ?: false
+        val writer = errorLogWriter
+        if (writer != null) {
+            scope.launch {
+                val persisted = runCatching {
+                    writer.logEntry(entry)
+                    true
+                }.getOrDefault(false)
+                if (persisted) {
+                    runCatching { fallbackFile?.delete() }
                 }
-            }.getOrDefault(false)
-            if (persisted) {
-                runCatching { fallbackFile?.delete() }
             }
         }
 

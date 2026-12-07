@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -128,7 +129,7 @@ fun TrackOptionsBottomSheet(
 
             HorizontalDivider(
                 modifier = Modifier.padding(vertical = 8.dp),
-                color = MaterialTheme.colorScheme.outlineVariant
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
             )
 
             SheetActionItem(
@@ -248,6 +249,7 @@ private fun SheetActionItem(
         ),
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .clickable(onClick = onClick)
             .testTag(testTag)
     )
@@ -287,7 +289,7 @@ fun AddToPlaylistDialog(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(180.dp)
+                            .heightIn(max = 200.dp)
                     ) {
                         items(playlists, key = { it.id }) { playlist ->
                             ListItem(
@@ -310,6 +312,7 @@ fun AddToPlaylistDialog(
                                 },
                                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                                 modifier = Modifier
+                                    .heightIn(min = 48.dp)
                                     .clickable {
                                         onSelectPlaylist(playlist.id)
                                         onDismiss()
@@ -337,7 +340,9 @@ fun AddToPlaylistDialog(
                 } else {
                     TextButton(
                         onClick = { showNewField = true },
-                        modifier = Modifier.testTag("show_new_playlist_field")
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("show_new_playlist_field")
                     ) {
                         Icon(Icons.Filled.Add, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
@@ -354,14 +359,19 @@ fun AddToPlaylistDialog(
                         onCreateAndAdd(trimmed)
                         onDismiss()
                     },
-                    modifier = Modifier.testTag("confirm_create_and_add_playlist")
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("confirm_create_and_add_playlist")
                 ) {
                     Text(stringResource(R.string.action_save))
                 }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.minimumInteractiveComponentSize()
+            ) {
                 Text(stringResource(R.string.action_cancel))
             }
         }
@@ -397,13 +407,14 @@ fun MultiTrackPickerDialog(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(300.dp)
+                        .heightIn(max = 300.dp)
                 ) {
                     items(candidates, key = { it.id }) { track ->
                         val checked = selectedIds.contains(track.id)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 48.dp)
                                 .clickable {
                                     if (checked) selectedIds.remove(track.id)
                                     else selectedIds.add(track.id)
@@ -448,14 +459,19 @@ fun MultiTrackPickerDialog(
                         onAddSelected(selectedIds.toList())
                         onDismiss()
                     },
-                    modifier = Modifier.testTag("confirm_batch_add_tracks")
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("confirm_batch_add_tracks")
                 ) {
                     Text("Add (${selectedIds.size})")
                 }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.minimumInteractiveComponentSize()
+            ) {
                 Text(stringResource(R.string.action_cancel))
             }
         }
@@ -609,11 +625,16 @@ fun TrackDetailsDialog(
                                 },
                                 modifier = Modifier
                                     .weight(1f)
+                                    .minimumInteractiveComponentSize()
                                     .testTag("track_details_choose_art_button")
                             ) {
                                 Icon(Icons.Filled.Image, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text(stringResource(R.string.action_choose_artwork), maxLines = 1)
+                                Text(
+                                    text = stringResource(R.string.action_choose_artwork),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                             if (track.hasCustomArtwork && onResetCustomArt != null) {
                                 TextButton(
@@ -621,7 +642,9 @@ fun TrackDetailsDialog(
                                         onResetCustomArt()
                                         onDismiss()
                                     },
-                                    modifier = Modifier.testTag("track_details_reset_art_button")
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("track_details_reset_art_button")
                                 ) {
                                     Text(
                                         text = stringResource(R.string.action_reset_artwork),
@@ -732,7 +755,9 @@ fun TrackDetailsDialog(
                                         }
                                         customMoodText = ""
                                     },
-                                    modifier = Modifier.testTag("track_mood_add_button")
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("track_mood_add_button")
                                 ) {
                                     Text("Add")
                                 }
@@ -765,7 +790,9 @@ fun TrackDetailsDialog(
                         }
                         onDismiss()
                     },
-                    modifier = Modifier.testTag("track_details_save_tags_button")
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("track_details_save_tags_button")
                 ) {
                     Text(stringResource(R.string.action_save))
                 }
@@ -780,7 +807,9 @@ fun TrackDetailsDialog(
                                 onResetMetadataOverride()
                                 onDismiss()
                             },
-                            modifier = Modifier.testTag("track_details_reset_tags_button")
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("track_details_reset_tags_button")
                         ) {
                             Text(
                                 text = stringResource(R.string.action_reset_tags),
@@ -791,12 +820,17 @@ fun TrackDetailsDialog(
                     if (onSaveExtendedTags != null || onSaveMetadataOverride != null) {
                         TextButton(
                             onClick = { isEditing = true },
-                            modifier = Modifier.testTag("track_details_edit_tags_button")
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("track_details_edit_tags_button")
                         ) {
                             Text(stringResource(R.string.action_edit_tags))
                         }
                     }
-                    TextButton(onClick = onDismiss) {
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
                         Text("Done")
                     }
                 }
@@ -804,7 +838,10 @@ fun TrackDetailsDialog(
         },
         dismissButton = {
             if (isEditing) {
-                TextButton(onClick = { isEditing = false }) {
+                TextButton(
+                    onClick = { isEditing = false },
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
                     Text(stringResource(R.string.action_cancel))
                 }
             }
@@ -877,13 +914,18 @@ fun PlaylistNameDialog(
                     onConfirm(trimmed)
                     onDismiss()
                 },
-                modifier = Modifier.testTag("playlist_name_confirm")
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("playlist_name_confirm")
             ) {
                 Text(stringResource(R.string.action_save))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.minimumInteractiveComponentSize()
+            ) {
                 Text(stringResource(R.string.action_cancel))
             }
         }

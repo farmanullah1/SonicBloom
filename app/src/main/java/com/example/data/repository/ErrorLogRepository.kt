@@ -23,10 +23,13 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+import com.example.diagnostics.ErrorLogWriter
+
 class ErrorLogRepository(
-    private val context: Context,
+    context: Context,
     private val dao: SonicBloomDao
-) {
+) : ErrorLogWriter {
+    private val appContext: Context = context.applicationContext ?: context
     private val json = Json { ignoreUnknownKeys = true }
 
     val errorLogs: Flow<List<ErrorLogEntry>> = dao.observeErrorLogs().map { entities ->
@@ -37,7 +40,7 @@ class ErrorLogRepository(
         dao.getAllErrorLogsSnapshot().map { it.toDomain() }
     }
 
-    suspend fun logEntry(entry: ErrorLogEntry): Long = withContext(Dispatchers.IO) {
+    override suspend fun logEntry(entry: ErrorLogEntry): Long = withContext(Dispatchers.IO) {
         val redacted = PrivacyRedactor.redactEntry(entry)
         val rowId = dao.insertErrorLog(redacted.toEntity())
         enforceRetention(nowMs = redacted.timestampMs)
@@ -80,7 +83,7 @@ class ErrorLogRepository(
                 ErrorLogExportFormat.JSON -> ErrorLogExportCodec.encodeJson(entries)
                 ErrorLogExportFormat.TEXT -> ErrorLogExportCodec.encodePlainText(entries)
             }
-            context.contentResolver.openOutputStream(uri)?.use { stream ->
+            appContext.contentResolver.openOutputStream(uri)?.use { stream ->
                 stream.write(content.toByteArray(Charsets.UTF_8))
                 stream.flush()
             } ?: error("Unable to open destination file stream.")
@@ -92,7 +95,7 @@ class ErrorLogRepository(
         format: ErrorLogExportFormat
     ): Result<Uri> = withContext(Dispatchers.IO) {
         runCatching {
-            val shareDir = File(context.cacheDir, SHARED_LOGS_DIR).apply { mkdirs() }
+            val shareDir = File(appContext.cacheDir, SHARED_LOGS_DIR).apply { mkdirs() }
             shareDir.listFiles()?.forEach { old -> old.delete() }
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val outFile = File(shareDir, "sonicbloom_diagnostics_$stamp.${format.extension}")
@@ -102,8 +105,8 @@ class ErrorLogRepository(
             }
             outFile.writeText(content, Charsets.UTF_8)
             FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
+                appContext,
+                "${appContext.packageName}.fileprovider",
                 outFile
             )
         }

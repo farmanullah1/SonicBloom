@@ -19,3 +19,10 @@
 # Keep AndroidX FileProvider & Diagnostics models/codecs
 -keep class androidx.core.content.FileProvider { *; }
 -keep class com.example.diagnostics.** { *; }
+
+# Keep DataStore protobufs and Coroutines Main dispatcher
+-keep class androidx.datastore.** { *; }
+-dontwarn androidx.datastore.**
+-keepclassmembers class * implements androidx.datastore.core.Serializer { *; }
+-keep class kotlinx.coroutines.** { *; }
+-dontwarn kotlinx.coroutines.**

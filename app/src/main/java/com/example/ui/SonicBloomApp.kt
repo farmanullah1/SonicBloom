@@ -9,8 +9,6 @@ import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -100,7 +98,6 @@ private data class TopNavItem<T : Any>(
     val testTag: String
 )
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun SonicBloomApp(
     viewModel: SonicBloomViewModel,
@@ -240,6 +237,13 @@ fun SonicBloomApp(
                 message = err,
                 duration = SnackbarDuration.Short
             )
+            viewModel.clearPlaybackError()
+        }
+    }
+
+    LaunchedEffect(playbackState.currentTrack == null) {
+        if (playbackState.currentTrack == null) {
+            showNowPlaying = false
         }
     }
 
@@ -328,106 +332,57 @@ fun SonicBloomApp(
     }
 
     CompositionLocalProvider(LocalReduceMotion provides effectiveReduceMotion) {
-        SharedTransitionLayout {
-            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val useRail = maxWidth >= 600.dp
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val useRail = maxWidth >= 600.dp
 
-                Scaffold(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    contentColor = MaterialTheme.colorScheme.onBackground,
-                    contentWindowInsets = WindowInsets.safeDrawing,
-                    snackbarHost = {
-                        SnackbarHost(hostState = snackbarHostState) { data ->
-                            Snackbar(
-                                snackbarData = data,
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                actionColor = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    },
-                    bottomBar = {
-                        if (!useRail) {
-                            Column {
-                                AnimatedVisibility(
-                                    visible = playbackState.currentTrack != null && !showNowPlaying,
-                                    enter = sheetSlideEnter,
-                                    exit = sheetSlideExit
-                                ) {
-                                    MiniPlayerBar(
-                                        playbackState = playbackState,
-                                        onOpenNowPlaying = { showNowPlaying = true },
-                                        onTogglePlayPause = viewModel::togglePlayPause,
-                                        onSkipNext = viewModel::skipNext,
-                                        onToggleFavorite = viewModel::toggleFavorite,
-                                        dynamicColors = dynamicColors,
-                                        onSkipPrevious = viewModel::skipPrevious,
-                                        sharedTransitionScope = this@SharedTransitionLayout,
-                                        animatedVisibilityScope = this,
-                                        onSeekTo = viewModel::seekTo
-                                    )
-                                }
-                                HorizontalDivider(
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-                                    thickness = 1.dp
-                                )
-                                NavigationBar(
-                                    containerColor = MaterialTheme.colorScheme.surface,
-                                    contentColor = MaterialTheme.colorScheme.onSurface,
-                                    windowInsets = WindowInsets.navigationBars,
-                                    tonalElevation = 0.dp
-                                ) {
-                                    topLevelItems.forEach { item ->
-                                        val selected = currentDestination?.hierarchy?.any {
-                                            it.hasRoute(item.route::class)
-                                        } == true
-                                        NavigationBarItem(
-                                            selected = selected,
-                                            onClick = { navigateTopLevel(item.route) },
-                                            icon = {
-                                                Icon(
-                                                    imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                                    contentDescription = stringResource(item.labelRes)
-                                                )
-                                            },
-                                            label = {
-                                                Text(
-                                                    text = stringResource(item.labelRes),
-                                                    maxLines = 1,
-                                                    softWrap = false
-                                                )
-                                            },
-                                            colors = NavigationBarItemDefaults.colors(
-                                                selectedIconColor = MaterialTheme.colorScheme.primary,
-                                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                                            ),
-                                            modifier = Modifier.testTag(item.testTag)
-                                        )
-                                    }
-                                }
-                            }
-                        }
+            Scaffold(
+                containerColor = MaterialTheme.colorScheme.background,
+                contentColor = MaterialTheme.colorScheme.onBackground,
+                contentWindowInsets = WindowInsets.safeDrawing,
+                snackbarHost = {
+                    SnackbarHost(hostState = snackbarHostState) { data ->
+                        Snackbar(
+                            snackbarData = data,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            actionColor = MaterialTheme.colorScheme.primary
+                        )
                     }
-                ) { innerPadding ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding)
-                    ) {
-                        if (useRail) {
-                            NavigationRail(
+                },
+                bottomBar = {
+                    if (!useRail) {
+                        Column {
+                            AnimatedVisibility(
+                                visible = playbackState.currentTrack != null && !showNowPlaying,
+                                enter = sheetSlideEnter,
+                                exit = sheetSlideExit
+                            ) {
+                                MiniPlayerBar(
+                                    playbackState = playbackState,
+                                    onOpenNowPlaying = { showNowPlaying = true },
+                                    onTogglePlayPause = viewModel::togglePlayPause,
+                                    onSkipNext = viewModel::skipNext,
+                                    onToggleFavorite = viewModel::toggleFavorite,
+                                    dynamicColors = dynamicColors,
+                                    onSkipPrevious = viewModel::skipPrevious,
+                                    onSeekTo = viewModel::seekTo
+                                )
+                            }
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+                                thickness = 1.dp
+                            )
+                            NavigationBar(
                                 containerColor = MaterialTheme.colorScheme.surface,
                                 contentColor = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.fillMaxHeight()
+                                windowInsets = WindowInsets.navigationBars,
+                                tonalElevation = 0.dp
                             ) {
                                 topLevelItems.forEach { item ->
                                     val selected = currentDestination?.hierarchy?.any {
                                         it.hasRoute(item.route::class)
                                     } == true
-                                    NavigationRailItem(
+                                    NavigationBarItem(
                                         selected = selected,
                                         onClick = { navigateTopLevel(item.route) },
                                         icon = {
@@ -443,7 +398,7 @@ fun SonicBloomApp(
                                                 softWrap = false
                                             )
                                         },
-                                        colors = NavigationRailItemDefaults.colors(
+                                        colors = NavigationBarItemDefaults.colors(
                                             selectedIconColor = MaterialTheme.colorScheme.primary,
                                             selectedTextColor = MaterialTheme.colorScheme.primary,
                                             unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -455,245 +410,283 @@ fun SonicBloomApp(
                                 }
                             }
                         }
+                    }
+                }
+            ) { innerPadding ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    if (useRail) {
+                        NavigationRail(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.fillMaxHeight()
+                        ) {
+                            topLevelItems.forEach { item ->
+                                val selected = currentDestination?.hierarchy?.any {
+                                    it.hasRoute(item.route::class)
+                                } == true
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = { navigateTopLevel(item.route) },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                            contentDescription = stringResource(item.labelRes)
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = stringResource(item.labelRes),
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    },
+                                    colors = NavigationRailItemDefaults.colors(
+                                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                                    ),
+                                    modifier = Modifier.testTag(item.testTag)
+                                )
+                            }
+                        }
+                    }
 
-                        Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                            SonicBloomNavGraph(
-                                navController = navController,
-                                viewModel = viewModel,
-                                libraryState = libraryState,
-                                playbackState = playbackState,
-                                selectedTrackIds = selectedTrackIds,
-                                launchers = launchers,
-                                onNavigateTopLevel = ::navigateTopLevel,
-                                onOpenNowPlaying = { showNowPlaying = true },
-                                onOpenSettings = { showSettingsSheet = true },
-                                onOpenEqualizer = { showEqualizer = true },
-                                onOpenSleepTimer = { showSleepTimer = true },
-                                onOpenInsights = { showInsightsSheet = true },
-                                onOpenDriveMode = { showDriveMode = true },
-                                onOpenGlobalSearch = { showGlobalSearch = true },
-                                onOpenCustomizeHome = { showCustomizeHome = true },
-                                onOpenTrackSheet = { track, pid ->
-                                    sheetTrack = track
-                                    sheetPlaylistId = pid
-                                },
-                                onOpenBatchAddPlaylistDialog = { showBatchAddPlaylistDialog = true },
-                                onOpenBatchTagPool = { pool -> batchTagPool = pool },
-                                onOpenBatchPickerPlaylist = { pid -> batchPickerPlaylistId = pid },
-                                onCreateSmartMix = {
-                                    editingSmartPlaylist = null
-                                    showSmartPlaylistBuilder = true
-                                },
-                                onEditSmartMix = { smart ->
-                                    editingSmartPlaylist = smart
-                                    showSmartPlaylistBuilder = true
-                                },
-                                reduceMotion = effectiveReduceMotion,
-                                modifier = Modifier.fillMaxSize()
-                            )
+                    Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                        SonicBloomNavGraph(
+                            navController = navController,
+                            viewModel = viewModel,
+                            libraryState = libraryState,
+                            playbackState = playbackState,
+                            selectedTrackIds = selectedTrackIds,
+                            launchers = launchers,
+                            onNavigateTopLevel = ::navigateTopLevel,
+                            onOpenNowPlaying = { showNowPlaying = true },
+                            onOpenSettings = { showSettingsSheet = true },
+                            onOpenEqualizer = { showEqualizer = true },
+                            onOpenSleepTimer = { showSleepTimer = true },
+                            onOpenInsights = { showInsightsSheet = true },
+                            onOpenDriveMode = { showDriveMode = true },
+                            onOpenGlobalSearch = { showGlobalSearch = true },
+                            onOpenCustomizeHome = { showCustomizeHome = true },
+                            onOpenTrackSheet = { track, pid ->
+                                sheetTrack = track
+                                sheetPlaylistId = pid
+                            },
+                            onOpenBatchAddPlaylistDialog = { showBatchAddPlaylistDialog = true },
+                            onOpenBatchTagPool = { pool -> batchTagPool = pool },
+                            onOpenBatchPickerPlaylist = { pid -> batchPickerPlaylistId = pid },
+                            onCreateSmartMix = {
+                                editingSmartPlaylist = null
+                                showSmartPlaylistBuilder = true
+                            },
+                            onEditSmartMix = { smart ->
+                                editingSmartPlaylist = smart
+                                showSmartPlaylistBuilder = true
+                            },
+                            reduceMotion = effectiveReduceMotion,
+                            modifier = Modifier.fillMaxSize()
+                        )
 
-                            if (useRail) {
-                                androidx.compose.animation.AnimatedVisibility(
-                                    visible = playbackState.currentTrack != null && !showNowPlaying,
-                                    enter = sheetSlideEnter,
-                                    exit = sheetSlideExit,
-                                    modifier = Modifier.align(Alignment.BottomCenter)
-                                ) {
-                                    MiniPlayerBar(
-                                        playbackState = playbackState,
-                                        onOpenNowPlaying = { showNowPlaying = true },
-                                        onTogglePlayPause = viewModel::togglePlayPause,
-                                        onSkipNext = viewModel::skipNext,
-                                        onToggleFavorite = viewModel::toggleFavorite,
-                                        dynamicColors = dynamicColors,
-                                        onSkipPrevious = viewModel::skipPrevious,
-                                        sharedTransitionScope = this@SharedTransitionLayout,
-                                        animatedVisibilityScope = this,
-                                        onSeekTo = viewModel::seekTo,
-                                        modifier = Modifier
-                                            .navigationBarsPadding()
-                                            .padding(horizontal = 16.dp, vertical = 12.dp)
-                                    )
-                                }
+                        if (useRail) {
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = playbackState.currentTrack != null && !showNowPlaying,
+                                enter = sheetSlideEnter,
+                                exit = sheetSlideExit,
+                                modifier = Modifier.align(Alignment.BottomCenter)
+                            ) {
+                                MiniPlayerBar(
+                                    playbackState = playbackState,
+                                    onOpenNowPlaying = { showNowPlaying = true },
+                                    onTogglePlayPause = viewModel::togglePlayPause,
+                                    onSkipNext = viewModel::skipNext,
+                                    onToggleFavorite = viewModel::toggleFavorite,
+                                    dynamicColors = dynamicColors,
+                                    onSkipPrevious = viewModel::skipPrevious,
+                                    onSeekTo = viewModel::seekTo,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                                )
                             }
                         }
                     }
                 }
-
-                AnimatedVisibility(
-                    visible = showNowPlaying && playbackState.currentTrack != null,
-                    enter = sheetSlideEnter,
-                    exit = sheetSlideExit
-                ) {
-                    NowPlayingScreen(
-                        playbackState = playbackState,
-                        onClose = { showNowPlaying = false },
-                        onTogglePlayPause = viewModel::togglePlayPause,
-                        onSeekTo = viewModel::seekTo,
-                        onSeekRelative = viewModel::seekRelative,
-                        onSkipNext = viewModel::skipNext,
-                        onSkipPrevious = viewModel::skipPrevious,
-                        onToggleShuffle = viewModel::toggleShuffle,
-                        onCycleRepeat = viewModel::cycleRepeatMode,
-                        onToggleFavorite = viewModel::toggleFavorite,
-                        onOpenEqualizer = { showEqualizer = true },
-                        onOpenSleepTimer = { showSleepTimer = true },
-                        onOpenSpeedDialog = { showSpeedDialog = true },
-                        onOpenQueue = { showQueueSheet = true },
-                        onMoreOptions = { track ->
-                            sheetTrack = track
-                            sheetPlaylistId = null
-                        },
-                        onClearError = viewModel::clearPlaybackError,
-                        dynamicColors = dynamicColors,
-                        trackLyrics = currentTrackLyrics,
-                        onImportLyricsFile = launchers.launchLyricsImport,
-                        onClearLyrics = viewModel::clearLyricsForCurrentTrack,
-                        waveform = currentWaveform,
-                        onAbLoopClick = viewModel::onAbLoopClick,
-                        onClearAbLoop = viewModel::clearAbLoop,
-                        keepScreenOn = libraryState.keepScreenOnNowPlaying,
-                        onToggleKeepScreenOn = {
-                            viewModel.setKeepScreenOnNowPlaying(!libraryState.keepScreenOnNowPlaying)
-                        },
-                        onOpenDriveMode = { showDriveMode = true },
-                        onNudgeLyricsOffset = viewModel::nudgeLyricsOffset,
-                        onResetLyricsOffset = viewModel::resetLyricsOffset,
-                        onJumpToQueueIndex = viewModel::jumpToQueueIndex,
-                        artworkStageMode = libraryState.artworkStageMode,
-                        onSelectArtworkStageMode = viewModel::setArtworkStageMode,
-                        liveAudioMeter = liveAudioMeter,
-                        bookmarkCount = currentTrackBookmarks.size,
-                        onOpenBookmarks = { showBookmarksSheet = true },
-                        onOpenLyricsStudio = { showLyricsStudio = true },
-                        onStartOver = viewModel::restartTrackFromBeginning,
-                        onDismissResumePrompt = viewModel::dismissResumePrompt,
-                        sharedTransitionScope = this@SharedTransitionLayout,
-                        animatedVisibilityScope = this,
-                        reduceMotion = effectiveReduceMotion
-                    )
-                }
-
-                AnimatedVisibility(
-                    visible = showDriveMode,
-                    enter = if (effectiveReduceMotion) EnterTransition.None else fadeIn(tween(200)),
-                    exit = if (effectiveReduceMotion) ExitTransition.None else fadeOut(tween(180))
-                ) {
-                    DriveModeScreen(
-                        playbackState = playbackState,
-                        onClose = { showDriveMode = false },
-                        onTogglePlayPause = viewModel::togglePlayPause,
-                        onSkipPrevious = viewModel::skipPrevious,
-                        onSkipNext = viewModel::skipNext,
-                        onToggleFavorite = viewModel::toggleFavorite
-                    )
-                }
             }
-        }
-    }
 
-    SonicBloomModalHost(
-        viewModel = viewModel,
-        navController = navController,
-        libraryState = libraryState,
-        playbackState = playbackState,
-        equalizerState = equalizerState,
-        selectedTrackIds = selectedTrackIds,
-        currentTrackLyrics = currentTrackLyrics,
-        globalSearchQuery = globalSearchQuery,
-        globalSearchResults = globalSearchResults,
-        currentTrackBookmarks = currentTrackBookmarks,
-        duplicateGroups = duplicateGroups,
-        sheetTrack = sheetTrack,
-        sheetPlaylistId = sheetPlaylistId,
-        onDismissTrackSheet = {
-            sheetTrack = null
-            sheetPlaylistId = null
-        },
-        onOpenAddToPlaylistForTrack = { track -> addToPlaylistTrack = track },
-        onShowDetailsForTrack = { track -> detailsTrack = track },
-        addToPlaylistTrack = addToPlaylistTrack,
-        onDismissAddToPlaylist = { addToPlaylistTrack = null },
-        showBatchAddPlaylistDialog = showBatchAddPlaylistDialog,
-        onDismissBatchAddPlaylist = { showBatchAddPlaylistDialog = false },
-        batchTagPool = batchTagPool,
-        onDismissBatchTagPool = { batchTagPool = null },
-        batchPickerPlaylistId = batchPickerPlaylistId,
-        onDismissBatchPicker = { batchPickerPlaylistId = null },
-        detailsTrack = detailsTrack,
-        onDismissDetails = { detailsTrack = null },
-        onChooseCustomArt = launchers.launchPhotoPickerForTrack,
-        showSettingsSheet = showSettingsSheet,
-        onDismissSettings = { showSettingsSheet = false },
-        showEqualizer = showEqualizer,
-        onOpenEqualizer = { showEqualizer = true },
-        onDismissEqualizer = { showEqualizer = false },
-        showSleepTimer = showSleepTimer,
-        onDismissSleepTimer = { showSleepTimer = false },
-        showSpeedDialog = showSpeedDialog,
-        onDismissSpeedDialog = { showSpeedDialog = false },
-        showQueueSheet = showQueueSheet,
-        onDismissQueueSheet = { showQueueSheet = false },
-        showInsightsSheet = showInsightsSheet,
-        onDismissInsightsSheet = { showInsightsSheet = false },
-        showGlobalSearch = showGlobalSearch,
-        onDismissGlobalSearch = { showGlobalSearch = false },
-        showBookmarksSheet = showBookmarksSheet,
-        onDismissBookmarksSheet = { showBookmarksSheet = false },
-        showDuplicateFinder = showDuplicateFinder,
-        onOpenDuplicateFinder = { showDuplicateFinder = true },
-        onDismissDuplicateFinder = { showDuplicateFinder = false },
-        showCustomizeHome = showCustomizeHome,
-        onOpenCustomizeHome = { showCustomizeHome = true },
-        onDismissCustomizeHome = { showCustomizeHome = false },
-        showSmartPlaylistBuilder = showSmartPlaylistBuilder,
-        editingSmartPlaylist = editingSmartPlaylist,
-        onDismissSmartPlaylistBuilder = {
-            showSmartPlaylistBuilder = false
-            editingSmartPlaylist = null
-        },
-        showLyricsStudio = showLyricsStudio,
-        onDismissLyricsStudio = { showLyricsStudio = false },
-        onLaunchImport = launchers.launchImport,
-        onLaunchImportFolder = launchers.launchImportFolder,
-        onLaunchJsonBackupExport = launchers.launchJsonBackupExport,
-        onLaunchJsonBackupImport = launchers.launchJsonBackupImport,
-        onLaunchLrcExport = launchers.launchLrcExport,
-        showErrorLogSheet = showErrorLogSheet,
-        onOpenErrorLog = {
-            viewModel.recordBreadcrumb("Opened Diagnostics & Error Log")
-            showErrorLogSheet = true
-        },
-        onDismissErrorLog = { showErrorLogSheet = false },
-        onShareErrorLogs = { entries, format ->
-            viewModel.prepareShareErrorLogUri(entries, format) { shareUri, fmt ->
-                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = fmt.mimeType
-                    putExtra(Intent.EXTRA_STREAM, shareUri)
-                    putExtra(Intent.EXTRA_SUBJECT, "SonicBloom Offline Diagnostics (${entries.size} entry)")
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-                val chooser = Intent.createChooser(shareIntent, "Share Redacted Diagnostics")
-                runCatching { context.startActivity(chooser) }
-            }
-        },
-        onExportErrorLogs = launchers.launchErrorLogExport,
-        onCopyErrorLogs = { entries ->
-            val report = viewModel.formatErrorLogsForClipboard(entries)
-            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            clipboard?.setPrimaryClip(ClipData.newPlainText("SonicBloom Diagnostics", report))
-            uiScope.launch {
-                snackbarHostState.currentSnackbarData?.dismiss()
-                snackbarHostState.showSnackbar(context.getString(R.string.error_log_copied_toast))
-            }
-        },
-        onDeleteDuplicateTracks = { selected ->
-            viewModel.deleteDuplicateTracks(selected) { pendingIntent ->
-                launchers.launchMediaStoreDelete(
-                    pendingIntent.intentSender,
-                    selected.count { !it.isImported }
+            AnimatedVisibility(
+                visible = showNowPlaying && playbackState.currentTrack != null,
+                enter = sheetSlideEnter,
+                exit = sheetSlideExit
+            ) {
+                NowPlayingScreen(
+                    playbackState = playbackState,
+                    onClose = { showNowPlaying = false },
+                    onTogglePlayPause = viewModel::togglePlayPause,
+                    onSeekTo = viewModel::seekTo,
+                    onSeekRelative = viewModel::seekRelative,
+                    onSkipNext = viewModel::skipNext,
+                    onSkipPrevious = viewModel::skipPrevious,
+                    onToggleShuffle = viewModel::toggleShuffle,
+                    onCycleRepeat = viewModel::cycleRepeatMode,
+                    onToggleFavorite = viewModel::toggleFavorite,
+                    onOpenEqualizer = { showEqualizer = true },
+                    onOpenSleepTimer = { showSleepTimer = true },
+                    onOpenSpeedDialog = { showSpeedDialog = true },
+                    onOpenQueue = { showQueueSheet = true },
+                    onMoreOptions = { track ->
+                        sheetTrack = track
+                        sheetPlaylistId = null
+                    },
+                    onClearError = viewModel::clearPlaybackError,
+                    dynamicColors = dynamicColors,
+                    trackLyrics = currentTrackLyrics,
+                    onImportLyricsFile = launchers.launchLyricsImport,
+                    onClearLyrics = viewModel::clearLyricsForCurrentTrack,
+                    waveform = currentWaveform,
+                    onAbLoopClick = viewModel::onAbLoopClick,
+                    onClearAbLoop = viewModel::clearAbLoop,
+                    keepScreenOn = libraryState.keepScreenOnNowPlaying,
+                    onToggleKeepScreenOn = {
+                        viewModel.setKeepScreenOnNowPlaying(!libraryState.keepScreenOnNowPlaying)
+                    },
+                    onOpenDriveMode = { showDriveMode = true },
+                    onNudgeLyricsOffset = viewModel::nudgeLyricsOffset,
+                    onResetLyricsOffset = viewModel::resetLyricsOffset,
+                    onJumpToQueueIndex = viewModel::jumpToQueueIndex,
+                    artworkStageMode = libraryState.artworkStageMode,
+                    onSelectArtworkStageMode = viewModel::setArtworkStageMode,
+                    liveAudioMeter = liveAudioMeter,
+                    bookmarkCount = currentTrackBookmarks.size,
+                    onOpenBookmarks = { showBookmarksSheet = true },
+                    onOpenLyricsStudio = { showLyricsStudio = true },
+                    onStartOver = viewModel::restartTrackFromBeginning,
+                    onDismissResumePrompt = viewModel::dismissResumePrompt,
+                    reduceMotion = effectiveReduceMotion
                 )
             }
+
+            AnimatedVisibility(
+                visible = showDriveMode,
+                enter = if (effectiveReduceMotion) EnterTransition.None else fadeIn(tween(200)),
+                exit = if (effectiveReduceMotion) ExitTransition.None else fadeOut(tween(180))
+            ) {
+                DriveModeScreen(
+                    playbackState = playbackState,
+                    onClose = { showDriveMode = false },
+                    onTogglePlayPause = viewModel::togglePlayPause,
+                    onSkipPrevious = viewModel::skipPrevious,
+                    onSkipNext = viewModel::skipNext,
+                    onToggleFavorite = viewModel::toggleFavorite
+                )
+            }
+        SonicBloomModalHost(
+            viewModel = viewModel,
+            navController = navController,
+            libraryState = libraryState,
+            playbackState = playbackState,
+            equalizerState = equalizerState,
+            selectedTrackIds = selectedTrackIds,
+            currentTrackLyrics = currentTrackLyrics,
+            globalSearchQuery = globalSearchQuery,
+            globalSearchResults = globalSearchResults,
+            currentTrackBookmarks = currentTrackBookmarks,
+            duplicateGroups = duplicateGroups,
+            sheetTrack = sheetTrack,
+            sheetPlaylistId = sheetPlaylistId,
+            onDismissTrackSheet = {
+                sheetTrack = null
+                sheetPlaylistId = null
+            },
+            onOpenAddToPlaylistForTrack = { track -> addToPlaylistTrack = track },
+            onShowDetailsForTrack = { track -> detailsTrack = track },
+            addToPlaylistTrack = addToPlaylistTrack,
+            onDismissAddToPlaylist = { addToPlaylistTrack = null },
+            showBatchAddPlaylistDialog = showBatchAddPlaylistDialog,
+            onDismissBatchAddPlaylist = { showBatchAddPlaylistDialog = false },
+            batchTagPool = batchTagPool,
+            onDismissBatchTagPool = { batchTagPool = null },
+            batchPickerPlaylistId = batchPickerPlaylistId,
+            onDismissBatchPicker = { batchPickerPlaylistId = null },
+            detailsTrack = detailsTrack,
+            onDismissDetails = { detailsTrack = null },
+            onChooseCustomArt = launchers.launchPhotoPickerForTrack,
+            showSettingsSheet = showSettingsSheet,
+            onDismissSettings = { showSettingsSheet = false },
+            showEqualizer = showEqualizer,
+            onOpenEqualizer = { showEqualizer = true },
+            onDismissEqualizer = { showEqualizer = false },
+            showSleepTimer = showSleepTimer,
+            onDismissSleepTimer = { showSleepTimer = false },
+            showSpeedDialog = showSpeedDialog,
+            onDismissSpeedDialog = { showSpeedDialog = false },
+            showQueueSheet = showQueueSheet,
+            onDismissQueueSheet = { showQueueSheet = false },
+            showInsightsSheet = showInsightsSheet,
+            onDismissInsightsSheet = { showInsightsSheet = false },
+            showGlobalSearch = showGlobalSearch,
+            onDismissGlobalSearch = { showGlobalSearch = false },
+            showBookmarksSheet = showBookmarksSheet,
+            onDismissBookmarksSheet = { showBookmarksSheet = false },
+            showDuplicateFinder = showDuplicateFinder,
+            onOpenDuplicateFinder = { showDuplicateFinder = true },
+            onDismissDuplicateFinder = { showDuplicateFinder = false },
+            showCustomizeHome = showCustomizeHome,
+            onOpenCustomizeHome = { showCustomizeHome = true },
+            onDismissCustomizeHome = { showCustomizeHome = false },
+            showSmartPlaylistBuilder = showSmartPlaylistBuilder,
+            editingSmartPlaylist = editingSmartPlaylist,
+            onDismissSmartPlaylistBuilder = {
+                showSmartPlaylistBuilder = false
+                editingSmartPlaylist = null
+            },
+            showLyricsStudio = showLyricsStudio,
+            onDismissLyricsStudio = { showLyricsStudio = false },
+            onLaunchImport = launchers.launchImport,
+            onLaunchImportFolder = launchers.launchImportFolder,
+            onLaunchJsonBackupExport = launchers.launchJsonBackupExport,
+            onLaunchJsonBackupImport = launchers.launchJsonBackupImport,
+            onLaunchLrcExport = launchers.launchLrcExport,
+            showErrorLogSheet = showErrorLogSheet,
+            onOpenErrorLog = {
+                viewModel.recordBreadcrumb("Opened Diagnostics & Error Log")
+                showErrorLogSheet = true
+            },
+            onDismissErrorLog = { showErrorLogSheet = false },
+            onShareErrorLogs = { entries, format ->
+                viewModel.prepareShareErrorLogUri(entries, format) { shareUri, fmt ->
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = fmt.mimeType
+                        putExtra(Intent.EXTRA_STREAM, shareUri)
+                        putExtra(Intent.EXTRA_SUBJECT, "SonicBloom Offline Diagnostics (${entries.size} entry)")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    val chooser = Intent.createChooser(shareIntent, "Share Redacted Diagnostics")
+                    runCatching { context.startActivity(chooser) }
+                }
+            },
+            onExportErrorLogs = launchers.launchErrorLogExport,
+            onCopyErrorLogs = { entries ->
+                val report = viewModel.formatErrorLogsForClipboard(entries)
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                clipboard?.setPrimaryClip(ClipData.newPlainText("SonicBloom Diagnostics", report))
+                uiScope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(context.getString(R.string.error_log_copied_toast))
+                }
+            },
+            onDeleteDuplicateTracks = { selected ->
+                viewModel.deleteDuplicateTracks(selected) { pendingIntent ->
+                    launchers.launchMediaStoreDelete(
+                        pendingIntent.intentSender,
+                        selected.count { !it.isImported }
+                    )
+                }
+            }
+        )
         }
-    )
+    }
 }

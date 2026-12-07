@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -92,6 +93,7 @@ fun TrackBookmarksSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
                 .testTag("bookmarks_sheet"),
@@ -148,11 +150,15 @@ fun TrackBookmarksSheet(
                 ) {
                     Icon(Icons.Filled.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(formatDurationMs(currentPositionMs), maxLines = 1)
+                    Text(
+                        text = formatDurationMs(currentPositionMs),
+                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                        maxLines = 1
+                    )
                 }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
 
             if (bookmarks.isEmpty()) {
                 StudioEmptyState(
@@ -170,7 +176,8 @@ fun TrackBookmarksSheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(300.dp),
+                        .weight(1f, fill = false)
+                        .heightIn(min = 100.dp, max = 300.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     items(bookmarks, key = { it.id }) { bm ->
@@ -179,7 +186,7 @@ fun TrackBookmarksSheet(
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
                                 .clip(RoundedCornerShape(14.dp))
                                 .clickable {
                                     onSeekToBookmark(bm.positionMs)
@@ -199,7 +206,7 @@ fun TrackBookmarksSheet(
                                 ) {
                                     Text(
                                         text = formatDurationMs(bm.positionMs),
-                                        style = MaterialTheme.typography.labelMedium,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                     )
@@ -319,13 +326,18 @@ fun BatchTagEditorDialog(
                     )
                     onDismiss()
                 },
-                modifier = Modifier.testTag("batch_tag_apply_button")
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("batch_tag_apply_button")
             ) {
                 Text(stringResource(R.string.action_save))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.minimumInteractiveComponentSize()
+            ) {
                 Text(stringResource(R.string.action_cancel))
             }
         }
@@ -476,7 +488,7 @@ fun DuplicateTracksSheet(
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
                                 .testTag("duplicate_group_$idx")
                         ) {
                             Column(
@@ -676,7 +688,9 @@ fun DuplicateTracksSheet(
                         onDeleteDuplicateTracks(selectedTracks)
                         selectedTrackIds = emptySet()
                     },
-                    modifier = Modifier.testTag("duplicate_delete_confirm_button")
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("duplicate_delete_confirm_button")
                 ) {
                     Text(
                         text = stringResource(R.string.action_delete),
@@ -685,7 +699,10 @@ fun DuplicateTracksSheet(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) {
+                TextButton(
+                    onClick = { showDeleteConfirm = false },
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
                     Text(stringResource(R.string.action_cancel))
                 }
             },

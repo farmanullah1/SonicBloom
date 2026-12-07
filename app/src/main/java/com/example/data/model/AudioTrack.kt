@@ -1,5 +1,6 @@
 package com.example.data.model
 
+import androidx.annotation.Keep
 import androidx.compose.ui.graphics.Color
 import kotlinx.serialization.Serializable
 
@@ -160,6 +161,7 @@ data class PlaylistInfo(
     val coverArtUri: String?
 )
 
+@Keep
 @Serializable
 enum class SmartPlaylistType {
     LIKED,
@@ -309,6 +311,7 @@ data class DeviceEqProfile(
     val monoDownmix: Boolean = false
 )
 
+@Keep
 @Serializable
 enum class SmartRuleField(val label: String) {
     RATING_AT_LEAST("Min Star Rating"),

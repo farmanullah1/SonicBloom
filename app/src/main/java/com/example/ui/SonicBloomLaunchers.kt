@@ -241,6 +241,9 @@ internal fun rememberSonicBloomLaunchers(
             },
             launchLyricsImport = {
                 runCatching { lyricsImportLauncher.launch(arrayOf("*/*")) }
+                    .onFailure {
+                        viewModel.reportUiMessage("No file picker available to import lyrics.", isError = true)
+                    }
             },
             launchM3uImport = {
                 runCatching {
@@ -252,6 +255,8 @@ internal fun rememberSonicBloomLaunchers(
                             "*/*"
                         )
                     )
+                }.onFailure {
+                    viewModel.reportUiMessage("No file picker available to import playlists.", isError = true)
                 }
             },
             launchM3uExport = { name, tracks ->
@@ -261,7 +266,10 @@ internal fun rememberSonicBloomLaunchers(
                         .trim()
                         .ifEmpty { "playlist" }
                     runCatching { m3uExportLauncher.launch("$sanitized.m3u") }
-                        .onFailure { pendingExportPayload = null }
+                        .onFailure {
+                            pendingExportPayload = null
+                            viewModel.reportUiMessage("Could not open save dialog for playlist.", isError = true)
+                        }
                 }
             },
             launchPhotoPickerForTrack = { track ->
@@ -270,13 +278,22 @@ internal fun rememberSonicBloomLaunchers(
                     photoPickerLauncher.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                     )
-                }.onFailure { pendingCustomArtTracks = emptyList() }
+                }.onFailure {
+                    pendingCustomArtTracks = emptyList()
+                    viewModel.reportUiMessage("Photo picker is unavailable on this device.", isError = true)
+                }
             },
             launchJsonBackupExport = {
                 runCatching { jsonBackupExportLauncher.launch("sonicbloom_backup.json") }
+                    .onFailure {
+                        viewModel.reportUiMessage("Could not open backup export dialog.", isError = true)
+                    }
             },
             launchJsonBackupImport = {
                 runCatching { jsonBackupImportLauncher.launch(arrayOf("application/json", "*/*")) }
+                    .onFailure {
+                        viewModel.reportUiMessage("Could not open backup file picker.", isError = true)
+                    }
             },
             launchLrcExport = { title, rawLrc ->
                 pendingLyricsExportPayload = title to rawLrc
@@ -284,7 +301,10 @@ internal fun rememberSonicBloomLaunchers(
                     .trim()
                     .ifEmpty { "lyrics" }
                 runCatching { lrcExportLauncher.launch("$sanitized.lrc") }
-                    .onFailure { pendingLyricsExportPayload = null }
+                    .onFailure {
+                        pendingLyricsExportPayload = null
+                        viewModel.reportUiMessage("Could not open save dialog for lyrics.", isError = true)
+                    }
             },
             launchErrorLogExport = { entries, format ->
                 pendingErrorLogExportPayload = entries to format
@@ -294,13 +314,19 @@ internal fun rememberSonicBloomLaunchers(
                         ErrorLogExportFormat.JSON -> errorLogJsonExportLauncher.launch(fileName)
                         ErrorLogExportFormat.TEXT -> errorLogTextExportLauncher.launch(fileName)
                     }
-                }.onFailure { pendingErrorLogExportPayload = null }
+                }.onFailure {
+                    pendingErrorLogExportPayload = null
+                    viewModel.reportUiMessage("Could not open save dialog for diagnostics.", isError = true)
+                }
             },
             launchMediaStoreDelete = { intentSender, count ->
                 pendingMediaStoreDeleteCount = count
                 runCatching {
                     mediaStoreDeleteLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
-                }.onFailure { pendingMediaStoreDeleteCount = 0 }
+                }.onFailure {
+                    pendingMediaStoreDeleteCount = 0
+                    viewModel.reportUiMessage("Could not launch system confirmation dialog.", isError = true)
+                }
             }
         )
     }

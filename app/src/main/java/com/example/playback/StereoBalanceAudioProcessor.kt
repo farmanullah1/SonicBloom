@@ -47,8 +47,16 @@ class StereoBalanceAudioProcessor(
         }
 
         fun process(input: Double, c: BiquadCoefficients): Double {
+            if (!input.isFinite()) {
+                reset()
+                return 0.0
+            }
             if (c.isUnity) return input
             val y = c.b0 * input + c.b1 * x1 + c.b2 * x2 - c.a1 * y1 - c.a2 * y2
+            if (!y.isFinite()) {
+                reset()
+                return input.coerceIn(-1.5, 1.5)
+            }
             x2 = x1
             x1 = input
             y2 = y1
@@ -76,6 +84,9 @@ class StereoBalanceAudioProcessor(
     private var configuredSampleRateHz: Int = 44100
 
     @Volatile
+    private var dspEqEnabled: Boolean = true
+
+    @Volatile
     private var bandCoefficients: Array<BiquadCoefficients> =
         Array(STUDIO_10_BAND_FREQS_HZ.size) { UNITY_COEFFS }
 
@@ -90,13 +101,13 @@ class StereoBalanceAudioProcessor(
     fun sharedMeterReference(): AtomicReference<AudioMeterSnapshot> = meterSnapshotRef
 
     fun setBalance(value: Float) {
-        balance = value.coerceIn(-1.0f, 1.0f)
+        balance = value.takeIf { it.isFinite() }?.coerceIn(-1.0f, 1.0f) ?: 0.0f
     }
 
     fun getBalance(): Float = balance
 
     fun setPreampDb(gainDb: Float) {
-        preampDb = gainDb.coerceIn(-12.0f, 12.0f)
+        preampDb = gainDb.takeIf { it.isFinite() }?.coerceIn(-12.0f, 12.0f) ?: 0.0f
     }
 
     fun getPreampDb(): Float = preampDb
@@ -108,7 +119,7 @@ class StereoBalanceAudioProcessor(
     fun isMonoDownmix(): Boolean = monoDownmix
 
     fun setStereoWidth(width: Float) {
-        stereoWidth = width.coerceIn(0.0f, 2.0f)
+        stereoWidth = width.takeIf { it.isFinite() }?.coerceIn(0.0f, 2.0f) ?: 1.0f
     }
 
     fun getStereoWidth(): Float = stereoWidth
@@ -120,6 +131,17 @@ class StereoBalanceAudioProcessor(
         dspBandLevelsMb = normalized
         recomputeAllCoefficients(configuredSampleRateHz, normalized)
     }
+
+    fun setDspEqEnabled(enabled: Boolean) {
+        if (dspEqEnabled != enabled) {
+            dspEqEnabled = enabled
+            if (!enabled) {
+                resetFilterStates()
+            }
+        }
+    }
+
+    fun isDspEqEnabled(): Boolean = dspEqEnabled
 
     fun getDspBandLevelsMb(): List<Int> = dspBandLevelsMb.toList()
 
@@ -179,7 +201,7 @@ class StereoBalanceAudioProcessor(
         val isMono = monoDownmix
         val width = stereoWidth
         val coeffs = bandCoefficients
-        val hasActiveEq = coeffs.any { !it.isUnity }
+        val hasActiveEq = dspEqEnabled && coeffs.any { !it.isUnity }
         val (leftGain, rightGain) = computeChannelGains(currentBalance)
 
         val channels = outputAudioFormat.channelCount
@@ -257,8 +279,8 @@ class StereoBalanceAudioProcessor(
         } else if (isFloat) {
             if (channels == 2) {
                 while (inputBuffer.remaining() >= 8) {
-                    var sampleL = inputBuffer.float
-                    var sampleR = inputBuffer.float
+                    var sampleL = inputBuffer.float.takeIf { it.isFinite() } ?: 0f
+                    var sampleR = inputBuffer.float.takeIf { it.isFinite() } ?: 0f
                     if (hasActiveEq) {
                         var eqL = sampleL.toDouble()
                         var eqR = sampleR.toDouble()
@@ -293,7 +315,7 @@ class StereoBalanceAudioProcessor(
                 }
             } else {
                 while (inputBuffer.remaining() >= 4) {
-                    var rawM = inputBuffer.float
+                    var rawM = inputBuffer.float.takeIf { it.isFinite() } ?: 0f
                     if (hasActiveEq) {
                         var eqM = rawM.toDouble()
                         for (b in coeffs.indices) {
@@ -324,15 +346,18 @@ class StereoBalanceAudioProcessor(
         outBuffer.flip()
 
         if (frameCount > 0 && isMeterPublisher) {
-            val rmsL = sqrt(sumLeftSq / frameCount).toFloat().coerceIn(0f, 1f)
-            val rmsR = sqrt(sumRightSq / frameCount).toFloat().coerceIn(0f, 1f)
+            val rmsL = sqrt(sumLeftSq / frameCount).toFloat().takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+            val rmsR = sqrt(sumRightSq / frameCount).toFloat().takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
             val prev = meterSnapshotRef.get()
-            val smoothL = (prev.leftLevel * 0.45f + (rmsL * 1.85f).coerceIn(0f, 1f) * 0.55f).coerceIn(0f, 1f)
-            val smoothR = (prev.rightLevel * 0.45f + (rmsR * 1.85f).coerceIn(0f, 1f) * 0.55f).coerceIn(0f, 1f)
+            val prevLeft = prev.leftLevel.takeIf { it.isFinite() } ?: 0f
+            val prevRight = prev.rightLevel.takeIf { it.isFinite() } ?: 0f
+            val smoothL = (prevLeft * 0.45f + (rmsL * 1.85f).coerceIn(0f, 1f) * 0.55f).coerceIn(0f, 1f)
+            val smoothR = (prevRight * 0.45f + (rmsR * 1.85f).coerceIn(0f, 1f) * 0.55f).coerceIn(0f, 1f)
             val bands = List(16) { idx ->
                 val rawBand = if (bandCounts[idx] > 0) (bandAccum[idx] / bandCounts[idx]) * 2.2f else 0f
-                val prevVal = prev.spectrumBands.getOrElse(idx) { 0f }
-                (prevVal * 0.4f + rawBand.coerceIn(0f, 1f) * 0.6f).coerceIn(0.05f, 1f)
+                val safeRaw = rawBand.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+                val prevVal = prev.spectrumBands.getOrElse(idx) { 0f }.takeIf { it.isFinite() } ?: 0f
+                (prevVal * 0.4f + safeRaw * 0.6f).coerceIn(0.05f, 1f)
             }
             meterSnapshotRef.set(AudioMeterSnapshot(leftLevel = smoothL, rightLevel = smoothR, spectrumBands = bands))
         }
@@ -353,7 +378,7 @@ class StereoBalanceAudioProcessor(
             gainDb: Float,
             q: Double = 1.41
         ): BiquadCoefficients {
-            val clampedGainDb = gainDb.coerceIn(-15.0f, 15.0f)
+            val clampedGainDb = gainDb.takeIf { it.isFinite() }?.coerceIn(-15.0f, 15.0f) ?: 0.0f
             if (abs(clampedGainDb) < 0.05f) return UNITY_COEFFS
             val safeRate = sampleRateHz.coerceAtLeast(8000).toDouble()
             val safeFreq = freqHz.toDouble()
@@ -362,12 +387,14 @@ class StereoBalanceAudioProcessor(
             val a = 10.0.pow(clampedGainDb / 40.0)
             val w0 = 2.0 * PI * safeFreq / safeRate
             val cosW0 = cos(w0)
-            val alpha = sin(w0) / (2.0 * q.coerceAtLeast(0.25))
+            val safeQ = q.takeIf { it.isFinite() }?.coerceAtLeast(0.25) ?: 1.41
+            val alpha = sin(w0) / (2.0 * safeQ)
 
             val b0 = 1.0 + alpha * a
             val b1 = -2.0 * cosW0
             val b2 = 1.0 - alpha * a
             val a0 = 1.0 + alpha / a
+            if (!a0.isFinite() || abs(a0) < 1e-9) return UNITY_COEFFS
             val a1 = -2.0 * cosW0
             val a2 = 1.0 - alpha / a
 
@@ -381,27 +408,30 @@ class StereoBalanceAudioProcessor(
         }
 
         fun applyStereoWidth(left: Float, right: Float, width: Float): Pair<Float, Float> {
-            val w = width.coerceIn(0.0f, 2.0f)
-            if (abs(w - 1.0f) < 0.001f) return left to right
-            val mid = (left + right) * 0.5f
-            val side = (left - right) * 0.5f * w
+            val safeL = left.takeIf { it.isFinite() } ?: 0f
+            val safeR = right.takeIf { it.isFinite() } ?: 0f
+            val w = width.takeIf { it.isFinite() }?.coerceIn(0.0f, 2.0f) ?: 1.0f
+            if (abs(w - 1.0f) < 0.001f) return safeL to safeR
+            val mid = (safeL + safeR) * 0.5f
+            val side = (safeL - safeR) * 0.5f * w
             return (mid + side) to (mid - side)
         }
 
         fun computeChannelGains(balance: Float): Pair<Float, Float> {
-            val clamped = balance.coerceIn(-1.0f, 1.0f)
+            val clamped = balance.takeIf { it.isFinite() }?.coerceIn(-1.0f, 1.0f) ?: 0.0f
             val leftGain = if (clamped > 0f) (1.0f - clamped).coerceIn(0f, 1f) else 1.0f
             val rightGain = if (clamped < 0f) (1.0f + clamped).coerceIn(0f, 1f) else 1.0f
             return leftGain to rightGain
         }
 
         fun dbToLinear(gainDb: Float): Float {
-            val clamped = gainDb.coerceIn(-12.0f, 12.0f)
+            val clamped = gainDb.takeIf { it.isFinite() }?.coerceIn(-12.0f, 12.0f) ?: 0.0f
             if (abs(clamped) < 0.01f) return 1.0f
             return 10.0.pow(clamped / 20.0).toFloat()
         }
 
         fun softLimit(sample: Float): Float {
+            if (!sample.isFinite()) return 0f
             return if (abs(sample) <= 0.85f) {
                 sample
             } else {

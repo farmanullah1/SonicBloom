@@ -20,8 +20,10 @@ import com.example.playback.SonicBloomPlaybackService
 import com.example.ui.util.formatDurationMs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import kotlin.math.max
 
@@ -41,7 +43,9 @@ class SonicBloomWidgetProvider : AppWidgetProvider() {
         val pendingResult = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                updateAppWidgetIdsFromPrefs(context, appWidgetManager, appWidgetIds)
+                withTimeoutOrNull(4_500L) {
+                    updateAppWidgetIdsFromPrefs(context, appWidgetManager, appWidgetIds)
+                }
             } finally {
                 pendingResult.finish()
             }
@@ -58,7 +62,9 @@ class SonicBloomWidgetProvider : AppWidgetProvider() {
         val pendingResult = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                updateAppWidgetIdsFromPrefs(context, appWidgetManager, intArrayOf(appWidgetId), newOptions)
+                withTimeoutOrNull(4_500L) {
+                    updateAppWidgetIdsFromPrefs(context, appWidgetManager, intArrayOf(appWidgetId), newOptions)
+                }
             } finally {
                 pendingResult.finish()
             }
@@ -73,13 +79,19 @@ class SonicBloomWidgetProvider : AppWidgetProvider() {
     ) {
         val app = context.applicationContext as? SonicBloomApplication
         val snapshot = app?.container?.preferencesRepository?.getSavedPlaybackSession()
-        val title = snapshot?.lastTrackTitle?.takeIf { it.isNotBlank() }
+        val liveState = app?.container?.playbackController?.uiState?.value
+        val currentTrack = liveState?.currentTrack
+        val title = currentTrack?.title?.takeIf { it.isNotBlank() }
+            ?: snapshot?.lastTrackTitle?.takeIf { it.isNotBlank() }
             ?: context.getString(R.string.widget_empty_title)
-        val artist = snapshot?.lastTrackArtist?.takeIf { it.isNotBlank() }
+        val artist = currentTrack?.artist?.takeIf { it.isNotBlank() }
+            ?: snapshot?.lastTrackArtist?.takeIf { it.isNotBlank() }
             ?: context.getString(R.string.widget_empty_subtitle)
-        val artUri = snapshot?.lastTrackArtUri
-        val isPlaying = snapshot?.lastIsPlaying ?: false
-        val positionMs = snapshot?.positionMs ?: 0L
+        val artUri = currentTrack?.albumArtUri ?: snapshot?.lastTrackArtUri
+        val isPlaying = liveState?.isPlaying ?: snapshot?.lastIsPlaying ?: false
+        val isFavorite = currentTrack?.isFavorite ?: false
+        val positionMs = liveState?.positionMs ?: snapshot?.positionMs ?: 0L
+        val durationMs = liveState?.durationMs?.takeIf { it > 0L } ?: currentTrack?.durationMs ?: 0L
 
         appWidgetIds.forEach { appWidgetId ->
             val opts = overrideOptions ?: appWidgetManager.getAppWidgetOptions(appWidgetId)
@@ -90,8 +102,9 @@ class SonicBloomWidgetProvider : AppWidgetProvider() {
                 artist = artist,
                 artUri = artUri,
                 isPlaying = isPlaying,
+                isFavorite = isFavorite,
                 positionMs = positionMs,
-                durationMs = 0L,
+                durationMs = durationMs,
                 layoutTier = tier
             )
             appWidgetManager.updateAppWidget(appWidgetId, views)
@@ -114,6 +127,10 @@ class SonicBloomWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        private val widgetUpdateScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        @Volatile
+        private var pendingUpdateJob: Job? = null
+
         fun updateWidgets(
             context: Context,
             title: String?,
@@ -124,31 +141,35 @@ class SonicBloomWidgetProvider : AppWidgetProvider() {
             positionMs: Long = 0L,
             durationMs: Long = 0L
         ) {
-            runCatching {
-                val manager = AppWidgetManager.getInstance(context)
-                val component = ComponentName(context, SonicBloomWidgetProvider::class.java)
-                val ids = manager.getAppWidgetIds(component)
-                if (ids.isEmpty()) return
+            val appContext = context.applicationContext ?: context
+            pendingUpdateJob?.cancel()
+            pendingUpdateJob = widgetUpdateScope.launch {
+                runCatching {
+                    val manager = AppWidgetManager.getInstance(appContext)
+                    val component = ComponentName(appContext, SonicBloomWidgetProvider::class.java)
+                    val ids = manager.getAppWidgetIds(component)
+                    if (ids.isEmpty()) return@launch
 
-                val resolvedTitle = title?.takeIf { it.isNotBlank() }
-                    ?: context.getString(R.string.widget_empty_title)
-                val resolvedArtist = artist?.takeIf { it.isNotBlank() }
-                    ?: context.getString(R.string.widget_empty_subtitle)
+                    val resolvedTitle = title?.takeIf { it.isNotBlank() }
+                        ?: appContext.getString(R.string.widget_empty_title)
+                    val resolvedArtist = artist?.takeIf { it.isNotBlank() }
+                        ?: appContext.getString(R.string.widget_empty_subtitle)
 
-                ids.forEach { appWidgetId ->
-                    val tier = resolveWidgetTier(manager.getAppWidgetOptions(appWidgetId))
-                    val views = buildRemoteViews(
-                        context = context,
-                        title = resolvedTitle,
-                        artist = resolvedArtist,
-                        artUri = artUri,
-                        isPlaying = isPlaying,
-                        isFavorite = isFavorite,
-                        positionMs = positionMs,
-                        durationMs = durationMs,
-                        layoutTier = tier
-                    )
-                    manager.updateAppWidget(appWidgetId, views)
+                    ids.forEach { appWidgetId ->
+                        val tier = resolveWidgetTier(manager.getAppWidgetOptions(appWidgetId))
+                        val views = buildRemoteViews(
+                            context = appContext,
+                            title = resolvedTitle,
+                            artist = resolvedArtist,
+                            artUri = artUri,
+                            isPlaying = isPlaying,
+                            isFavorite = isFavorite,
+                            positionMs = positionMs,
+                            durationMs = durationMs,
+                            layoutTier = tier
+                        )
+                        manager.updateAppWidget(appWidgetId, views)
+                    }
                 }
             }
         }
@@ -211,7 +232,7 @@ class SonicBloomWidgetProvider : AppWidgetProvider() {
             if (bitmap != null) {
                 views.setImageViewBitmap(R.id.widget_artwork, bitmap)
             } else {
-                views.setImageViewResource(R.id.widget_artwork, R.drawable.img_vinyl_bloom_art)
+                views.setImageViewResource(R.id.widget_artwork, R.drawable.img_widget_vinyl_art)
             }
 
             val launchIntent = Intent(context, MainActivity::class.java).apply {
@@ -272,6 +293,7 @@ class SonicBloomWidgetProvider : AppWidgetProvider() {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 openBitmapBounds(context, artUriString, bounds)
                 val maxDim = max(bounds.outWidth, bounds.outHeight)
+                if (maxDim <= 0) return@runCatching null
                 var sample = 1
                 while (maxDim / sample > 128) {
                     sample *= 2
@@ -285,13 +307,16 @@ class SonicBloomWidgetProvider : AppWidgetProvider() {
         }
 
         private fun openBitmapBounds(context: Context, artUriString: String, opts: BitmapFactory.Options) {
-            if (artUriString.startsWith("/")) {
-                BitmapFactory.decodeFile(artUriString, opts)
+            val trimmed = artUriString.trim()
+            if (trimmed.isEmpty()) return
+            if (trimmed.startsWith("/")) {
+                BitmapFactory.decodeFile(trimmed, opts)
             } else {
-                val uri = Uri.parse(artUriString)
-                if (uri.scheme == "file" && uri.path != null) {
+                val uri = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return
+                val scheme = uri.scheme?.lowercase()
+                if (scheme == "file" && !uri.path.isNullOrBlank()) {
                     BitmapFactory.decodeFile(uri.path, opts)
-                } else {
+                } else if (scheme == "content" || scheme == "android.resource") {
                     context.contentResolver.openInputStream(uri)?.use {
                         BitmapFactory.decodeStream(it, null, opts)
                     }
@@ -304,17 +329,22 @@ class SonicBloomWidgetProvider : AppWidgetProvider() {
             artUriString: String,
             opts: BitmapFactory.Options
         ): Bitmap? {
-            return if (artUriString.startsWith("/")) {
-                BitmapFactory.decodeFile(artUriString, opts)
+            val trimmed = artUriString.trim()
+            if (trimmed.isEmpty()) return null
+            return if (trimmed.startsWith("/")) {
+                BitmapFactory.decodeFile(trimmed, opts)
             } else {
-                val uri = Uri.parse(artUriString)
+                val uri = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return null
+                val scheme = uri.scheme?.lowercase()
                 val filePath = uri.path
-                if (uri.scheme == "file" && filePath != null) {
+                if (scheme == "file" && !filePath.isNullOrBlank()) {
                     BitmapFactory.decodeFile(File(filePath).absolutePath, opts)
-                } else {
+                } else if (scheme == "content" || scheme == "android.resource") {
                     context.contentResolver.openInputStream(uri)?.use {
                         BitmapFactory.decodeStream(it, null, opts)
                     }
+                } else {
+                    null
                 }
             }
         }

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -107,7 +109,7 @@ fun LyricsPanel(
         contentColor = MaterialTheme.colorScheme.onSurface,
         shape = RoundedCornerShape(22.dp),
         modifier = modifier
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(22.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
             .testTag("now_playing_lyrics_panel")
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -149,7 +151,9 @@ fun LyricsPanel(
                     if (onOpenLyricsStudio != null) {
                         TextButton(
                             onClick = onOpenLyricsStudio,
-                            modifier = Modifier.testTag("lyrics_sync_studio_button")
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("lyrics_sync_studio_button")
                         ) {
                             Icon(
                                 Icons.Filled.Edit,
@@ -164,14 +168,18 @@ fun LyricsPanel(
                     if (trackLyrics?.sourceLabel == "Imported .lrc" || trackLyrics?.sourceLabel == "Synced Studio") {
                         TextButton(
                             onClick = onClearLyrics,
-                            modifier = Modifier.testTag("lyrics_clear_button")
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("lyrics_clear_button")
                         ) {
                             Text("Clear", color = MaterialTheme.colorScheme.error)
                         }
                     }
                     TextButton(
                         onClick = onImportLyricsFile,
-                        modifier = Modifier.testTag("lyrics_import_button")
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("lyrics_import_button")
                     ) {
                         Icon(
                             Icons.Filled.UploadFile,
@@ -203,55 +211,78 @@ fun LyricsPanel(
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
+                        Box(
                             modifier = Modifier
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(50))
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                 .clip(RoundedCornerShape(50))
                                 .clickable { onNudgeOffset(-500) }
-                                .testTag("lyrics_offset_minus")
+                                .testTag("lyrics_offset_minus"),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = "-0.5s",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(50))
-                                .clip(RoundedCornerShape(50))
-                                .clickable { onNudgeOffset(500) }
-                                .testTag("lyrics_offset_plus")
-                        ) {
-                            Text(
-                                text = "+0.5s",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
-                        }
-                        if (offsetMs != 0) {
                             Surface(
                                 shape = RoundedCornerShape(50),
-                                color = accentColor.copy(alpha = 0.16f),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .clickable(onClick = onResetOffset)
-                                    .testTag("lyrics_offset_reset")
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier.border(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.outlineVariant,
+                                    RoundedCornerShape(50)
+                                )
                             ) {
                                 Text(
-                                    text = stringResource(R.string.lyrics_offset_reset),
+                                    text = "-0.5s",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = accentColor,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                 )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .clip(RoundedCornerShape(50))
+                                .clickable { onNudgeOffset(500) }
+                                .testTag("lyrics_offset_plus"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier.border(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.outlineVariant,
+                                    RoundedCornerShape(50)
+                                )
+                            ) {
+                                Text(
+                                    text = "+0.5s",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                        if (offsetMs != 0) {
+                            Box(
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable(onClick = onResetOffset)
+                                    .testTag("lyrics_offset_reset"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = accentColor.copy(alpha = 0.16f)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.lyrics_offset_reset),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = accentColor,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -370,7 +401,7 @@ fun UpNextInlinePanel(
         contentColor = MaterialTheme.colorScheme.onSurface,
         shape = RoundedCornerShape(22.dp),
         modifier = modifier
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(22.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
             .testTag("now_playing_up_next_panel")
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -388,7 +419,9 @@ fun UpNextInlinePanel(
                 )
                 TextButton(
                     onClick = onOpenFullQueue,
-                    modifier = Modifier.testTag("up_next_manage_button")
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("up_next_manage_button")
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.QueueMusic,
@@ -488,18 +521,19 @@ fun InteractiveWaveformBar(
     val haptic = LocalHapticFeedback.current
     val latestStartOrMove by rememberUpdatedState(onScrubStartOrMove)
     val latestEnd by rememberUpdatedState(onScrubEnd)
-    var latestDragFraction by remember { mutableFloatStateOf(progress) }
+    val safeProgress = if (progress.isFinite()) progress else 0f
+    var latestDragFraction by remember { mutableFloatStateOf(safeProgress) }
     var lastHapticBarIndex by remember(trackKey) { mutableIntStateOf(-1) }
     val barCount = amplitudes.size.coerceAtLeast(1)
 
-    val clampedProgress = progress.coerceIn(0f, 1f)
+    val clampedProgress = safeProgress.coerceIn(0f, 1f)
     val percentPlayed = (clampedProgress * 100f).toInt()
 
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .height(48.dp)
+            .heightIn(min = 52.dp)
+            .height(52.dp)
             .padding(horizontal = 4.dp)
             .semantics(mergeDescendants = true) {
                 contentDescription = "Audio waveform scrubber, $percentPlayed percent"
@@ -582,14 +616,34 @@ fun InteractiveWaveformBar(
         val barWidth = (step * 0.56f).coerceAtLeast(2.5f)
         amplitudes.forEachIndexed { idx, amp ->
             val fraction = idx.toFloat() / totalBars.toFloat()
-            val barHeight = size.height * amp.coerceIn(0.14f, 1.0f)
+            val safeAmp = if (amp.isFinite()) amp.coerceIn(0.14f, 1.0f) else 0.14f
+            val barHeight = (size.height - 8f) * safeAmp
             val top = (size.height - barHeight) / 2f
             drawRoundRect(
-                color = if (fraction <= progress) activeColor else inactiveColor,
+                color = if (fraction <= clampedProgress) activeColor else inactiveColor,
                 topLeft = Offset(idx * step, top),
                 size = Size(barWidth, barHeight),
                 cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
             )
         }
+
+        val playheadX = (clampedProgress * size.width).coerceIn(2f, (size.width - 2f).coerceAtLeast(2f))
+        drawLine(
+            color = activeColor.copy(alpha = 0.35f),
+            start = Offset(playheadX, 2f),
+            end = Offset(playheadX, size.height - 2f),
+            strokeWidth = 6f
+        )
+        drawLine(
+            color = activeColor,
+            start = Offset(playheadX, 2f),
+            end = Offset(playheadX, size.height - 2f),
+            strokeWidth = 2.5f
+        )
+        drawCircle(
+            color = activeColor,
+            radius = 4.5f,
+            center = Offset(playheadX, 4.5f)
+        )
     }
 }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -42,7 +44,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -54,6 +55,13 @@ import com.example.R
 import com.example.data.model.AudioTrack
 import com.example.playback.PlaybackUiState
 import com.example.ui.components.TrackArtwork
+import com.example.ui.theme.AlabasterText
+import com.example.ui.theme.MutedSlate
+import com.example.ui.theme.ObsidianNight
+import com.example.ui.theme.SlateElevated
+import com.example.ui.theme.SlateHighlight
+import com.example.ui.theme.SubtleOutlineDark
+import com.example.ui.theme.contrastOnAccent
 import com.example.ui.util.formatDurationMs
 
 @Composable
@@ -75,27 +83,29 @@ fun DriveModeScreen(
     }
 
     val track = playbackState.currentTrack
-    val progress = if (playbackState.durationMs > 0L) {
-        (playbackState.positionMs.toFloat() / playbackState.durationMs.toFloat()).coerceIn(0f, 1f)
+    val rawProgress = if (playbackState.durationMs > 0L) {
+        (playbackState.positionMs.toFloat() / playbackState.durationMs.toFloat())
     } else 0f
+    val progress = if (rawProgress.isFinite()) rawProgress.coerceIn(0f, 1f) else 0f
 
     Surface(
-        color = Color(0xFF0B0E14),
-        contentColor = Color(0xFFFDFCF9),
+        color = ObsidianNight,
+        contentColor = AlabasterText,
         modifier = modifier
             .fillMaxSize()
             .testTag("drive_mode_screen")
     ) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing),
-            contentAlignment = Alignment.Center
+            contentAlignment = Alignment.TopCenter
         ) {
             Column(
                 modifier = Modifier
                     .widthIn(max = 640.dp)
-                    .fillMaxSize()
+                    .fillMaxWidth()
+                    .heightIn(min = maxHeight)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 24.dp, vertical = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -143,7 +153,7 @@ fun DriveModeScreen(
                 Text(
                     text = "No active track in queue",
                     style = MaterialTheme.typography.headlineMedium,
-                    color = Color(0xFFFDFCF9),
+                    color = AlabasterText,
                     textAlign = TextAlign.Center
                 )
             } else {
@@ -159,7 +169,7 @@ fun DriveModeScreen(
                     Text(
                         text = track.title,
                         style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
-                        color = Color(0xFFFDFCF9),
+                        color = AlabasterText,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -167,7 +177,7 @@ fun DriveModeScreen(
                     Text(
                         text = track.artist,
                         style = MaterialTheme.typography.titleLarge,
-                        color = Color(0xFFBDC5D1),
+                        color = MutedSlate,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -187,7 +197,7 @@ fun DriveModeScreen(
                             .height(8.dp)
                             .clip(RoundedCornerShape(999.dp)),
                         color = MaterialTheme.colorScheme.primary,
-                        trackColor = Color(0xFF232A36)
+                        trackColor = SlateHighlight
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -195,13 +205,13 @@ fun DriveModeScreen(
                     ) {
                         Text(
                             text = formatDurationMs(playbackState.positionMs),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = Color(0xFFBDC5D1)
+                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                            color = MutedSlate
                         )
                         Text(
                             text = formatDurationMs(playbackState.durationMs),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = Color(0xFFBDC5D1)
+                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                            color = MutedSlate
                         )
                     }
                 }
@@ -218,8 +228,8 @@ fun DriveModeScreen(
                     modifier = Modifier
                         .size(72.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF1A202B))
-                        .border(1.dp, Color(0xFF323C4D), CircleShape)
+                        .background(SlateElevated)
+                        .border(1.dp, SubtleOutlineDark.copy(alpha = 0.7f), CircleShape)
                         .clickable(onClick = onSkipPrevious)
                         .testTag("drive_mode_prev"),
                     contentAlignment = Alignment.Center
@@ -227,16 +237,18 @@ fun DriveModeScreen(
                     Icon(
                         imageVector = Icons.Filled.SkipPrevious,
                         contentDescription = stringResource(R.string.cd_previous_track),
-                        tint = Color(0xFFFDFCF9),
+                        tint = AlabasterText,
                         modifier = Modifier.size(38.dp)
                     )
                 }
 
+                val primaryBg = MaterialTheme.colorScheme.primary
+                val onPrimaryTint = contrastOnAccent(primaryBg)
                 Box(
                     modifier = Modifier
                         .size(92.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary)
+                        .background(primaryBg)
                         .clickable(onClick = onTogglePlayPause)
                         .testTag("drive_mode_play_pause"),
                     contentAlignment = Alignment.Center
@@ -244,7 +256,7 @@ fun DriveModeScreen(
                     Icon(
                         imageVector = if (playbackState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         contentDescription = stringResource(R.string.cd_play_pause),
-                        tint = Color(0xFF0B0E14),
+                        tint = onPrimaryTint,
                         modifier = Modifier.size(46.dp)
                     )
                 }
@@ -253,8 +265,8 @@ fun DriveModeScreen(
                     modifier = Modifier
                         .size(72.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF1A202B))
-                        .border(1.dp, Color(0xFF323C4D), CircleShape)
+                        .background(SlateElevated)
+                        .border(1.dp, SubtleOutlineDark.copy(alpha = 0.7f), CircleShape)
                         .clickable(onClick = onSkipNext)
                         .testTag("drive_mode_next"),
                     contentAlignment = Alignment.Center
@@ -262,7 +274,7 @@ fun DriveModeScreen(
                     Icon(
                         imageVector = Icons.Filled.SkipNext,
                         contentDescription = stringResource(R.string.cd_next_track),
-                        tint = Color(0xFFFDFCF9),
+                        tint = AlabasterText,
                         modifier = Modifier.size(38.dp)
                     )
                 }
@@ -274,10 +286,10 @@ fun DriveModeScreen(
                     modifier = Modifier
                         .size(58.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF1A202B))
+                        .background(SlateElevated)
                         .border(
                             width = 1.dp,
-                            color = if (track.isFavorite) MaterialTheme.colorScheme.primary else Color(0xFF323C4D),
+                            color = if (track.isFavorite) MaterialTheme.colorScheme.primary else SubtleOutlineDark.copy(alpha = 0.7f),
                             shape = CircleShape
                         )
                         .clickable { onToggleFavorite(track) }
@@ -287,11 +299,11 @@ fun DriveModeScreen(
                     Icon(
                         imageVector = if (track.isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                         contentDescription = stringResource(R.string.cd_favorite),
-                        tint = if (track.isFavorite) MaterialTheme.colorScheme.primary else Color(0xFFFDFCF9),
+                        tint = if (track.isFavorite) MaterialTheme.colorScheme.primary else AlabasterText,
                         modifier = Modifier.size(28.dp)
                     )
-                    }
                 }
+            }
             }
         }
     }

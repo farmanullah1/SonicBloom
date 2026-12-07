@@ -13,6 +13,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.example.data.model.StudioAccentPreset
@@ -88,6 +89,9 @@ fun accentPreviewColor(preset: StudioAccentPreset): Color = when (preset) {
     StudioAccentPreset.VIOLET -> Color(0xFFB388FF)
     StudioAccentPreset.CRIMSON -> Color(0xFFFF5978)
 }
+
+fun contrastOnAccent(accent: Color): Color =
+    if (accent.luminance() > 0.45f) ObsidianNight else AlabasterText
 
 internal fun applyAccentPreset(base: ColorScheme, preset: StudioAccentPreset, darkTheme: Boolean): ColorScheme {
     if (preset == StudioAccentPreset.CORAL) return base

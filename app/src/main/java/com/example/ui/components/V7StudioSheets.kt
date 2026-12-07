@@ -88,6 +88,7 @@ import com.example.data.model.SmartPlaylistRule
 import com.example.data.model.SmartPlaylistRuleSet
 import com.example.data.model.SmartRuleField
 import com.example.data.model.defaultHomeLayout
+import com.example.ui.theme.contrastOnAccent
 import com.example.ui.util.LyricsSyncCodec
 import com.example.ui.util.SmartPlaylistEvaluator
 import com.example.ui.util.SyncStudioLine
@@ -135,6 +136,7 @@ fun SmartPlaylistBuilderSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp)
@@ -216,7 +218,7 @@ fun SmartPlaylistBuilderSheet(
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
                             .testTag("smart_builder_rule_$idx")
                     ) {
                         Column(
@@ -573,7 +575,9 @@ fun LyricsSyncStudioSheet(
                             onExportLrc(encoded)
                         }
                     },
-                    modifier = Modifier.testTag("lyrics_studio_export_button")
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("lyrics_studio_export_button")
                 ) {
                     Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
@@ -620,7 +624,7 @@ fun LyricsSyncStudioSheet(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -641,13 +645,13 @@ fun LyricsSyncStudioSheet(
                             Icon(
                                 imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                                 contentDescription = stringResource(R.string.cd_play_pause),
-                                tint = MaterialTheme.colorScheme.onPrimary
+                                tint = contrastOnAccent(MaterialTheme.colorScheme.primary)
                             )
                         }
                         Column {
                             Text(
                                 text = formatDurationMs(currentPositionMs),
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
@@ -746,7 +750,7 @@ fun LyricsSyncStudioSheet(
                                 ) {
                                     Text(
                                         text = line.timestampMs?.let { LyricsSyncCodec.formatLrcTimestamp(it) } ?: "[--:--.--]",
-                                        style = MaterialTheme.typography.labelMedium,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                         color = if (line.timestampMs != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
@@ -899,7 +903,9 @@ fun HomeCustomizeDialog(
                     onSaveLayout(editable.toList())
                     onDismiss()
                 },
-                modifier = Modifier.testTag("home_customize_save")
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("home_customize_save")
             ) {
                 Text(stringResource(R.string.action_save))
             }
@@ -914,11 +920,16 @@ fun HomeCustomizeDialog(
                         onResetDefault()
                         onDismiss()
                     },
-                    modifier = Modifier.testTag("home_customize_reset")
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("home_customize_reset")
                 ) {
                     Text(stringResource(R.string.home_customize_reset))
                 }
-                TextButton(onClick = onDismiss) {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
                     Text(stringResource(R.string.action_cancel))
                 }
             }

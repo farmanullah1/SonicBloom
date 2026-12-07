@@ -6,11 +6,14 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -56,6 +59,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -66,11 +70,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.data.model.AudioTrack
 import com.example.ui.util.formatDurationMs
+import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun QueueBottomSheet(
     queue: List<AudioTrack>,
@@ -109,6 +115,7 @@ fun QueueBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 24.dp)
         ) {
@@ -130,22 +137,26 @@ fun QueueBottomSheet(
                     val hasUnpinnedNonCurrent = queue.indices.any { idx ->
                         idx != currentIndex && !pinnedTrackIds.contains(queue[idx].id)
                     }
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         if (onClearUnpinned != null && hasPinned && hasUnpinnedNonCurrent) {
                             TextButton(
                                 onClick = onClearUnpinned,
-                                modifier = Modifier.testTag("queue_clear_unpinned_button")
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("queue_clear_unpinned_button")
                             ) {
                                 Text(stringResource(R.string.queue_clear_unpinned))
                             }
                         }
                         TextButton(
                             onClick = { showSavePlaylistDialog = true },
-                            modifier = Modifier.testTag("queue_save_playlist_button")
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("queue_save_playlist_button")
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
@@ -160,7 +171,9 @@ fun QueueBottomSheet(
                                 onClearQueue()
                                 onDismiss()
                             },
-                            modifier = Modifier.testTag("queue_clear_button")
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("queue_clear_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.DeleteSweep,
@@ -201,7 +214,7 @@ fun QueueBottomSheet(
                     modifier = Modifier.testTag("queue_infinite_radio_switch")
                 )
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
 
             if (queue.isEmpty()) {
                 StudioEmptyState(
@@ -218,23 +231,35 @@ fun QueueBottomSheet(
             } else {
                 var draggedIndex by remember { mutableIntStateOf(-1) }
                 var dragOffsetY by remember { mutableFloatStateOf(0f) }
+                var lastHapticStep by remember { mutableIntStateOf(0) }
                 val rowStepPx = with(LocalDensity.current) { 64.dp.toPx() }
                 val latestQueueSize by rememberUpdatedState(queue.size)
+                val latestMoveItem by rememberUpdatedState(onMoveItem)
+                val rowKeys = remember(queue) {
+                    val counts = HashMap<String, Int>(queue.size)
+                    queue.map { track ->
+                        val occ = (counts[track.id] ?: 0) + 1
+                        counts[track.id] = occ
+                        "${track.id}#$occ"
+                    }
+                }
 
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 80.dp, max = 260.dp)
+                        .heightIn(min = 80.dp, max = 280.dp)
                 ) {
-                    itemsIndexed(queue, key = { index, item -> "${index}_${item.id}" }) { index, track ->
+                    itemsIndexed(queue, key = { index, _ -> rowKeys[index] }) { index, track ->
                         val isCurrent = index == currentIndex
                         val isPinned = pinnedTrackIds.contains(track.id)
                         val isDragging = index == draggedIndex
                         val latestIndex by rememberUpdatedState(index)
+                        val rowKey = rowKeys[index]
                         var showStageMenu by remember { mutableStateOf(false) }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .zIndex(if (isDragging) 1f else 0f)
                                 .graphicsLayer {
                                     translationY = if (isDragging) dragOffsetY else 0f
                                     scaleX = if (isDragging) 1.02f else 1f
@@ -251,38 +276,40 @@ fun QueueBottomSheet(
                             Box(
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .pointerInput(track.id) {
+                                    .pointerInput(rowKey) {
                                         detectVerticalDragGestures(
                                             onDragStart = {
                                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                                 draggedIndex = latestIndex
                                                 dragOffsetY = 0f
+                                                lastHapticStep = 0
                                             },
                                             onVerticalDrag = { change, dragAmount ->
                                                 change.consume()
                                                 dragOffsetY += dragAmount
-                                                val currentPos = draggedIndex
-                                                if (currentPos >= 0) {
-                                                    if (dragOffsetY > rowStepPx && currentPos < latestQueueSize - 1) {
-                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        onMoveItem(currentPos, currentPos + 1)
-                                                        draggedIndex = currentPos + 1
-                                                        dragOffsetY -= rowStepPx
-                                                    } else if (dragOffsetY < -rowStepPx && currentPos > 0) {
-                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        onMoveItem(currentPos, currentPos - 1)
-                                                        draggedIndex = currentPos - 1
-                                                        dragOffsetY += rowStepPx
-                                                    }
+                                                val currentStep = (dragOffsetY / rowStepPx).roundToInt()
+                                                if (currentStep != lastHapticStep) {
+                                                    lastHapticStep = currentStep
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 }
                                             },
                                             onDragEnd = {
+                                                val currentPos = draggedIndex
+                                                if (currentPos >= 0 && latestQueueSize > 1) {
+                                                    val shift = (dragOffsetY / rowStepPx).roundToInt()
+                                                    val targetPos = (currentPos + shift).coerceIn(0, latestQueueSize - 1)
+                                                    if (targetPos != currentPos) {
+                                                        latestMoveItem(currentPos, targetPos)
+                                                    }
+                                                }
                                                 draggedIndex = -1
                                                 dragOffsetY = 0f
+                                                lastHapticStep = 0
                                             },
                                             onDragCancel = {
                                                 draggedIndex = -1
                                                 dragOffsetY = 0f
+                                                lastHapticStep = 0
                                             }
                                         )
                                     }
@@ -335,7 +362,7 @@ fun QueueBottomSheet(
                                 }
                                 Text(
                                     text = "${track.artist} • ${formatDurationMs(track.durationMs)}",
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -449,56 +476,69 @@ fun QueueBottomSheet(
             }
 
             if (queueHistory.isNotEmpty()) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { showHistoryPanel = !showHistoryPanel }
-                        .padding(horizontal = 20.dp, vertical = 10.dp)
-                        .testTag("queue_history_toggle"),
+                        .padding(start = 20.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { showHistoryPanel = !showHistoryPanel }
+                            .padding(vertical = 8.dp, horizontal = 4.dp)
+                            .testTag("queue_history_toggle"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.History,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = "${stringResource(R.string.queue_history_title)} (${queueHistory.size})",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(
-                            onClick = onClearHistory,
-                            modifier = Modifier.testTag("queue_history_clear")
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Text(stringResource(R.string.queue_history_clear))
+                            Icon(
+                                imageVector = Icons.Filled.History,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "${stringResource(R.string.queue_history_title)} (${queueHistory.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         Text(
                             text = if (showHistoryPanel) "Hide" else "Show",
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 8.dp)
                         )
+                    }
+                    TextButton(
+                        onClick = onClearHistory,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("queue_history_clear")
+                    ) {
+                        Text(stringResource(R.string.queue_history_clear))
                     }
                 }
                 if (showHistoryPanel) {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 60.dp, max = 180.dp)
+                    Column(
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        itemsIndexed(queueHistory, key = { idx, t -> "hist_${idx}_${t.id}" }) { idx, track ->
+                        queueHistory.forEachIndexed { idx, track ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
                                     .clickable {
                                         onJumpToHistoryTrack(track)
                                         onDismiss()

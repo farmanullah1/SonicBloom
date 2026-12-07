@@ -1,9 +1,6 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -52,8 +49,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -70,10 +69,10 @@ import com.example.R
 import com.example.data.model.AudioTrack
 import com.example.data.model.DynamicTrackColors
 import com.example.playback.PlaybackUiState
+import com.example.ui.theme.contrastOnAccent
 import com.example.ui.util.formatDurationMs
 import kotlin.math.abs
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun MiniPlayerBar(
     playbackState: PlaybackUiState,
@@ -84,23 +83,23 @@ fun MiniPlayerBar(
     modifier: Modifier = Modifier,
     dynamicColors: DynamicTrackColors = DynamicTrackColors(),
     onSkipPrevious: () -> Unit = {},
-    sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null,
     onSeekTo: ((Long) -> Unit)? = null
 ) {
     val track = playbackState.currentTrack ?: return
     val durationMs = playbackState.durationMs.coerceAtLeast(track.durationMs).coerceAtLeast(0L)
-    val progress = if (durationMs > 0L) {
-        (playbackState.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    val rawProgress = if (durationMs > 0L) {
+        playbackState.positionMs.toFloat() / durationMs.toFloat()
     } else {
         0f
     }
+    val progress = if (rawProgress.isFinite()) rawProgress.coerceIn(0f, 1f) else 0f
 
     val accentColor by animateColorAsState(
         targetValue = dynamicColors.accentColor ?: MaterialTheme.colorScheme.primary,
         animationSpec = tween(450),
         label = "mini_accent"
     )
+    val onAccentColor = contrastOnAccent(accentColor)
     val baseContainer = MaterialTheme.colorScheme.surfaceContainerHigh
     val targetSurface = dynamicColors.surfaceTint?.copy(alpha = 0.24f)?.compositeOver(baseContainer)
         ?: baseContainer
@@ -126,44 +125,24 @@ fun MiniPlayerBar(
     val latestOnSeekTo by rememberUpdatedState(onSeekTo)
     var isScrubbingBar by remember(track.id) { mutableStateOf(false) }
     var scrubBarFraction by remember(track.id) { mutableFloatStateOf(progress) }
-    val displayedProgress = if (isScrubbingBar) scrubBarFraction else progress
-
-    val containerBoundsModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
-        with(sharedTransitionScope) {
-            Modifier.sharedBounds(
-                sharedContentState = rememberSharedContentState(key = "np_container"),
-                animatedVisibilityScope = animatedVisibilityScope,
-                resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds
-            )
-        }
-    } else Modifier
-
-    val artworkSharedModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
-        with(sharedTransitionScope) {
-            Modifier.sharedElement(
-                state = rememberSharedContentState(key = "np_artwork"),
-                animatedVisibilityScope = animatedVisibilityScope
-            )
-        }
-    } else Modifier
+    val displayedProgress = if (isScrubbingBar && scrubBarFraction.isFinite()) scrubBarFraction.coerceIn(0f, 1f) else progress
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        tonalElevation = 4.dp,
+        tonalElevation = 3.dp,
         shadowElevation = 6.dp,
         color = surfaceColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp)
-            .then(containerBoundsModifier)
             .graphicsLayer {
                 translationX = (dragX * 0.45f).coerceIn(-48f, 48f)
                 translationY = (dragY * 0.35f).coerceIn(-36f, 12f)
             }
             .border(
                 width = 1.dp,
-                color = accentColor.copy(alpha = 0.35f),
+                color = accentColor.copy(alpha = 0.28f),
                 shape = RoundedCornerShape(18.dp)
             )
             .clip(RoundedCornerShape(18.dp))
@@ -219,21 +198,21 @@ fun MiniPlayerBar(
     ) {
         BoxWithConstraints {
             val isWideMini = maxWidth >= 500.dp
+            val isCompactMini = maxWidth < 332.dp
             Column {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        .padding(horizontal = if (isCompactMini) 8.dp else 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TrackArtwork(
                         albumArtUri = track.albumArtUri,
                         size = 44.dp,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = artworkSharedModifier
+                        shape = RoundedCornerShape(10.dp)
                     )
 
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(if (isCompactMini) 8.dp else 12.dp))
 
                     Column(
                         modifier = Modifier.weight(1f),
@@ -261,7 +240,7 @@ fun MiniPlayerBar(
                             if (isWideMini && durationMs > 0L) {
                                 Text(
                                     text = "${formatDurationMs((displayedProgress * durationMs).toLong())} / ${formatDurationMs(durationMs)}",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                     color = accentColor,
                                     maxLines = 1,
                                     modifier = Modifier.testTag("mini_player_time_label")
@@ -292,6 +271,7 @@ fun MiniPlayerBar(
                             .size(48.dp)
                             .clip(CircleShape)
                             .background(accentColor)
+                            .border(1.dp, accentColor.copy(alpha = 0.35f), CircleShape)
                             .clickable(onClick = onTogglePlayPause)
                             .testTag("mini_player_play_pause"),
                         contentAlignment = Alignment.Center
@@ -299,7 +279,7 @@ fun MiniPlayerBar(
                         Icon(
                             imageVector = if (playbackState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                             contentDescription = stringResource(R.string.cd_play_pause),
-                            tint = MaterialTheme.colorScheme.onPrimary,
+                            tint = onAccentColor,
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -364,17 +344,21 @@ fun MiniPlayerBar(
                             Modifier
                         }
                     )
-                    .padding(top = if (isWideMini) 4.dp else 2.dp)
+                    .height(14.dp)
                     .testTag("mini_player_scrub_bar")
 
-                Box(modifier = scrubModifier) {
+                Box(
+                    modifier = scrubModifier,
+                    contentAlignment = Alignment.BottomCenter
+                ) {
                     LinearProgressIndicator(
                         progress = { displayedProgress },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(if (isScrubbingBar || isWideMini) 4.dp else 3.dp),
+                            .height(if (isScrubbingBar || isWideMini) 4.dp else 3.dp)
+                            .clip(RoundedCornerShape(999.dp)),
                         color = accentColor,
-                        trackColor = MaterialTheme.colorScheme.outlineVariant
+                        trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
                     )
                 }
             }
@@ -400,7 +384,7 @@ fun MiniPlayerBar(
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = accentColor,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    contentColor = onAccentColor,
                     shadowElevation = 4.dp
                 ) {
                     Row(

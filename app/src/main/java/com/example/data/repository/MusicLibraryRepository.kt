@@ -53,9 +53,12 @@ import com.example.ui.util.LyricsParser
 import com.example.ui.util.M3uPlaylistCodec
 import com.example.ui.util.SmartPlaylistEvaluator
 import com.example.ui.util.WaveformExtractor
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -64,6 +67,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -96,12 +101,16 @@ class MusicLibraryRepository(
     private val scannedMediaStoreTracks = MutableStateFlow<List<AudioTrack>>(emptyList())
     private val isScanningFlow = MutableStateFlow(false)
     private val _artCacheSizeBytes = MutableStateFlow(0L)
+    private val repoIoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scanMutex = Mutex()
 
     val isScanning: Flow<Boolean> = isScanningFlow
     val artCacheSizeBytes: StateFlow<Long> = _artCacheSizeBytes.asStateFlow()
 
     init {
-        refreshArtCacheSize()
+        repoIoScope.launch {
+            refreshArtCacheSize()
+        }
     }
 
     private fun artCacheDir(): File = File(context.cacheDir, "album_art")
@@ -179,10 +188,11 @@ class MusicLibraryRepository(
                 ?.map { it.trim() }
                 ?.filter { it.isNotEmpty() }
                 .orEmpty()
+            val finiteReplayGain = wf?.replayGainDb?.takeIf { it.isFinite() } ?: track.replayGainDb?.takeIf { it.isFinite() }
             track.copy(
                 sampleRateHz = wf?.sampleRateHz?.takeIf { it > 0 } ?: track.sampleRateHz,
                 channelCount = wf?.channelCount?.takeIf { it > 0 } ?: track.channelCount,
-                replayGainDb = wf?.replayGainDb ?: track.replayGainDb,
+                replayGainDb = finiteReplayGain,
                 rating = (ann?.rating ?: 0).coerceIn(0, 5),
                 moodTags = moods,
                 resumePositionMs = (ann?.resumePositionMs ?: 0L).coerceAtLeast(0L)
@@ -219,8 +229,8 @@ class MusicLibraryRepository(
             route to DeviceEqProfile(
                 route = route,
                 dspBandLevelsMb = normalized,
-                preampDb = e.preampDb.coerceIn(-12f, 12f),
-                stereoWidth = e.stereoWidth.coerceIn(0f, 2f),
+                preampDb = e.preampDb.takeIf { it.isFinite() }?.coerceIn(-12f, 12f) ?: 0f,
+                stereoWidth = e.stereoWidth.takeIf { it.isFinite() }?.coerceIn(0f, 2f) ?: 1f,
                 bassBoostStrength = e.bassBoostStrength.coerceIn(0, 1000),
                 virtualizerStrength = e.virtualizerStrength.coerceIn(0, 1000),
                 monoDownmix = e.monoDownmix
@@ -266,7 +276,7 @@ class MusicLibraryRepository(
         }
     }
 
-    suspend fun scanDeviceMediaStore(): LibraryScanResult {
+    suspend fun scanDeviceMediaStore(): LibraryScanResult = scanMutex.withLock {
         isScanningFlow.value = true
         return try {
             val tracks = withContext(Dispatchers.IO) {
@@ -341,16 +351,17 @@ class MusicLibraryRepository(
             null,
             sortOrder
         )?.use { cursor ->
-            val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-            val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-            val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
-            val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
-            val albumIdCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
-            val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
-            val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE)
-            val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
-            val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
-            val displayNameCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+            val idCol = cursor.getColumnIndex(MediaStore.Audio.Media._ID)
+            if (idCol < 0) return@use
+            val titleCol = cursor.getColumnIndex(MediaStore.Audio.Media.TITLE)
+            val artistCol = cursor.getColumnIndex(MediaStore.Audio.Media.ARTIST)
+            val albumCol = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM)
+            val albumIdCol = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM_ID)
+            val durationCol = cursor.getColumnIndex(MediaStore.Audio.Media.DURATION)
+            val mimeCol = cursor.getColumnIndex(MediaStore.Audio.Media.MIME_TYPE)
+            val sizeCol = cursor.getColumnIndex(MediaStore.Audio.Media.SIZE)
+            val dateCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_ADDED)
+            val displayNameCol = cursor.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
             val trackCol = cursor.getColumnIndex(MediaStore.Audio.Media.TRACK)
             val yearCol = cursor.getColumnIndex(MediaStore.Audio.Media.YEAR)
             val pathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -377,14 +388,18 @@ class MusicLibraryRepository(
 
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idCol)
-                val durationMs = cursor.getLong(durationCol)
+                val durationMs = if (durationCol >= 0 && !cursor.isNull(durationCol)) {
+                    cursor.getLong(durationCol)
+                } else 0L
                 if (durationMs < 1000L) continue
 
                 val contentUri = ContentUris.withAppendedId(
                     MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                     id
                 )
-                val albumId = cursor.getLong(albumIdCol)
+                val albumId = if (albumIdCol >= 0 && !cursor.isNull(albumIdCol)) {
+                    cursor.getLong(albumIdCol)
+                } else -1L
                 val albumArtUri = if (albumId > 0) {
                     ContentUris.withAppendedId(
                         Uri.parse("content://media/external/audio/albumart"),
@@ -394,17 +409,25 @@ class MusicLibraryRepository(
                     null
                 }
 
-                val displayName = cursor.getString(displayNameCol).orEmpty()
-                val rawTitle = cursor.getString(titleCol).orEmpty()
+                val displayName = if (displayNameCol >= 0 && !cursor.isNull(displayNameCol)) {
+                    cursor.getString(displayNameCol).orEmpty()
+                } else ""
+                val rawTitle = if (titleCol >= 0 && !cursor.isNull(titleCol)) {
+                    cursor.getString(titleCol).orEmpty()
+                } else ""
                 val title = rawTitle.ifBlank {
                     displayName.substringBeforeLast('.').ifBlank { "Untitled Track" }
                 }
-                val rawArtist = cursor.getString(artistCol).orEmpty()
+                val rawArtist = if (artistCol >= 0 && !cursor.isNull(artistCol)) {
+                    cursor.getString(artistCol).orEmpty()
+                } else ""
                 val artist = if (rawArtist.isBlank() || rawArtist == "<unknown>") "Unknown Artist" else rawArtist
-                val rawAlbum = cursor.getString(albumCol).orEmpty()
+                val rawAlbum = if (albumCol >= 0 && !cursor.isNull(albumCol)) {
+                    cursor.getString(albumCol).orEmpty()
+                } else ""
                 val album = if (rawAlbum.isBlank() || rawAlbum == "<unknown>") "Single / Unknown Album" else rawAlbum
 
-                val rawPath = if (pathCol >= 0) cursor.getString(pathCol).orEmpty() else ""
+                val rawPath = if (pathCol >= 0 && !cursor.isNull(pathCol)) cursor.getString(pathCol).orEmpty() else ""
                 val folderName = extractFolderName(rawPath)
                 val relativePath = extractRelativeFolderPath(rawPath, folderName)
 
@@ -426,6 +449,12 @@ class MusicLibraryRepository(
                 } else ""
                 val cleanGenre = if (rawGenre.equals("<unknown>", ignoreCase = true)) "" else rawGenre
 
+                val mimeType = if (mimeCol >= 0 && !cursor.isNull(mimeCol)) {
+                    cursor.getString(mimeCol) ?: "audio/mpeg"
+                } else "audio/mpeg"
+                val sizeBytes = if (sizeCol >= 0 && !cursor.isNull(sizeCol)) cursor.getLong(sizeCol) else 0L
+                val dateAddedSec = if (dateCol >= 0 && !cursor.isNull(dateCol)) cursor.getLong(dateCol) else 0L
+
                 result.add(
                     AudioTrack(
                         id = "ms_$id",
@@ -437,10 +466,10 @@ class MusicLibraryRepository(
                         durationMs = durationMs,
                         albumArtUri = albumArtUri,
                         folderName = folderName,
-                        mimeType = cursor.getString(mimeCol) ?: "audio/mpeg",
+                        mimeType = mimeType,
                         bitrateKbps = bitrateKbps,
-                        sizeBytes = cursor.getLong(sizeCol),
-                        dateAddedSec = cursor.getLong(dateCol),
+                        sizeBytes = sizeBytes,
+                        dateAddedSec = dateAddedSec,
                         isImported = false,
                         genre = cleanGenre,
                         trackNumber = parsedTrack,
@@ -709,6 +738,11 @@ class MusicLibraryRepository(
         }.getOrNull()
     }
 
+    private fun safeParseUri(raw: String?): Uri? {
+        if (raw.isNullOrBlank()) return null
+        return runCatching { Uri.parse(raw) }.getOrNull()
+    }
+
     suspend fun resolveEmbeddedArtworkIfMissing(track: AudioTrack): String? = withContext(Dispatchers.IO) {
         val dir = artCacheDir()
         val safeName = track.id.replace(Regex("[^a-zA-Z0-9_-]"), "_")
@@ -717,9 +751,10 @@ class MusicLibraryRepository(
             cachedFile.setLastModified(System.currentTimeMillis())
             return@withContext Uri.fromFile(cachedFile).toString()
         }
+        val uri = safeParseUri(track.contentUri) ?: return@withContext null
         val retriever = MediaMetadataRetriever()
         return@withContext try {
-            retriever.setDataSource(context, Uri.parse(track.contentUri))
+            retriever.setDataSource(context, uri)
             saveEmbeddedArtBytes(track.id, retriever.embeddedPicture)
         } catch (_: Exception) {
             null
@@ -738,41 +773,50 @@ class MusicLibraryRepository(
     suspend fun getOrExtractWaveform(track: AudioTrack): WaveformData = withContext(Dispatchers.IO) {
         val signature = "${track.sizeBytes}_${track.durationMs}"
         val cached = dao.getWaveformPeak(track.id)
+        val parsedUri = safeParseUri(track.contentUri)
         if (cached != null && cached.fileSignature == signature) {
             val decoded = WaveformExtractor.decodePeaksCsv(cached.peaksCsv)
             if (decoded.isNotEmpty()) {
-                val albumGain = runCatching {
-                    AudioTagInspector.extractReplayGainAndFormat(context, Uri.parse(track.contentUri)).albumReplayGainDb
-                }.getOrNull()
+                val albumGain = parsedUri?.let { uri ->
+                    runCatching {
+                        AudioTagInspector.extractReplayGainAndFormat(context, uri).albumReplayGainDb
+                    }.getOrNull()
+                }
+                val safeReplay = cached.replayGainDb?.takeIf { it.isFinite() }
+                val safeSuggested = WaveformExtractor.resolveEffectiveGainDb(
+                    safeReplay,
+                    cached.suggestedGainDb
+                )
                 return@withContext WaveformData(
                     trackId = track.id,
                     amplitudes = decoded,
                     isRealPcm = true,
-                    suggestedGainDb = WaveformExtractor.resolveEffectiveGainDb(
-                        cached.replayGainDb,
-                        cached.suggestedGainDb
-                    ),
-                    replayGainDb = cached.replayGainDb,
+                    suggestedGainDb = safeSuggested,
+                    replayGainDb = safeReplay,
                     sampleRateHz = cached.sampleRateHz.takeIf { it > 0 },
                     channelCount = cached.channelCount.takeIf { it > 0 },
-                    albumReplayGainDb = albumGain
+                    albumReplayGainDb = albumGain?.takeIf { it.isFinite() }
                 )
             }
         }
 
-        val extracted = WaveformExtractor.extractFromAudioUri(
-            context = context,
-            uri = Uri.parse(track.contentUri),
-            durationMs = track.durationMs
-        )
+        val extracted = parsedUri?.let { uri ->
+            WaveformExtractor.extractFromAudioUri(
+                context = context,
+                uri = uri,
+                durationMs = track.durationMs
+            )
+        }
         if (extracted != null && extracted.amplitudes.isNotEmpty()) {
+            val safeGain = extracted.suggestedGainDb.takeIf { it.isFinite() } ?: 0f
+            val safeReplay = extracted.replayGainDb?.takeIf { it.isFinite() }
             dao.upsertWaveformPeak(
                 WaveformPeakEntity(
                     trackId = track.id,
                     fileSignature = signature,
                     peaksCsv = WaveformExtractor.encodePeaksCsv(extracted.amplitudes),
-                    suggestedGainDb = extracted.suggestedGainDb,
-                    replayGainDb = extracted.replayGainDb,
+                    suggestedGainDb = safeGain,
+                    replayGainDb = safeReplay,
                     sampleRateHz = extracted.sampleRateHz ?: 0,
                     channelCount = extracted.channelCount ?: 0
                 )
@@ -781,26 +825,29 @@ class MusicLibraryRepository(
                 trackId = track.id,
                 amplitudes = extracted.amplitudes,
                 isRealPcm = true,
-                suggestedGainDb = extracted.suggestedGainDb,
-                replayGainDb = extracted.replayGainDb,
+                suggestedGainDb = safeGain,
+                replayGainDb = safeReplay,
                 sampleRateHz = extracted.sampleRateHz,
                 channelCount = extracted.channelCount,
-                albumReplayGainDb = extracted.albumReplayGainDb
+                albumReplayGainDb = extracted.albumReplayGainDb?.takeIf { it.isFinite() }
             )
         } else {
-            val techInfo = AudioTagInspector.extractReplayGainAndFormat(
-                context = context,
-                uri = Uri.parse(track.contentUri)
-            )
+            val techInfo = parsedUri?.let { uri ->
+                AudioTagInspector.extractReplayGainAndFormat(
+                    context = context,
+                    uri = uri
+                )
+            }
+            val safeReplay = techInfo?.replayGainDb?.takeIf { it.isFinite() }
             WaveformData(
                 trackId = track.id,
                 amplitudes = WaveformExtractor.fallbackAmplitudes(track.id),
                 isRealPcm = false,
-                suggestedGainDb = techInfo.replayGainDb ?: 0f,
-                replayGainDb = techInfo.replayGainDb,
-                sampleRateHz = techInfo.sampleRateHz,
-                channelCount = techInfo.channelCount,
-                albumReplayGainDb = techInfo.albumReplayGainDb
+                suggestedGainDb = safeReplay ?: 0f,
+                replayGainDb = safeReplay,
+                sampleRateHz = techInfo?.sampleRateHz,
+                channelCount = techInfo?.channelCount,
+                albumReplayGainDb = techInfo?.albumReplayGainDb?.takeIf { it.isFinite() }
             )
         }
     }
@@ -842,6 +889,7 @@ class MusicLibraryRepository(
 
         onStatusChanged(true)
         try {
+            delay(1200L)
             for (track in pending) {
                 coroutineContext.ensureActive()
                 while (shouldPause() || isBackgroundIndexingConstrained()) {
@@ -849,7 +897,7 @@ class MusicLibraryRepository(
                     delay(if (isBackgroundIndexingConstrained()) 2000L else 500L)
                 }
                 getOrExtractWaveform(track)
-                delay(350L)
+                delay(450L)
             }
         } finally {
             onStatusChanged(false)
@@ -1046,11 +1094,26 @@ class MusicLibraryRepository(
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val customDir = File(context.filesDir, "custom_artwork").apply { mkdirs() }
-            val bytes = context.contentResolver.openInputStream(sourceUri)?.use { it.readBytes() }
-                ?: error("Unable to open selected image.")
-            val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                ?: error("Selected file is not a supported image.")
             val maxDim = 960
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                BitmapFactory.decodeStream(input, null, bounds)
+            } ?: error("Unable to open selected image.")
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                error("Selected file is not a supported image.")
+            }
+            var sampleSize = 1
+            val largestSide = maxOf(bounds.outWidth, bounds.outHeight)
+            while (largestSide / sampleSize > maxDim * 2) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val decoded = context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                BitmapFactory.decodeStream(input, null, decodeOpts)
+            } ?: error("Selected file is not a supported image.")
             val scaled = if (decoded.width > maxDim || decoded.height > maxDim) {
                 val ratio = minOf(maxDim.toFloat() / decoded.width, maxDim.toFloat() / decoded.height)
                 Bitmap.createScaledBitmap(
@@ -1410,7 +1473,9 @@ class MusicLibraryRepository(
         if (existing != null) {
             dao.updateLyricsOffset(track.id, clamped)
         } else if (currentLyrics != null) {
-            val raw = LyricsParser.extractEmbeddedId3Lyrics(context, Uri.parse(track.contentUri))
+            val raw = safeParseUri(track.contentUri)?.let { uri ->
+                LyricsParser.extractEmbeddedId3Lyrics(context, uri)
+            }
                 ?: currentLyrics.lines.joinToString("\n") { line ->
                     val ts = line.timestampMs
                     if (ts != null) {
@@ -1452,7 +1517,8 @@ class MusicLibraryRepository(
     }
 
     suspend fun loadEmbeddedLyricsIfAvailable(track: AudioTrack): TrackLyrics? = withContext(Dispatchers.IO) {
-        val raw = LyricsParser.extractEmbeddedId3Lyrics(context, Uri.parse(track.contentUri))
+        val uri = safeParseUri(track.contentUri) ?: return@withContext null
+        val raw = LyricsParser.extractEmbeddedId3Lyrics(context, uri)
             ?: return@withContext null
         LyricsParser.parse(raw, track.id, "Embedded ID3")
     }
@@ -1551,8 +1617,8 @@ class MusicLibraryRepository(
         return DeviceEqProfile(
             route = route,
             dspBandLevelsMb = List(10) { idx -> levels.getOrElse(idx) { 0 }.coerceIn(-1500, 1500) },
-            preampDb = entity.preampDb.coerceIn(-12f, 12f),
-            stereoWidth = entity.stereoWidth.coerceIn(0f, 2f),
+            preampDb = entity.preampDb.takeIf { it.isFinite() }?.coerceIn(-12f, 12f) ?: 0f,
+            stereoWidth = entity.stereoWidth.takeIf { it.isFinite() }?.coerceIn(0f, 2f) ?: 1f,
             bassBoostStrength = entity.bassBoostStrength.coerceIn(0, 1000),
             virtualizerStrength = entity.virtualizerStrength.coerceIn(0, 1000),
             monoDownmix = entity.monoDownmix
@@ -1561,12 +1627,14 @@ class MusicLibraryRepository(
 
     suspend fun saveDeviceEqProfile(profile: DeviceEqProfile) {
         val normalized = List(10) { idx -> profile.dspBandLevelsMb.getOrElse(idx) { 0 }.coerceIn(-1500, 1500) }
+        val safePreamp = profile.preampDb.takeIf { it.isFinite() }?.coerceIn(-12f, 12f) ?: 0f
+        val safeWidth = profile.stereoWidth.takeIf { it.isFinite() }?.coerceIn(0f, 2f) ?: 1f
         dao.upsertDeviceEqProfile(
             DeviceEqProfileEntity(
                 routeType = profile.route.name,
                 dspBandLevelsCsv = normalized.joinToString(","),
-                preampDb = profile.preampDb.coerceIn(-12f, 12f),
-                stereoWidth = profile.stereoWidth.coerceIn(0f, 2f),
+                preampDb = safePreamp,
+                stereoWidth = safeWidth,
                 bassBoostStrength = profile.bassBoostStrength.coerceIn(0, 1000),
                 virtualizerStrength = profile.virtualizerStrength.coerceIn(0, 1000),
                 monoDownmix = profile.monoDownmix

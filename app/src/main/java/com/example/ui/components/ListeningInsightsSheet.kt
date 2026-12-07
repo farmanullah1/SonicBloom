@@ -3,9 +3,12 @@ package com.example.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -32,6 +35,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -47,6 +51,7 @@ import com.example.data.model.AudioTrack
 import com.example.data.model.ListeningInsights
 import com.example.ui.util.formatDurationMs
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ListeningInsightsCard(
     insights: ListeningInsights,
@@ -58,7 +63,7 @@ fun ListeningInsightsCard(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
             .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onOpenDetails)
             .testTag("home_insights_card")
@@ -89,15 +94,18 @@ fun ListeningInsightsCard(
                 }
                 TextButton(
                     onClick = onOpenDetails,
-                    modifier = Modifier.testTag("home_insights_details_button")
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("home_insights_details_button")
                 ) {
                     Text(stringResource(R.string.insights_see_details))
                 }
             }
 
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 InsightMiniStat(label = "Plays", value = insights.totalPlays.toString())
                 InsightMiniStat(
@@ -126,7 +134,8 @@ fun ListeningInsightsCard(
                             .clip(RoundedCornerShape(999.dp))
                     ) {
                         insights.formatBreakdown.take(4).forEachIndexed { idx, stat ->
-                            val w = stat.fraction.coerceAtLeast(0.05f)
+                            val safeFraction = if (stat.fraction.isFinite()) stat.fraction else 0f
+                            val w = safeFraction.coerceAtLeast(0.05f)
                             Box(
                                 modifier = Modifier
                                     .weight(w)
@@ -135,9 +144,10 @@ fun ListeningInsightsCard(
                             )
                         }
                     }
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         insights.formatBreakdown.take(4).forEachIndexed { idx, stat ->
                             Row(
@@ -152,7 +162,7 @@ fun ListeningInsightsCard(
                                 )
                                 Text(
                                     text = "${stat.format} ${stat.trackCount}",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -179,7 +189,7 @@ private fun InsightMiniStat(label: String, value: String) {
     Column {
         Text(
             text = value,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
             color = MaterialTheme.colorScheme.onSurface
         )
         Text(
@@ -190,7 +200,7 @@ private fun InsightMiniStat(label: String, value: String) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ListeningInsightsSheet(
     insights: ListeningInsights,
@@ -229,13 +239,14 @@ fun ListeningInsightsSheet(
                 )
             }
 
-            Row(
+            FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
                     .padding(16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 InsightMiniStat("Total Plays", insights.totalPlays.toString())
                 InsightMiniStat("Listen Time", formatDurationMs(insights.totalListeningMs))
@@ -373,8 +384,10 @@ fun ListeningInsightsSheet(
                     )
                     val weeks = insights.heatmapDays.chunked(7)
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         weeks.forEach { weekDays ->
                             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -528,6 +541,7 @@ fun ListeningInsightsSheet(
                                 style = MaterialTheme.typography.labelLarge,
                                 modifier = Modifier.width(56.dp)
                             )
+                            val safeBarFrac = if (stat.fraction.isFinite()) stat.fraction else 0f
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
@@ -537,14 +551,14 @@ fun ListeningInsightsSheet(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxWidth(stat.fraction.coerceIn(0.05f, 1f))
+                                        .fillMaxWidth(safeBarFrac.coerceIn(0.05f, 1f))
                                         .fillMaxHeight()
                                         .background(MaterialTheme.colorScheme.primary)
                                 )
                             }
                             Text(
                                 text = "${stat.trackCount}",
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.width(34.dp)
                             )

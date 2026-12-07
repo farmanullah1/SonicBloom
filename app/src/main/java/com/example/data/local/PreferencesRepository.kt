@@ -1,10 +1,13 @@
 package com.example.data.local
 
 import android.content.Context
+import androidx.datastore.core.CorruptionException
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -28,8 +31,14 @@ import kotlinx.serialization.json.Json
 import java.io.IOException
 
 private val Context.sonicBloomDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "sonicbloom_prefs"
+    name = "sonicbloom_prefs",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
 )
+
+private fun Float?.sanitizeFloat(min: Float, max: Float, fallback: Float): Float {
+    val finite = this?.takeIf { it.isFinite() } ?: fallback
+    return finite.coerceIn(min, max)
+}
 
 data class PlayerPreferences(
     val playbackSpeed: Float = 1.0f,
@@ -136,14 +145,14 @@ class PreferencesRepository(private val context: Context) {
 
     val preferences: Flow<PlayerPreferences> = context.sonicBloomDataStore.data
         .catch { exception ->
-            if (exception is IOException) {
+            if (exception is IOException || exception is CorruptionException) {
                 AppErrorLogger.logNonFatal(
                     component = "PreferencesRepository",
                     message = "Failed to read preferences DataStore; using defaults.",
                     throwable = exception,
                     severity = ErrorSeverity.WARNING
                 )
-                emit(androidx.datastore.preferences.core.emptyPreferences())
+                emit(emptyPreferences())
             } else {
                 throw exception
             }
@@ -207,10 +216,10 @@ class PreferencesRepository(private val context: Context) {
             }
 
             PlayerPreferences(
-                playbackSpeed = (prefs[Keys.PLAYBACK_SPEED] ?: 1.0f).coerceIn(0.5f, 2.0f),
-                playbackPitch = (prefs[Keys.PLAYBACK_PITCH] ?: 1.0f).coerceIn(0.5f, 2.0f),
+                playbackSpeed = prefs[Keys.PLAYBACK_SPEED].sanitizeFloat(0.5f, 2.0f, 1.0f),
+                playbackPitch = prefs[Keys.PLAYBACK_PITCH].sanitizeFloat(0.5f, 2.0f, 1.0f),
                 skipSilenceEnabled = prefs[Keys.SKIP_SILENCE] ?: false,
-                stereoBalance = (prefs[Keys.STEREO_BALANCE] ?: 0.0f).coerceIn(-1.0f, 1.0f),
+                stereoBalance = prefs[Keys.STEREO_BALANCE].sanitizeFloat(-1.0f, 1.0f, 0.0f),
                 shuffleEnabled = prefs[Keys.SHUFFLE_ENABLED] ?: false,
                 repeatMode = repeatMode,
                 eqEnabled = prefs[Keys.EQ_ENABLED] ?: false,
@@ -228,7 +237,7 @@ class PreferencesRepository(private val context: Context) {
                 excludedFolders = excludedFolders,
                 bluetoothAutoPlayEnabled = prefs[Keys.BLUETOOTH_AUTO_PLAY] ?: false,
                 keepScreenOnNowPlaying = prefs[Keys.KEEP_SCREEN_ON_NOW_PLAYING] ?: false,
-                preampGainDb = (prefs[Keys.PREAMP_GAIN_DB] ?: 0.0f).coerceIn(-12.0f, 12.0f),
+                preampGainDb = prefs[Keys.PREAMP_GAIN_DB].sanitizeFloat(-12.0f, 12.0f, 0.0f),
                 monoDownmixEnabled = prefs[Keys.MONO_DOWNMIX] ?: false,
                 artworkStageMode = stageMode,
                 sleepTimerFadeOut = prefs[Keys.SLEEP_TIMER_FADE_OUT] ?: true,
@@ -236,7 +245,7 @@ class PreferencesRepository(private val context: Context) {
                 shakeToSkipEnabled = prefs[Keys.SHAKE_TO_SKIP] ?: false,
                 recentSearchQueries = recentSearches,
                 dspBandLevelsMb = dspBands,
-                stereoWidth = (prefs[Keys.STEREO_WIDTH] ?: 1.0f).coerceIn(0.0f, 2.0f),
+                stereoWidth = prefs[Keys.STEREO_WIDTH].sanitizeFloat(0.0f, 2.0f, 1.0f),
                 autoSwitchDeviceEq = prefs[Keys.AUTO_SWITCH_DEVICE_EQ] ?: true,
                 zeroGapAlbumMode = prefs[Keys.ZERO_GAP_ALBUM_MODE] ?: true,
                 softResumeFadeIn = prefs[Keys.SOFT_RESUME_FADE_IN] ?: true,
@@ -249,14 +258,14 @@ class PreferencesRepository(private val context: Context) {
 
     val playbackSession: Flow<PlaybackSessionSnapshot> = context.sonicBloomDataStore.data
         .catch { exception ->
-            if (exception is IOException) {
+            if (exception is IOException || exception is CorruptionException) {
                 AppErrorLogger.logNonFatal(
                     component = "PreferencesRepository",
                     message = "Failed to read playback session DataStore.",
                     throwable = exception,
                     severity = ErrorSeverity.WARNING
                 )
-                emit(androidx.datastore.preferences.core.emptyPreferences())
+                emit(emptyPreferences())
             } else {
                 throw exception
             }
@@ -317,7 +326,8 @@ class PreferencesRepository(private val context: Context) {
     }
 
     suspend fun setPlaybackSpeed(speed: Float) {
-        context.sonicBloomDataStore.edit { it[Keys.PLAYBACK_SPEED] = speed }
+        val safe = speed.sanitizeFloat(0.5f, 2.0f, 1.0f)
+        context.sonicBloomDataStore.edit { it[Keys.PLAYBACK_SPEED] = safe }
     }
 
     suspend fun setShuffleEnabled(enabled: Boolean) {
@@ -379,8 +389,9 @@ class PreferencesRepository(private val context: Context) {
     }
 
     suspend fun setPlaybackPitch(pitch: Float) {
+        val safe = pitch.sanitizeFloat(0.5f, 2.0f, 1.0f)
         context.sonicBloomDataStore.edit {
-            it[Keys.PLAYBACK_PITCH] = pitch.coerceIn(0.5f, 2.0f)
+            it[Keys.PLAYBACK_PITCH] = safe
         }
     }
 
@@ -391,8 +402,9 @@ class PreferencesRepository(private val context: Context) {
     }
 
     suspend fun setStereoBalance(balance: Float) {
+        val safe = balance.sanitizeFloat(-1.0f, 1.0f, 0.0f)
         context.sonicBloomDataStore.edit {
-            it[Keys.STEREO_BALANCE] = balance.coerceIn(-1.0f, 1.0f)
+            it[Keys.STEREO_BALANCE] = safe
         }
     }
 
@@ -421,8 +433,9 @@ class PreferencesRepository(private val context: Context) {
     }
 
     suspend fun setPreampGainDb(gainDb: Float) {
+        val safe = gainDb.sanitizeFloat(-12.0f, 12.0f, 0.0f)
         context.sonicBloomDataStore.edit {
-            it[Keys.PREAMP_GAIN_DB] = gainDb.coerceIn(-12.0f, 12.0f)
+            it[Keys.PREAMP_GAIN_DB] = safe
         }
     }
 
@@ -483,8 +496,9 @@ class PreferencesRepository(private val context: Context) {
     }
 
     suspend fun setStereoWidth(width: Float) {
+        val safe = width.sanitizeFloat(0.0f, 2.0f, 1.0f)
         context.sonicBloomDataStore.edit {
-            it[Keys.STEREO_WIDTH] = width.coerceIn(0.0f, 2.0f)
+            it[Keys.STEREO_WIDTH] = safe
         }
     }
 

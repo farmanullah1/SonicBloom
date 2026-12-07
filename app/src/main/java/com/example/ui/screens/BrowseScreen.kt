@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -118,6 +120,7 @@ fun BrowseScreen(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val useTwoPane = maxWidth >= 840.dp
         val showCountsInTabs = maxWidth >= 540.dp
+        val showTabCheckIcon = maxWidth >= 420.dp
 
         BackHandler(enabled = libraryState.browseTab == BrowseTab.FOLDERS && currentFolderPath.isNotEmpty()) {
             val parentPath = currentFolderPath.substringBeforeLast('/', "")
@@ -195,7 +198,7 @@ fun BrowseScreen(
                         focusedTextColor = MaterialTheme.colorScheme.onSurface,
                         unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
                         focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -230,6 +233,11 @@ fun BrowseScreen(
                             selected = libraryState.browseTab == tab,
                             onClick = { onSelectTab(tab) },
                             shape = SegmentedButtonDefaults.itemShape(index = index, count = tabs.size),
+                            icon = {
+                                if (showTabCheckIcon) {
+                                    SegmentedButtonDefaults.Icon(active = libraryState.browseTab == tab)
+                                }
+                            },
                             colors = SegmentedButtonDefaults.colors(
                                 activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                 activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -274,7 +282,7 @@ fun BrowseScreen(
                                 val columns = if (!useTwoPane && maxWidth >= 600.dp) 3 else 2
                                 LazyVerticalGrid(
                                     columns = GridCells.Fixed(columns),
-                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
@@ -292,7 +300,7 @@ fun BrowseScreen(
                                                 .fillMaxWidth()
                                                 .border(
                                                     1.dp,
-                                                    if (isPaneSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                                    if (isPaneSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
                                                     RoundedCornerShape(18.dp)
                                                 )
                                                 .clip(RoundedCornerShape(18.dp))
@@ -364,7 +372,7 @@ fun BrowseScreen(
                             )
                         } else {
                             LazyColumn(
-                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 items(libraryState.artists, key = { it.name }) { artist ->
@@ -381,7 +389,7 @@ fun BrowseScreen(
                                             .fillMaxWidth()
                                             .border(
                                                 1.dp,
-                                                if (isPaneSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                                if (isPaneSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
                                                 RoundedCornerShape(16.dp)
                                             )
                                             .clip(RoundedCornerShape(16.dp))
@@ -468,14 +476,9 @@ fun BrowseScreen(
                                             .horizontalScroll(rememberScrollState()),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Surface(
-                                            shape = RoundedCornerShape(999.dp),
-                                            color = if (currentNode.fullPath.isEmpty()) {
-                                                MaterialTheme.colorScheme.primaryContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.surfaceContainerLow
-                                            },
+                                        Box(
                                             modifier = Modifier
+                                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                                 .clip(RoundedCornerShape(999.dp))
                                                 .clickable {
                                                     currentFolderPath = ""
@@ -483,18 +486,28 @@ fun BrowseScreen(
                                                         paneSelection = BrowseSelection.FolderPath("", "Library")
                                                     }
                                                 }
-                                                .testTag("browse_folder_breadcrumb_root")
+                                                .testTag("browse_folder_breadcrumb_root"),
+                                            contentAlignment = Alignment.Center
                                         ) {
-                                            Text(
-                                                text = "Library",
-                                                style = MaterialTheme.typography.labelMedium,
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
                                                 color = if (currentNode.fullPath.isEmpty()) {
-                                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                                    MaterialTheme.colorScheme.primaryContainer
                                                 } else {
-                                                    MaterialTheme.colorScheme.onSurface
-                                                },
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                            )
+                                                    MaterialTheme.colorScheme.surfaceContainerLow
+                                                }
+                                            ) {
+                                                Text(
+                                                    text = "Library",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = if (currentNode.fullPath.isEmpty()) {
+                                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurface
+                                                    },
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                                )
+                                            }
                                         }
                                         segments.forEachIndexed { idx, seg ->
                                             Icon(
@@ -505,14 +518,9 @@ fun BrowseScreen(
                                             )
                                             val segPath = segments.take(idx + 1).joinToString("/")
                                             val isLast = idx == segments.lastIndex
-                                            Surface(
-                                                shape = RoundedCornerShape(999.dp),
-                                                color = if (isLast) {
-                                                    MaterialTheme.colorScheme.primaryContainer
-                                                } else {
-                                                    MaterialTheme.colorScheme.surfaceContainerLow
-                                                },
+                                            Box(
                                                 modifier = Modifier
+                                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                                     .clip(RoundedCornerShape(999.dp))
                                                     .clickable {
                                                         currentFolderPath = segPath
@@ -520,18 +528,28 @@ fun BrowseScreen(
                                                             paneSelection = BrowseSelection.FolderPath(segPath, seg)
                                                         }
                                                     }
-                                                    .testTag("browse_folder_breadcrumb_$idx")
+                                                    .testTag("browse_folder_breadcrumb_$idx"),
+                                                contentAlignment = Alignment.Center
                                             ) {
-                                                Text(
-                                                    text = seg,
-                                                    style = MaterialTheme.typography.labelMedium,
+                                                Surface(
+                                                    shape = RoundedCornerShape(999.dp),
                                                     color = if (isLast) {
-                                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                                        MaterialTheme.colorScheme.primaryContainer
                                                     } else {
-                                                        MaterialTheme.colorScheme.onSurface
-                                                    },
-                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                                )
+                                                        MaterialTheme.colorScheme.surfaceContainerLow
+                                                    }
+                                                ) {
+                                                    Text(
+                                                        text = seg,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = if (isLast) {
+                                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                                        } else {
+                                                            MaterialTheme.colorScheme.onSurface
+                                                        },
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -567,7 +585,7 @@ fun BrowseScreen(
                                     )
                                 } else {
                                     LazyColumn(
-                                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+                                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
                                         verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         items(visibleChildren, key = { "sub_${it.fullPath}" }) { child ->
@@ -584,7 +602,7 @@ fun BrowseScreen(
                                                     .fillMaxWidth()
                                                     .border(
                                                         1.dp,
-                                                        if (isPaneSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                                        if (isPaneSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
                                                         RoundedCornerShape(16.dp)
                                                     )
                                                     .clip(RoundedCornerShape(16.dp))
@@ -602,12 +620,20 @@ fun BrowseScreen(
                                                     modifier = Modifier.padding(14.dp),
                                                     verticalAlignment = Alignment.CenterVertically
                                                 ) {
-                                                    Icon(
-                                                        imageVector = Icons.Filled.FolderOpen,
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.secondary,
-                                                        modifier = Modifier.size(28.dp)
-                                                    )
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(44.dp)
+                                                            .clip(RoundedCornerShape(12.dp))
+                                                            .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f)),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Filled.FolderOpen,
+                                                            contentDescription = null,
+                                                            tint = MaterialTheme.colorScheme.secondary,
+                                                            modifier = Modifier.size(24.dp)
+                                                        )
+                                                    }
                                                     Spacer(modifier = Modifier.width(14.dp))
                                                     Column(modifier = Modifier.weight(1f)) {
                                                         Text(
@@ -673,7 +699,7 @@ fun BrowseScreen(
                             )
                         } else {
                             LazyColumn(
-                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 items(libraryState.folders, key = { it.name }) { folder ->
@@ -690,7 +716,7 @@ fun BrowseScreen(
                                             .fillMaxWidth()
                                             .border(
                                                 1.dp,
-                                                if (isPaneSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                                if (isPaneSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
                                                 RoundedCornerShape(16.dp)
                                             )
                                             .clip(RoundedCornerShape(16.dp))
@@ -707,12 +733,20 @@ fun BrowseScreen(
                                             modifier = Modifier.padding(14.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Filled.FolderOpen,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.secondary,
-                                                modifier = Modifier.size(28.dp)
-                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(44.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.FolderOpen,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.secondary,
+                                                    modifier = Modifier.size(24.dp)
+                                                )
+                                            }
                                             Spacer(modifier = Modifier.width(14.dp))
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
@@ -754,7 +788,7 @@ fun BrowseScreen(
                             )
                         } else {
                             LazyColumn(
-                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 items(libraryState.genres, key = { it.name }) { genre ->
@@ -771,7 +805,7 @@ fun BrowseScreen(
                                             .fillMaxWidth()
                                             .border(
                                                 1.dp,
-                                                if (isPaneSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                                if (isPaneSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
                                                 RoundedCornerShape(16.dp)
                                             )
                                             .clip(RoundedCornerShape(16.dp))

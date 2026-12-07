@@ -59,7 +59,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import android.graphics.Bitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -84,16 +86,19 @@ fun TrackArtwork(
     contentDescription: String = stringResource(R.string.cd_album_art)
 ) {
     val context = LocalContext.current
+    val sizePx = with(LocalDensity.current) { size.roundToPx().coerceAtLeast(1) }
     Box(
         modifier = modifier
             .size(size)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), shape)
     ) {
         AsyncImage(
             model = ImageRequest.Builder(context)
                 .data(albumArtUri)
+                .size(sizePx, sizePx)
+                .bitmapConfig(Bitmap.Config.RGB_565)
                 .crossfade(true)
                 .build(),
             placeholder = painterResource(R.drawable.img_vinyl_bloom_art),
@@ -195,7 +200,7 @@ fun TrackRowItem(
         val targetBorder = when {
             isSelected -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.75f)
             isCurrentTrack -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
         }
         val containerColor by animateColorAsState(targetContainer, tween(220), label = "row_bg")
         val borderColor by animateColorAsState(targetBorder, tween(220), label = "row_border")
@@ -236,14 +241,21 @@ fun TrackRowItem(
                     TrackArtwork(
                         albumArtUri = track.albumArtUri,
                         size = 48.dp,
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = if (isCurrentTrack && !selectionMode) {
+                            Modifier.border(
+                                1.5.dp,
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
+                                RoundedCornerShape(12.dp)
+                            )
+                        } else Modifier
                     )
                     if (isCurrentTrack && !selectionMode) {
                         Box(
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color.Black.copy(alpha = 0.58f)),
+                                .background(Color.Black.copy(alpha = 0.56f)),
                             contentAlignment = Alignment.Center
                         ) {
                             PlayingWaveformIndicator(
@@ -307,7 +319,7 @@ fun TrackRowItem(
                         )
                         Text(
                             text = formatDurationMs(track.durationMs),
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }

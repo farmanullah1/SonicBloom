@@ -47,63 +47,67 @@ class AudioEffectManager(
         get() = builtInPresetNames
 
     fun attachToAudioSession(audioSessionId: Int) {
-        if (audioSessionId == 0 || audioSessionId == currentSessionId) return
+        if (audioSessionId <= 0 || audioSessionId == currentSessionId) return
         releaseEffects()
         currentSessionId = audioSessionId
 
-        runCatching {
-            val eq = Equalizer(0, audioSessionId).apply {
+        val eqResult = runCatching {
+            Equalizer(0, audioSessionId).apply {
                 enabled = _state.value.isEnabled
             }
-            val bb = runCatching {
-                BassBoost(0, audioSessionId).apply {
-                    enabled = _state.value.isEnabled
-                    if (strengthSupported) {
-                        setStrength(_state.value.bassBoostStrength.toShort())
-                    }
+        }
+        val eq = eqResult.getOrNull()
+        val bb = runCatching {
+            BassBoost(0, audioSessionId).apply {
+                enabled = _state.value.isEnabled
+                if (strengthSupported) {
+                    setStrength(_state.value.bassBoostStrength.toShort())
                 }
-            }.getOrNull()
+            }
+        }.getOrNull()
 
-            val virt = runCatching {
-                Virtualizer(0, audioSessionId).apply {
-                    enabled = _state.value.isEnabled && _state.value.virtualizerStrength > 0
-                    if (strengthSupported) {
-                        setStrength(_state.value.virtualizerStrength.toShort())
-                    }
+        val virt = runCatching {
+            Virtualizer(0, audioSessionId).apply {
+                enabled = _state.value.isEnabled && _state.value.virtualizerStrength > 0
+                if (strengthSupported) {
+                    setStrength(_state.value.virtualizerStrength.toShort())
                 }
-            }.getOrNull()
+            }
+        }.getOrNull()
 
-            val enhancer = runCatching {
-                LoudnessEnhancer(audioSessionId).apply {
-                    enabled = normalizationEnabled
-                    if (normalizationEnabled) {
-                        setTargetGain((currentSuggestedGainDb * 100f).roundToInt())
-                    }
+        val enhancer = runCatching {
+            LoudnessEnhancer(audioSessionId).apply {
+                enabled = normalizationEnabled
+                if (normalizationEnabled) {
+                    val safeGainDb = currentSuggestedGainDb.takeIf { it.isFinite() }?.coerceIn(-6.0f, 8.0f) ?: 0f
+                    setTargetGain((safeGainDb * 100f).roundToInt())
                 }
-            }.getOrNull()
+            }
+        }.getOrNull()
 
-            equalizer = eq
-            bassBoost = bb
-            virtualizer = virt
-            loudnessEnhancer = enhancer
+        equalizer = eq
+        bassBoost = bb
+        virtualizer = virt
+        loudnessEnhancer = enhancer
 
-            val range = eq.bandLevelRange
-            val minMb = range[0].toInt()
-            val maxMb = range[1].toInt()
-            val count = eq.numberOfBands.toInt()
-            val previousState = _state.value
-            val isManualOrDevicePreset = previousState.activePreset == "Custom" ||
-                previousState.activePreset.startsWith("Device:")
+        val (minMb, maxMb) = sanitizeBandRange(eq?.let { runCatching { it.bandLevelRange }.getOrNull() })
+        val count = eq?.let { runCatching { it.numberOfBands.toInt() }.getOrNull() }?.coerceAtLeast(0) ?: 0
+        val previousState = _state.value
+        val isManualOrDevicePreset = previousState.activePreset == "Custom" ||
+            previousState.activePreset.startsWith("Device:")
+        val hasCustomDsp = previousState.dspBands.any { it.levelMb != 0 }
+        val preserveDsp = isManualOrDevicePreset || hasCustomDsp
 
-            val bands = if (isManualOrDevicePreset && previousState.bands.isNotEmpty()) {
+        val bands = if (eq != null && count > 0) {
+            if (isManualOrDevicePreset && previousState.bands.isNotEmpty()) {
                 (0 until count).map { idx ->
                     val band = idx.toShort()
                     val preservedLevel = previousState.bands.getOrNull(idx)?.levelMb?.coerceIn(minMb, maxMb)
-                        ?: eq.getBandLevel(band).toInt()
+                        ?: runCatching { eq.getBandLevel(band).toInt() }.getOrDefault(0).coerceIn(minMb, maxMb)
                     runCatching { eq.setBandLevel(band, preservedLevel.toShort()) }
                     EqualizerBandUi(
                         index = idx,
-                        centerFreqHz = eq.getCenterFreq(band) / 1000,
+                        centerFreqHz = runCatching { eq.getCenterFreq(band) / 1000 }.getOrDefault(0),
                         levelMb = preservedLevel
                     )
                 }
@@ -112,40 +116,46 @@ class AudioEffectManager(
                     val band = idx.toShort()
                     EqualizerBandUi(
                         index = idx,
-                        centerFreqHz = eq.getCenterFreq(band) / 1000,
-                        levelMb = eq.getBandLevel(band).toInt()
+                        centerFreqHz = runCatching { eq.getCenterFreq(band) / 1000 }.getOrDefault(0),
+                        levelMb = runCatching { eq.getBandLevel(band).toInt() }.getOrDefault(0).coerceIn(minMb, maxMb)
                     )
                 }
             }
+        } else {
+            emptyList()
+        }
 
-            _state.value = previousState.copy(
-                isAvailable = count > 0,
-                minLevelMb = minMb,
-                maxLevelMb = maxMb,
-                bands = bands,
-                virtualizerAvailable = virt != null,
-                normalizationAvailable = enhancer != null,
-                statusMessage = null
-            )
-            if (isManualOrDevicePreset) {
-                stereoProcessor?.setDspBandLevelsMb(previousState.dspBands.map { it.levelMb })
-                stereoProcessor?.setStereoWidth(previousState.stereoWidth)
-            } else {
-                applyPreset(previousState.activePreset)
-            }
-        }.onFailure { err ->
+        val eqError = eqResult.exceptionOrNull()
+        if (eqError != null) {
             AppErrorLogger.logNonFatal(
                 component = "AudioEffectManager",
-                message = "Failed to attach hardware audio effects to session.",
-                throwable = err,
+                message = "Failed to attach hardware equalizer to session; using DSP equalizer fallback.",
+                throwable = eqError,
                 severity = ErrorSeverity.WARNING,
                 contextSummary = "AudioSession=$audioSessionId"
             )
-            _state.value = _state.value.copy(
-                isAvailable = false,
-                virtualizerAvailable = false,
-                statusMessage = err.localizedMessage ?: "Hardware equalizer is unavailable on this audio output."
-            )
+        }
+
+        _state.value = previousState.copy(
+            isAvailable = count > 0,
+            minLevelMb = minMb,
+            maxLevelMb = maxMb,
+            bands = bands,
+            virtualizerAvailable = virt != null,
+            normalizationAvailable = enhancer != null,
+            statusMessage = eqError?.let {
+                it.localizedMessage ?: "Hardware equalizer is unavailable on this audio output."
+            }
+        )
+        stereoProcessor?.setDspEqEnabled(previousState.isEnabled)
+        if (preserveDsp) {
+            stereoProcessor?.setDspBandLevelsMb(previousState.dspBands.map { it.levelMb })
+            stereoProcessor?.setStereoWidth(previousState.stereoWidth)
+            if (eq != null && !isManualOrDevicePreset) {
+                applyHardwarePresetOnly(eq, previousState.activePreset)
+            }
+        } else {
+            applyPreset(previousState.activePreset)
         }
     }
 
@@ -160,6 +170,7 @@ class AudioEffectManager(
     }
 
     fun setEnabled(enabled: Boolean) {
+        stereoProcessor?.setDspEqEnabled(enabled)
         runCatching { equalizer?.enabled = enabled }
             .onFailure { err ->
                 AppErrorLogger.logNonFatal(
@@ -248,19 +259,21 @@ class AudioEffectManager(
             loudnessEnhancer?.let { enhancer ->
                 enhancer.enabled = enabled
                 if (enabled) {
-                    enhancer.setTargetGain((currentSuggestedGainDb * 100f).roundToInt())
+                    val safeGainDb = currentSuggestedGainDb.takeIf { it.isFinite() }?.coerceIn(-6.0f, 8.0f) ?: 0f
+                    enhancer.setTargetGain((safeGainDb * 100f).roundToInt())
                 }
             }
         }
     }
 
     fun updateTrackNormalizationGain(suggestedGainDb: Float) {
-        currentSuggestedGainDb = suggestedGainDb.coerceIn(-6.0f, 8.0f)
+        val safeGainDb = suggestedGainDb.takeIf { it.isFinite() }?.coerceIn(-6.0f, 8.0f) ?: 0f
+        currentSuggestedGainDb = safeGainDb
         if (!normalizationEnabled) return
         runCatching {
             loudnessEnhancer?.let { enhancer ->
                 enhancer.enabled = true
-                enhancer.setTargetGain((currentSuggestedGainDb * 100f).roundToInt())
+                enhancer.setTargetGain((safeGainDb * 100f).roundToInt())
             }
         }
     }
@@ -298,7 +311,7 @@ class AudioEffectManager(
     }
 
     fun setStereoWidth(width: Float) {
-        val clamped = width.coerceIn(0.0f, 2.0f)
+        val clamped = width.takeIf { it.isFinite() }?.coerceIn(0.0f, 2.0f) ?: 1.0f
         stereoProcessor?.setStereoWidth(clamped)
         _state.value = _state.value.copy(stereoWidth = clamped)
     }
@@ -386,7 +399,15 @@ class AudioEffectManager(
             _state.value = _state.value.copy(activePreset = presetName)
             return
         }
+        applyHardwarePresetOnly(eq, presetName)
+    }
 
+    private fun applyHardwarePresetOnly(eq: Equalizer, presetName: String) {
+        val currentBands = _state.value.bands
+        if (currentBands.isEmpty()) {
+            _state.value = _state.value.copy(activePreset = presetName)
+            return
+        }
         val minMb = _state.value.minLevelMb
         val maxMb = _state.value.maxLevelMb
         val targetNorms: List<Float> = when (presetName) {
@@ -399,7 +420,7 @@ class AudioEffectManager(
         }
 
         val updatedBands = currentBands.mapIndexed { idx, band ->
-            val norm = targetNorms.getOrElse(idx) { 0f }
+            val norm = targetNorms.getOrElse(idx) { 0f }.takeIf { it.isFinite() } ?: 0f
             val level = if (norm >= 0f) {
                 (norm * maxMb).roundToInt()
             } else {
@@ -426,5 +447,18 @@ class AudioEffectManager(
         virtualizer = null
         loudnessEnhancer = null
         currentSessionId = 0
+    }
+
+    companion object {
+        internal fun sanitizeBandRange(rawRange: ShortArray?): Pair<Int, Int> {
+            if (rawRange == null || rawRange.size < 2) return -1500 to 1500
+            val rawMin = rawRange[0].toInt()
+            val rawMax = rawRange[1].toInt()
+            return if (rawMin < rawMax) {
+                rawMin to rawMax
+            } else {
+                -1500 to 1500
+            }
+        }
     }
 }

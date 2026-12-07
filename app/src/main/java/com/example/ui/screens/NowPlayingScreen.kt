@@ -3,13 +3,10 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -34,6 +31,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -89,8 +88,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -147,10 +144,12 @@ import com.example.ui.components.StudioErrorBanner
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.UpNextInlinePanel
 import com.example.ui.theme.LocalReduceMotion
+import com.example.ui.theme.contrastOnAccent
 import com.example.ui.util.WaveformExtractor
 import com.example.ui.util.formatDurationMs
+import java.util.Locale
 
-@OptIn(ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NowPlayingScreen(
     playbackState: PlaybackUiState,
@@ -191,8 +190,6 @@ fun NowPlayingScreen(
     onOpenLyricsStudio: (() -> Unit)? = null,
     onStartOver: (() -> Unit)? = null,
     onDismissResumePrompt: (() -> Unit)? = null,
-    sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null,
     reduceMotion: Boolean = LocalReduceMotion.current
 ) {
     var isFullBleedStage by remember { mutableStateOf(false) }
@@ -215,8 +212,9 @@ fun NowPlayingScreen(
     var showLyrics by remember { mutableStateOf(false) }
     var tabletSideTab by remember { mutableIntStateOf(0) } // 0 = Lyrics, 1 = Up Next
 
-    val liveFraction = (playbackState.positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
-    val displayedFraction = if (isScrubbing) scrubFraction else liveFraction
+    val rawLiveFraction = playbackState.positionMs.toFloat() / duration.toFloat()
+    val liveFraction = if (rawLiveFraction.isFinite()) rawLiveFraction.coerceIn(0f, 1f) else 0f
+    val displayedFraction = if (isScrubbing && scrubFraction.isFinite()) scrubFraction.coerceIn(0f, 1f) else liveFraction
     val displayedPositionMs = (displayedFraction * duration).toLong()
 
     val pulsePhase = if (reduceMotion || !playbackState.isPlaying) {
@@ -245,9 +243,9 @@ fun NowPlayingScreen(
         animationSpec = tween(450),
         label = "now_playing_tint"
     )
-    val onAccentColor = if (animatedAccent.luminance() > 0.45f) Color(0xFF101318) else Color(0xFFFDFCF9)
+    val onAccentColor = contrastOnAccent(animatedAccent)
     val secondaryColor = MaterialTheme.colorScheme.secondary
-    val outlineColor = MaterialTheme.colorScheme.outlineVariant
+    val outlineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
     val topBackdropColor = animatedSurfaceTint.copy(alpha = 0.52f)
         .compositeOver(MaterialTheme.colorScheme.surfaceContainerLow)
 
@@ -259,26 +257,7 @@ fun NowPlayingScreen(
     val latestOnSkipNext by rememberUpdatedState(onSkipNext)
     val latestOnSkipPrevious by rememberUpdatedState(onSkipPrevious)
 
-    val containerSharedModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
-        with(sharedTransitionScope) {
-            Modifier.sharedBounds(
-                sharedContentState = rememberSharedContentState(key = "np_container"),
-                animatedVisibilityScope = animatedVisibilityScope,
-                resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds
-            )
-        }
-    } else Modifier
-
-    val artworkSharedModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
-        with(sharedTransitionScope) {
-            Modifier.sharedElement(
-                state = rememberSharedContentState(key = "np_artwork"),
-                animatedVisibilityScope = animatedVisibilityScope
-            )
-        }
-    } else Modifier
-
-    val controlsAndArtworkBlock: @Composable (Boolean, Boolean) -> Unit = { isTwoPane, isCompactHeight ->
+    val controlsAndArtworkBlock: @Composable (Boolean, Boolean, Boolean) -> Unit = { isTwoPane, isCompactHeight, isNarrowWidth ->
         var headerDragY by remember { mutableFloatStateOf(0f) }
         val animatedHeaderOffsetY by animateFloatAsState(
             targetValue = headerDragY.coerceIn(0f, 180f),
@@ -350,9 +329,7 @@ fun NowPlayingScreen(
                     }
 
                     Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .widthIn(min = 56.dp),
+                        modifier = Modifier.weight(1f),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
@@ -548,6 +525,18 @@ fun NowPlayingScreen(
                                         val baseRadius = size.minDimension * 0.39f
                                         val ringExpansion = if (playbackState.isPlaying) pulsePhase * 26f else 6f
                                         drawCircle(
+                                            brush = Brush.radialGradient(
+                                                colors = listOf(
+                                                    animatedAccent.copy(alpha = if (playbackState.isPlaying) 0.22f else 0.12f),
+                                                    Color.Transparent
+                                                ),
+                                                center = center,
+                                                radius = size.minDimension * 0.50f
+                                            ),
+                                            radius = size.minDimension * 0.50f,
+                                            center = center
+                                        )
+                                        drawCircle(
                                             color = animatedAccent.copy(
                                                 alpha = if (playbackState.isPlaying) (1f - pulsePhase) * 0.38f else 0.16f
                                             ),
@@ -565,8 +554,7 @@ fun NowPlayingScreen(
                                     TrackArtwork(
                                         albumArtUri = track.albumArtUri,
                                         size = artSize,
-                                        shape = RoundedCornerShape(24.dp),
-                                        modifier = artworkSharedModifier
+                                        shape = RoundedCornerShape(24.dp)
                                     )
                                 }
                             }
@@ -729,7 +717,9 @@ fun NowPlayingScreen(
                             )
                             TextButton(
                                 onClick = onStartOver,
-                                modifier = Modifier.testTag("np_start_over_button")
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("np_start_over_button")
                             ) {
                                 Text(
                                     text = stringResource(R.string.np_start_over),
@@ -779,10 +769,10 @@ fun NowPlayingScreen(
 
             Column(modifier = Modifier.fillMaxWidth()) {
                 val loopStartFraction = playbackState.loopStartMs?.let {
-                    (it.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+                    (it.toFloat() / duration.toFloat()).takeIf { f -> f.isFinite() }?.coerceIn(0f, 1f)
                 }
                 val loopEndFraction = playbackState.loopEndMs?.let {
-                    (it.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+                    (it.toFloat() / duration.toFloat()).takeIf { f -> f.isFinite() }?.coerceIn(0f, 1f)
                 }
                 val resolvedAmplitudes = remember(track.id, waveform.trackId, waveform.amplitudes) {
                     if (waveform.trackId == track.id && waveform.amplitudes.isNotEmpty()) {
@@ -811,25 +801,7 @@ fun NowPlayingScreen(
                     }
                 )
 
-                Slider(
-                    value = displayedFraction,
-                    onValueChange = {
-                        isScrubbing = true
-                        scrubFraction = it
-                    },
-                    onValueChangeFinished = {
-                        isScrubbing = false
-                        onSeekTo((scrubFraction * duration).toLong())
-                    },
-                    colors = SliderDefaults.colors(
-                        thumbColor = animatedAccent,
-                        activeTrackColor = animatedAccent,
-                        inactiveTrackColor = outlineColor
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("now_playing_seek_slider")
-                )
+                Spacer(modifier = Modifier.height(if (isCompactHeight) 2.dp else 4.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -838,13 +810,18 @@ fun NowPlayingScreen(
                 ) {
                     Text(
                         text = formatDurationMs(displayedPositionMs),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
                     )
 
                     Row(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .padding(horizontal = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         val abLabel = when {
                             playbackState.loopStartMs != null && playbackState.loopEndMs != null ->
@@ -856,6 +833,7 @@ fun NowPlayingScreen(
                         val abActive = playbackState.loopStartMs != null
                         Box(
                             modifier = Modifier
+                                .weight(1f, fill = false)
                                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                 .clip(RoundedCornerShape(50))
                                 .clickable(onClick = onAbLoopClick)
@@ -875,6 +853,8 @@ fun NowPlayingScreen(
                                     text = abLabel,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (abActive) animatedAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                 )
                             }
@@ -898,13 +878,15 @@ fun NowPlayingScreen(
 
                     Text(
                         text = formatDurationMs(playbackState.durationMs),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(if (isCompactHeight) 6.dp else 10.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -954,9 +936,10 @@ fun NowPlayingScreen(
 
                 Box(
                     modifier = Modifier
-                        .size(68.dp)
+                        .size(if (isNarrowWidth) 60.dp else 68.dp)
                         .clip(CircleShape)
                         .background(animatedAccent)
+                        .border(1.5.dp, animatedAccent.copy(alpha = 0.45f), CircleShape)
                         .clickable(onClick = onTogglePlayPause)
                         .testTag("now_playing_play_pause"),
                     contentAlignment = Alignment.Center
@@ -965,7 +948,7 @@ fun NowPlayingScreen(
                         imageVector = if (playbackState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         contentDescription = stringResource(R.string.cd_play_pause),
                         tint = onAccentColor,
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(if (isNarrowWidth) 30.dp else 34.dp)
                     )
                 }
 
@@ -1025,22 +1008,22 @@ fun NowPlayingScreen(
                 exit = if (reduceMotion) ExitTransition.None else fadeOut() + shrinkVertically()
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(if (isCompactHeight) 8.dp else 14.dp))
 
                     Surface(
-                        color = MaterialTheme.colorScheme.surface,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
                         contentColor = MaterialTheme.colorScheme.onSurface,
                         shape = RoundedCornerShape(18.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .border(1.dp, outlineColor, RoundedCornerShape(18.dp))
                     ) {
-                        Row(
+                        FlowRow(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 6.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             IconButton(
                                 onClick = onOpenSpeedDialog,
@@ -1055,9 +1038,12 @@ fun NowPlayingScreen(
                                         tint = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.size(20.dp)
                                     )
+                                    val formattedSpeed = String.format(Locale.US, "%.2f", playbackState.playbackSpeed)
+                                        .trimEnd('0')
+                                        .trimEnd('.')
                                     Text(
-                                        text = "${playbackState.playbackSpeed}x",
-                                        style = MaterialTheme.typography.labelSmall,
+                                        text = "${formattedSpeed}x",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -1118,7 +1104,7 @@ fun NowPlayingScreen(
                                     if (bookmarkCount > 0) {
                                         Text(
                                             text = bookmarkCount.toString(),
-                                            style = MaterialTheme.typography.labelSmall,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                             color = animatedAccent
                                         )
                                     }
@@ -1160,7 +1146,6 @@ fun NowPlayingScreen(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .then(containerSharedModifier)
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
@@ -1174,15 +1159,19 @@ fun NowPlayingScreen(
     ) {
         val useTwoPane = maxWidth >= 840.dp
         val isCompactHeight = maxHeight < 580.dp
+        val isNarrowWidth = maxWidth < 360.dp
         if (!useTwoPane) {
             Box(
                 modifier = Modifier
                     .widthIn(max = 560.dp)
                     .fillMaxHeight()
                     .align(Alignment.Center)
-                    .padding(horizontal = 20.dp, vertical = if (isCompactHeight) 4.dp else 12.dp)
+                    .padding(
+                        horizontal = if (isNarrowWidth) 10.dp else 20.dp,
+                        vertical = if (isCompactHeight) 4.dp else 12.dp
+                    )
             ) {
-                controlsAndArtworkBlock(false, isCompactHeight)
+                controlsAndArtworkBlock(false, isCompactHeight, isNarrowWidth)
             }
         } else {
             Row(
@@ -1197,7 +1186,7 @@ fun NowPlayingScreen(
                         .weight(0.54f)
                         .fillMaxHeight()
                 ) {
-                    controlsAndArtworkBlock(true, isCompactHeight)
+                    controlsAndArtworkBlock(true, isCompactHeight, false)
                 }
 
                 Column(

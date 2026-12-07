@@ -14,7 +14,7 @@
         android:layout_height="56dp"
         android:contentDescription="@string/cd_album_art"
         android:scaleType="centerCrop"
-        android:src="@drawable/img_vinyl_bloom_art" />
+        android:src="@drawable/img_widget_vinyl_art" />
 
     <LinearLayout
         android:layout_width="0dp"

@@ -142,6 +142,7 @@ class PlaybackController(
     private val resolvedArtByTrackId = ConcurrentHashMap<String, String?>()
     private var lastSessionSaveElapsedMs = 0L
     private var hasAttemptedSessionRestore = false
+    private var isRestoringSession = false
     private var isExtendingRadioQueue = false
     private var accumulatedListeningMs = 0L
     private var lastTickWallMs = 0L
@@ -368,6 +369,7 @@ class PlaybackController(
                         stereoBalanceAudioProcessor.setBalance(prefs.stereoBalance)
                         stereoBalanceAudioProcessor.setPreampDb(prefs.preampGainDb)
                         stereoBalanceAudioProcessor.setMonoDownmix(prefs.monoDownmixEnabled)
+                        stereoBalanceAudioProcessor.setDspEqEnabled(prefs.eqEnabled)
                         stereoBalanceAudioProcessor.setDspBandLevelsMb(prefs.dspBandLevelsMb)
                         stereoBalanceAudioProcessor.setStereoWidth(prefs.stereoWidth)
                         audioEffectManager?.setDspBandLevels(prefs.dspBandLevelsMb)
@@ -575,7 +577,7 @@ class PlaybackController(
     }
 
     fun seekTo(positionMs: Long) {
-        val player = controller ?: return
+        val player = activeConnectedController() ?: return
         val maxDur = _uiState.value.durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE
         val clamped = positionMs.coerceIn(0L, maxDur)
         player.seekTo(clamped)
@@ -587,12 +589,12 @@ class PlaybackController(
     }
 
     fun seekRelative(deltaMs: Long) {
-        val currentPos = controller?.currentPosition ?: _uiState.value.positionMs
+        val currentPos = activeConnectedController()?.currentPosition ?: _uiState.value.positionMs
         seekTo(currentPos + deltaMs)
     }
 
     fun skipNext() {
-        val player = controller ?: return
+        val player = activeConnectedController() ?: return
         _uiState.value = _uiState.value.copy(errorMessage = null, loopStartMs = null, loopEndMs = null)
         if (player.hasNextMediaItem()) {
             player.seekToNextMediaItem()
@@ -608,7 +610,7 @@ class PlaybackController(
     }
 
     fun skipPrevious() {
-        val player = controller ?: return
+        val player = activeConnectedController() ?: return
         _uiState.value = _uiState.value.copy(errorMessage = null)
         if (player.currentPosition > 4000L) {
             player.seekTo(0L)
@@ -624,7 +626,7 @@ class PlaybackController(
 
     fun toggleShuffle() {
         val next = !_uiState.value.shuffleEnabled
-        controller?.shuffleModeEnabled = next
+        activeConnectedController()?.shuffleModeEnabled = next
         _uiState.value = _uiState.value.copy(shuffleEnabled = next)
         scope.launch { preferencesRepository.setShuffleEnabled(next) }
     }
@@ -635,7 +637,7 @@ class PlaybackController(
             RepeatModeOption.ALL -> RepeatModeOption.ONE
             RepeatModeOption.ONE -> RepeatModeOption.OFF
         }
-        controller?.repeatMode = when (next) {
+        activeConnectedController()?.repeatMode = when (next) {
             RepeatModeOption.ALL -> Player.REPEAT_MODE_ALL
             RepeatModeOption.ONE -> Player.REPEAT_MODE_ONE
             RepeatModeOption.OFF -> Player.REPEAT_MODE_OFF
@@ -645,17 +647,17 @@ class PlaybackController(
     }
 
     fun setPlaybackSpeed(speed: Float) {
-        val clamped = speed.coerceIn(0.5f, 2.0f)
+        val clamped = speed.takeIf { it.isFinite() }?.coerceIn(0.5f, 2.0f) ?: 1.0f
         val currentPitch = _uiState.value.playbackPitch
-        controller?.playbackParameters = PlaybackParameters(clamped, currentPitch)
+        activeConnectedController()?.playbackParameters = PlaybackParameters(clamped, currentPitch)
         _uiState.value = _uiState.value.copy(playbackSpeed = clamped)
         scope.launch { preferencesRepository.setPlaybackSpeed(clamped) }
     }
 
     fun setPlaybackPitch(pitch: Float) {
-        val clamped = pitch.coerceIn(0.5f, 2.0f)
+        val clamped = pitch.takeIf { it.isFinite() }?.coerceIn(0.5f, 2.0f) ?: 1.0f
         val currentSpeed = _uiState.value.playbackSpeed
-        controller?.playbackParameters = PlaybackParameters(currentSpeed, clamped)
+        activeConnectedController()?.playbackParameters = PlaybackParameters(currentSpeed, clamped)
         _uiState.value = _uiState.value.copy(playbackPitch = clamped)
         scope.launch { preferencesRepository.setPlaybackPitch(clamped) }
     }
@@ -666,14 +668,14 @@ class PlaybackController(
     }
 
     fun setStereoBalance(balance: Float) {
-        val clamped = balance.coerceIn(-1.0f, 1.0f)
+        val clamped = balance.takeIf { it.isFinite() }?.coerceIn(-1.0f, 1.0f) ?: 0.0f
         stereoBalanceAudioProcessor.setBalance(clamped)
         _uiState.value = _uiState.value.copy(stereoBalance = clamped)
         scope.launch { preferencesRepository.setStereoBalance(clamped) }
     }
 
     fun setPreampGainDb(gainDb: Float) {
-        val clamped = gainDb.coerceIn(-12.0f, 12.0f)
+        val clamped = gainDb.takeIf { it.isFinite() }?.coerceIn(-12.0f, 12.0f) ?: 0.0f
         stereoBalanceAudioProcessor.setPreampDb(clamped)
         _uiState.value = _uiState.value.copy(preampGainDb = clamped)
         scope.launch { preferencesRepository.setPreampGainDb(clamped) }
@@ -691,7 +693,7 @@ class PlaybackController(
     }
 
     fun playNext(track: AudioTrack) {
-        val player = controller ?: run {
+        val player = activeConnectedController() ?: run {
             playTracks(listOf(track), 0)
             return
         }
@@ -709,7 +711,7 @@ class PlaybackController(
 
     fun playNextBatch(tracks: List<AudioTrack>) {
         if (tracks.isEmpty()) return
-        val player = controller ?: run {
+        val player = activeConnectedController() ?: run {
             playTracks(tracks, 0)
             return
         }
@@ -724,7 +726,7 @@ class PlaybackController(
     }
 
     fun addToQueue(track: AudioTrack) {
-        val player = controller ?: run {
+        val player = activeConnectedController() ?: run {
             playTracks(listOf(track), 0)
             return
         }
@@ -739,7 +741,7 @@ class PlaybackController(
 
     fun addTracksToQueue(tracks: List<AudioTrack>) {
         if (tracks.isEmpty()) return
-        val player = controller ?: run {
+        val player = activeConnectedController() ?: run {
             playTracks(tracks, 0)
             return
         }
@@ -753,7 +755,7 @@ class PlaybackController(
     }
 
     fun jumpToQueueIndex(index: Int) {
-        val player = controller ?: return
+        val player = activeConnectedController() ?: return
         if (index in 0 until player.mediaItemCount) {
             _uiState.value = _uiState.value.copy(errorMessage = null, loopStartMs = null, loopEndMs = null)
             player.seekTo(index, 0L)
@@ -763,7 +765,7 @@ class PlaybackController(
     }
 
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {
-        val player = controller ?: return
+        val player = activeConnectedController() ?: return
         if (fromIndex == toIndex) return
         if (fromIndex !in 0 until player.mediaItemCount || toIndex !in 0 until player.mediaItemCount) return
         player.moveMediaItem(fromIndex, toIndex)
@@ -772,7 +774,7 @@ class PlaybackController(
     }
 
     fun removeFromQueue(index: Int) {
-        val player = controller ?: return
+        val player = activeConnectedController() ?: return
         if (index in 0 until player.mediaItemCount) {
             player.removeMediaItem(index)
             val updated = _uiState.value.queue.toMutableList()
@@ -793,7 +795,7 @@ class PlaybackController(
     }
 
     fun moveQueueItemToPlayNext(index: Int) {
-        val player = controller ?: return
+        val player = activeConnectedController() ?: return
         val count = player.mediaItemCount
         if (index !in 0 until count) return
         val cur = player.currentMediaItemIndex
@@ -809,7 +811,7 @@ class PlaybackController(
     }
 
     fun moveQueueItemToEnd(index: Int) {
-        val player = controller ?: return
+        val player = activeConnectedController() ?: return
         val last = player.mediaItemCount - 1
         if (index in 0 until last) {
             moveQueueItem(index, last)
@@ -817,7 +819,7 @@ class PlaybackController(
     }
 
     fun clearUnpinnedQueue() {
-        val player = controller ?: return
+        val player = activeConnectedController() ?: return
         val curIdx = player.currentMediaItemIndex
         val pinned = _uiState.value.pinnedTrackIds
         var removedAny = false
@@ -835,7 +837,7 @@ class PlaybackController(
     }
 
     fun clearQueue() {
-        val player = controller ?: return
+        val player = activeConnectedController() ?: return
         player.stop()
         player.clearMediaItems()
         stopPositionTicker()
@@ -862,7 +864,7 @@ class PlaybackController(
         shouldPlay: Boolean
     ) {
         if (tracks.isEmpty()) return
-        val player = controller ?: return
+        val player = activeConnectedController() ?: return
         val safeIndex = index.coerceIn(0, tracks.lastIndex)
         val current = tracks[safeIndex]
         val clampedPos = positionMs.coerceIn(0L, current.durationMs.coerceAtLeast(0L))
@@ -1062,55 +1064,65 @@ class PlaybackController(
     }
 
     fun restoreSavedSessionIfIdle(autoPlayAfterRestore: Boolean = false) {
-        val player = activeConnectedController() ?: return
-        if (player.mediaItemCount > 0 || pendingPlayRequest != null) return
+        if (isRestoringSession) return
+        val initialPlayer = activeConnectedController() ?: return
+        if (initialPlayer.mediaItemCount > 0 || pendingPlayRequest != null) return
+        isRestoringSession = true
         scope.launch {
-            val snapshot = preferencesRepository.getSavedPlaybackSession()
-            val (roomQueueIds, roomHistoryIds) = libraryRepository.getSessionQueueSnapshot()
-            val effectiveQueueIds = if (roomQueueIds.isNotEmpty()) roomQueueIds else snapshot.queueTrackIds
-            val effectiveHistoryIds = if (roomHistoryIds.isNotEmpty()) roomHistoryIds else snapshot.queueHistoryIds
-            if (effectiveQueueIds.isEmpty()) return@launch
-            val availableTracks = libraryRepository.allTracks.first()
-            if (availableTracks.isEmpty()) return@launch
-            hasAttemptedSessionRestore = true
-            val byId = availableTracks.associateBy { it.id }
-            val restoredQueue = effectiveQueueIds.mapNotNull { byId[it] }
-            if (restoredQueue.isEmpty()) return@launch
+            try {
+                val snapshot = preferencesRepository.getSavedPlaybackSession()
+                val (roomQueueIds, roomHistoryIds) = libraryRepository.getSessionQueueSnapshot()
+                val effectiveQueueIds = if (roomQueueIds.isNotEmpty()) roomQueueIds else snapshot.queueTrackIds
+                val effectiveHistoryIds = if (roomHistoryIds.isNotEmpty()) roomHistoryIds else snapshot.queueHistoryIds
+                if (effectiveQueueIds.isEmpty()) return@launch
+                val availableTracks = libraryRepository.allTracks.first()
+                if (availableTracks.isEmpty()) return@launch
+                val livePlayer = activeConnectedController() ?: return@launch
+                if (livePlayer.mediaItemCount > 0 || pendingPlayRequest != null || livePlayer.isPlaying) {
+                    return@launch
+                }
+                hasAttemptedSessionRestore = true
+                val byId = availableTracks.associateBy { it.id }
+                val restoredQueue = effectiveQueueIds.mapNotNull { byId[it] }
+                if (restoredQueue.isEmpty()) return@launch
 
-            val safeIndex = snapshot.currentIndex.coerceIn(0, restoredQueue.lastIndex)
-            val currentTrack = restoredQueue[safeIndex]
-            val clampedPos = snapshot.positionMs.coerceIn(0L, currentTrack.durationMs.coerceAtLeast(0L))
-            lastActiveMediaId = currentTrack.id
+                val safeIndex = snapshot.currentIndex.coerceIn(0, restoredQueue.lastIndex)
+                val currentTrack = restoredQueue[safeIndex]
+                val clampedPos = snapshot.positionMs.coerceIn(0L, currentTrack.durationMs.coerceAtLeast(0L))
+                lastActiveMediaId = currentTrack.id
 
-            player.setMediaItems(restoredQueue.map { it.toMediaItem() }, safeIndex, clampedPos)
-            player.prepare()
-            if (autoPlayAfterRestore) {
-                player.play()
+                livePlayer.setMediaItems(restoredQueue.map { it.toMediaItem() }, safeIndex, clampedPos)
+                livePlayer.prepare()
+                if (autoPlayAfterRestore) {
+                    livePlayer.play()
+                }
+                val restoredHistory = effectiveHistoryIds.mapNotNull { byId[it] }
+                _uiState.value = _uiState.value.copy(
+                    queue = restoredQueue,
+                    currentIndex = safeIndex,
+                    currentTrack = currentTrack,
+                    queueHistory = restoredHistory,
+                    isPlaying = autoPlayAfterRestore && livePlayer.isPlaying,
+                    positionMs = clampedPos,
+                    durationMs = currentTrack.durationMs,
+                    loopStartMs = null,
+                    loopEndMs = null,
+                    errorMessage = null
+                )
+                resolveMissingArtworkForCurrent(currentTrack)
+                SonicBloomWidgetProvider.updateWidgets(
+                    context = context,
+                    title = currentTrack.title,
+                    artist = currentTrack.artist,
+                    artUri = currentTrack.albumArtUri,
+                    isPlaying = autoPlayAfterRestore,
+                    isFavorite = currentTrack.isFavorite,
+                    positionMs = clampedPos,
+                    durationMs = currentTrack.durationMs
+                )
+            } finally {
+                isRestoringSession = false
             }
-            val restoredHistory = effectiveHistoryIds.mapNotNull { byId[it] }
-            _uiState.value = _uiState.value.copy(
-                queue = restoredQueue,
-                currentIndex = safeIndex,
-                currentTrack = currentTrack,
-                queueHistory = restoredHistory,
-                isPlaying = autoPlayAfterRestore && player.isPlaying,
-                positionMs = clampedPos,
-                durationMs = currentTrack.durationMs,
-                loopStartMs = null,
-                loopEndMs = null,
-                errorMessage = null
-            )
-            resolveMissingArtworkForCurrent(currentTrack)
-            SonicBloomWidgetProvider.updateWidgets(
-                context = context,
-                title = currentTrack.title,
-                artist = currentTrack.artist,
-                artUri = currentTrack.albumArtUri,
-                isPlaying = autoPlayAfterRestore,
-                isFavorite = currentTrack.isFavorite,
-                positionMs = clampedPos,
-                durationMs = currentTrack.durationMs
-            )
         }
     }
 
@@ -1326,12 +1338,13 @@ class PlaybackController(
             .setTitle(title)
             .setArtist(artist)
             .setAlbumTitle(album)
-        albumArtUri?.let { art ->
-            metadataBuilder.setArtworkUri(Uri.parse(art))
+        runCatching { albumArtUri?.takeIf { it.isNotBlank() }?.let(Uri::parse) }.getOrNull()?.let { art ->
+            metadataBuilder.setArtworkUri(art)
         }
+        val mediaUri = runCatching { contentUri.takeIf { it.isNotBlank() }?.let(Uri::parse) }.getOrNull() ?: Uri.EMPTY
         return MediaItem.Builder()
             .setMediaId(id)
-            .setUri(Uri.parse(contentUri))
+            .setUri(mediaUri)
             .setMediaMetadata(metadataBuilder.build())
             .build()
     }
@@ -1383,7 +1396,8 @@ class PlaybackController(
             val wiredDevice = sinks.firstOrNull { device ->
                 device.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
                     device.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
-                    device.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                        device.type == AudioDeviceInfo.TYPE_USB_HEADSET) ||
                     device.type == AudioDeviceInfo.TYPE_USB_DEVICE
             }
             if (wiredDevice != null) {

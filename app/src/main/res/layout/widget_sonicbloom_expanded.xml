@@ -20,7 +20,7 @@
             android:layout_height="64dp"
             android:contentDescription="@string/cd_album_art"
             android:scaleType="centerCrop"
-            android:src="@drawable/img_vinyl_bloom_art" />
+            android:src="@drawable/img_widget_vinyl_art" />
 
         <LinearLayout
             android:layout_width="0dp"
@@ -62,7 +62,7 @@
                     android:id="@+id/widget_time_elapsed"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="0:00"
+                    android:text="@string/widget_time_zero"
                     android:textColor="@color/widget_on_surface_variant"
                     android:textSize="11sp" />
 
@@ -82,7 +82,7 @@
                     android:id="@+id/widget_time_total"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="0:00"
+                    android:text="@string/widget_time_zero"
                     android:textColor="@color/widget_on_surface_variant"
                     android:textSize="11sp" />
             </LinearLayout>

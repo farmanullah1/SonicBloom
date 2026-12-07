@@ -7,13 +7,17 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -46,6 +50,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -77,7 +82,7 @@ import java.util.Locale
 
 private enum class PendingTransferMode { SHARE, SAVE }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ErrorLogSheet(
     allLogsCount: Int,
@@ -117,6 +122,7 @@ fun ErrorLogSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
                 .testTag("error_log_sheet"),
@@ -190,7 +196,10 @@ fun ErrorLogSheet(
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 trailingIcon = {
                     if (filter.query.isNotEmpty()) {
-                        IconButton(onClick = { onQueryChange("") }) {
+                        IconButton(
+                            onClick = { onQueryChange("") },
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
                             Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.action_clear_filters))
                         }
                     }
@@ -241,7 +250,9 @@ fun ErrorLogSheet(
                     if (filter.hasActiveFilters) {
                         TextButton(
                             onClick = onClearFilters,
-                            modifier = Modifier.testTag("error_filter_clear_button")
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("error_filter_clear_button")
                         ) {
                             Text(stringResource(R.string.action_clear_filters))
                         }
@@ -358,6 +369,7 @@ fun ErrorLogSheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 160.dp)
                         .weight(1f, fill = false),
                     contentPadding = PaddingValues(vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -481,7 +493,7 @@ private fun ErrorLogItemCard(
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
@@ -499,7 +511,8 @@ private fun ErrorLogItemCard(
             ) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
                 ) {
                     LogPill(entry.severity.displayName, sevContainer, sevOnContainer)
                     LogPill(
@@ -508,20 +521,25 @@ private fun ErrorLogItemCard(
                         MaterialTheme.colorScheme.onSecondaryContainer
                     )
                 }
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    shape = RoundedCornerShape(999.dp),
+                Box(
                     modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         .clip(RoundedCornerShape(999.dp))
                         .clickable { onCycleStatus(nextStatus) }
-                        .testTag("error_log_status_pill_${entry.id}")
+                        .testTag("error_log_status_pill_${entry.id}"),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = entry.status.displayName,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Text(
+                            text = entry.status.displayName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
                 }
             }
 
@@ -548,12 +566,12 @@ private fun ErrorLogItemCard(
             ) {
                 Text(
                     text = formatLocalTimestamp(entry.timestampMs),
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
                     text = "${entry.stepsToReproduce.size} step(s)",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.primary
                 )
             }
@@ -561,6 +579,7 @@ private fun ErrorLogItemCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ErrorLogDetailDialog(
     entry: ErrorLogEntry,
@@ -687,14 +706,32 @@ private fun ErrorLogDetailDialog(
             }
         },
         confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                IconButton(onClick = onShare, modifier = Modifier.testTag("error_detail_share_button")) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                IconButton(
+                    onClick = onShare,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("error_detail_share_button")
+                ) {
                     Icon(Icons.Filled.Share, contentDescription = stringResource(R.string.error_log_share))
                 }
-                IconButton(onClick = onCopy, modifier = Modifier.testTag("error_detail_copy_button")) {
+                IconButton(
+                    onClick = onCopy,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("error_detail_copy_button")
+                ) {
                     Icon(Icons.Filled.ContentCopy, contentDescription = stringResource(R.string.error_log_copy))
                 }
-                IconButton(onClick = onDelete, modifier = Modifier.testTag("error_detail_delete_button")) {
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("error_detail_delete_button")
+                ) {
                     Icon(
                         Icons.Filled.Delete,
                         contentDescription = stringResource(R.string.action_delete),
@@ -703,7 +740,9 @@ private fun ErrorLogDetailDialog(
                 }
                 TextButton(
                     onClick = onDismiss,
-                    modifier = Modifier.testTag("error_detail_close_button")
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("error_detail_close_button")
                 ) {
                     Text(stringResource(R.string.action_dismiss))
                 }

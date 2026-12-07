@@ -3,12 +3,8 @@ package com.example.ui.util
 import com.example.data.local.DailyListeningStatEntity
 import com.example.data.model.ListeningHeatmapDay
 import com.example.data.model.WeeklyListeningBar
-import java.time.DayOfWeek
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.TextStyle
-import java.util.Locale
+import java.util.Calendar
+import java.util.TimeZone
 
 data class StreakAndCalendarSummary(
     val currentStreakDays: Int,
@@ -19,11 +15,39 @@ data class StreakAndCalendarSummary(
 
 object ListeningAnalytics {
 
-    fun currentEpochDay(nowMs: Long = System.currentTimeMillis()): Long {
-        return Instant.ofEpochMilli(nowMs)
-            .atZone(ZoneId.systemDefault())
-            .toLocalDate()
-            .toEpochDay()
+    private const val MILLIS_PER_DAY = 86_400_000L
+
+    private fun floorDiv(a: Long, b: Long): Long {
+        var r = a / b
+        if ((a xor b) < 0 && r * b != a) {
+            r--
+        }
+        return r
+    }
+
+    fun currentEpochDay(
+        nowMs: Long = System.currentTimeMillis(),
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): Long {
+        val localOffsetMs = timeZone.getOffset(nowMs).toLong()
+        return floorDiv(nowMs + localOffsetMs, MILLIS_PER_DAY)
+    }
+
+    private fun narrowDayLabelForEpochDay(epochDay: Long): String {
+        val utcNoonMs = epochDay * MILLIS_PER_DAY + (MILLIS_PER_DAY / 2L)
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            timeInMillis = utcNoonMs
+        }
+        return when (cal.get(Calendar.DAY_OF_WEEK)) {
+            Calendar.SUNDAY -> "S"
+            Calendar.MONDAY -> "M"
+            Calendar.TUESDAY -> "T"
+            Calendar.WEDNESDAY -> "W"
+            Calendar.THURSDAY -> "T"
+            Calendar.FRIDAY -> "F"
+            Calendar.SATURDAY -> "S"
+            else -> ""
+        }
     }
 
     fun compute(
@@ -46,8 +70,7 @@ object ListeningAnalytics {
         // 7-day weekly bar chart ending today
         val weekly = ((todayEpochDay - 6L)..todayEpochDay).map { day ->
             val stat = byDay[day]
-            val localDate = LocalDate.ofEpochDay(day)
-            val label = localDate.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.US)
+            val label = narrowDayLabelForEpochDay(day)
             val minutes = ((stat?.listeningMs ?: 0L) / 60_000L).toInt().coerceAtLeast(
                 if ((stat?.playCount ?: 0) > 0) 1 else 0
             )

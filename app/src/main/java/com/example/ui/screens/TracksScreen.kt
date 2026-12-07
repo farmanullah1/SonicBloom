@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -63,6 +64,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -78,6 +80,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import com.example.R
@@ -127,6 +130,15 @@ fun TracksScreen(
 ) {
     var sortMenuExpanded by remember { mutableStateOf(false) }
     var multiSelectToggle by remember { mutableStateOf(false) }
+    var hadSelectedItems by remember { mutableStateOf(false) }
+    LaunchedEffect(selectedTrackIds) {
+        if (selectedTrackIds.isNotEmpty()) {
+            hadSelectedItems = true
+        } else if (hadSelectedItems) {
+            hadSelectedItems = false
+            multiSelectToggle = false
+        }
+    }
     val isSelectionMode = selectedTrackIds.isNotEmpty() || multiSelectToggle
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
@@ -135,55 +147,132 @@ fun TracksScreen(
         else libraryState.filteredTracks.indexOfFirst { it.id == currentTrackId }
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        SonicBloomTopBar(
-            title = stringResource(R.string.nav_tracks),
-            subtitle = "${libraryState.filteredTracks.size} of ${libraryState.allTracks.size} audio files",
-            themeMode = libraryState.themeMode,
-            onCycleTheme = onCycleTheme,
-            onOpenSettings = onOpenSettings,
-            onOpenGlobalSearch = onOpenGlobalSearch,
-            trailingAction = {
-                Row {
-                    IconButton(
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val showInlineTopActions = maxWidth >= 520.dp
+
+        Column(modifier = Modifier.fillMaxSize()) {
+            SonicBloomTopBar(
+                title = stringResource(R.string.nav_tracks),
+                subtitle = "${libraryState.filteredTracks.size} of ${libraryState.allTracks.size} audio files",
+                themeMode = libraryState.themeMode,
+                onCycleTheme = onCycleTheme,
+                onOpenSettings = onOpenSettings,
+                onOpenGlobalSearch = onOpenGlobalSearch,
+                trailingAction = if (showInlineTopActions) {
+                    {
+                        Row {
+                            IconButton(
+                                onClick = onImportAudioFiles,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("tracks_import_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.AudioFile,
+                                    contentDescription = stringResource(R.string.action_import_audio_files),
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                            }
+                            IconButton(
+                                onClick = onImportAudioFolder,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("tracks_import_folder_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.CreateNewFolder,
+                                    contentDescription = stringResource(R.string.action_import_folder),
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                            }
+                            IconButton(
+                                onClick = onRescanLibrary,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("tracks_rescan_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Refresh,
+                                    contentDescription = stringResource(R.string.action_rescan_library),
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                } else null
+            )
+
+            if (!showInlineTopActions && !isSelectionMode) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
                         onClick = onImportAudioFiles,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
+                            .height(48.dp)
                             .testTag("tracks_import_button")
                     ) {
                         Icon(
                             imageVector = Icons.Filled.AudioFile,
-                            contentDescription = stringResource(R.string.action_import_audio_files),
-                            tint = MaterialTheme.colorScheme.secondary
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.action_import_audio_files),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1
                         )
                     }
-                    IconButton(
+                    OutlinedButton(
                         onClick = onImportAudioFolder,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
+                            .height(48.dp)
                             .testTag("tracks_import_folder_button")
                     ) {
                         Icon(
                             imageVector = Icons.Filled.CreateNewFolder,
-                            contentDescription = stringResource(R.string.action_import_folder),
-                            tint = MaterialTheme.colorScheme.secondary
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.action_import_folder),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1
                         )
                     }
-                    IconButton(
+                    OutlinedButton(
                         onClick = onRescanLibrary,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
+                            .height(48.dp)
                             .testTag("tracks_rescan_button")
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Refresh,
-                            contentDescription = stringResource(R.string.action_rescan_library),
-                            tint = MaterialTheme.colorScheme.onSurface
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.action_rescan_library),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1
                         )
                     }
                 }
             }
-        )
 
         if (libraryState.isScanning) {
             LinearProgressIndicator(
@@ -201,7 +290,7 @@ fun TracksScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         OutlinedTextField(
             value = libraryState.searchQuery,
@@ -241,7 +330,7 @@ fun TracksScreen(
                 focusedTextColor = MaterialTheme.colorScheme.onSurface,
                 unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
                 focusedBorderColor = MaterialTheme.colorScheme.primary,
-                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -249,7 +338,7 @@ fun TracksScreen(
                 .testTag("tracks_search_field")
         )
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
         Row(
             modifier = Modifier
@@ -291,7 +380,7 @@ fun TracksScreen(
                     border = FilterChipDefaults.filterChipBorder(
                         enabled = true,
                         selected = selected,
-                        borderColor = MaterialTheme.colorScheme.outlineVariant,
+                        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
                         selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
                     ),
                     modifier = Modifier.testTag("filter_chip_${option.name}")
@@ -325,11 +414,12 @@ fun TracksScreen(
                     shape = RoundedCornerShape(12.dp),
                     onClick = { sortMenuExpanded = true },
                     modifier = Modifier
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                        .defaultMinSize(minHeight = 48.dp)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
                         .testTag("tracks_sort_menu_button")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -468,7 +558,11 @@ fun TracksScreen(
                 ) {
                     Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.action_play_all), maxLines = 1)
+                    Text(
+                        text = stringResource(R.string.action_play_all),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 FilledTonalButton(
                     onClick = {
@@ -482,7 +576,11 @@ fun TracksScreen(
                 ) {
                     Icon(Icons.Filled.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.action_shuffle_all), maxLines = 1)
+                    Text(
+                        text = stringResource(R.string.action_shuffle_all),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -578,7 +676,7 @@ fun TracksScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         top = 4.dp,
-                        bottom = if (playingIndex >= 0) 76.dp else 24.dp,
+                        bottom = if (playingIndex >= 0) 84.dp else 28.dp,
                         end = if (showFastScroll) 26.dp else 0.dp
                     )
                 ) {
@@ -684,6 +782,7 @@ fun TracksScreen(
                     }
                 }
             }
+        }
         }
     }
 }

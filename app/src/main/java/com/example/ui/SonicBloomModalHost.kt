@@ -1,6 +1,7 @@
 package com.example.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -160,6 +161,12 @@ internal fun SonicBloomModalHost(
         )
     }
 
+    LaunchedEffect(batchTagPool, selectedTrackIds) {
+        if (batchTagPool != null && selectedTrackIds.isEmpty()) {
+            onDismissBatchTagPool()
+        }
+    }
+
     batchTagPool?.let { pool ->
         if (selectedTrackIds.isNotEmpty()) {
             BatchTagEditorDialog(
@@ -169,8 +176,6 @@ internal fun SonicBloomModalHost(
                     viewModel.saveBatchMetadataOverrides(pool, artist, album, genre, year)
                 }
             )
-        } else {
-            onDismissBatchTagPool()
         }
     }
 

@@ -128,7 +128,7 @@ fun SonicBloomTopBar(
             }
         }
         HorizontalDivider(
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
             thickness = 1.dp
         )
     }
@@ -176,10 +176,15 @@ fun StudioErrorBanner(
                 modifier = Modifier.weight(1f)
             )
             if (actionLabel != null && onAction != null) {
-                TextButton(onClick = onAction) {
+                TextButton(
+                    onClick = onAction,
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
                     Text(
                         text = actionLabel,
-                        color = MaterialTheme.colorScheme.error
+                        color = MaterialTheme.colorScheme.error,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
