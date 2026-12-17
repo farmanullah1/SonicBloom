@@ -566,9 +566,19 @@ fun InteractiveWaveformBar(
                         change.consume()
                         val width = size.width.toFloat().coerceAtLeast(1f)
                         val fraction = (change.position.x / width).coerceIn(0f, 1f)
+                        val prevFraction = latestDragFraction
                         latestDragFraction = fraction
+                        val crossedLoopA = loopStartFraction != null &&
+                            ((prevFraction < loopStartFraction && fraction >= loopStartFraction) ||
+                                (prevFraction > loopStartFraction && fraction <= loopStartFraction))
+                        val crossedLoopB = loopEndFraction != null &&
+                            ((prevFraction < loopEndFraction && fraction >= loopEndFraction) ||
+                                (prevFraction > loopEndFraction && fraction <= loopEndFraction))
                         val currentBarIdx = (fraction * barCount).roundToInt()
-                        if (currentBarIdx != lastHapticBarIndex) {
+                        if (crossedLoopA || crossedLoopB) {
+                            lastHapticBarIndex = currentBarIdx
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        } else if (currentBarIdx != lastHapticBarIndex) {
                             lastHapticBarIndex = currentBarIdx
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }

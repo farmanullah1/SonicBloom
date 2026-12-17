@@ -297,4 +297,7 @@
     <string name="queue_move_last">Move to end</string>
     <string name="queue_clear_unpinned">Unpinned</string>
     <string name="queue_pinned_badge">Pinned</string>
+    <string name="cd_empty_library_illustration">Studio headphones and DAC audio console illustration</string>
+    <string name="cd_smart_mix_artwork">Abstract acoustic prism waves</string>
+    <string name="smart_mix_showcase_title">Dynamic Studio Curation</string>
 </resources>

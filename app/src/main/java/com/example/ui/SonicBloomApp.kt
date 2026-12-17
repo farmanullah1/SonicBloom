@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -365,7 +366,8 @@ fun SonicBloomApp(
                                     onToggleFavorite = viewModel::toggleFavorite,
                                     dynamicColors = dynamicColors,
                                     onSkipPrevious = viewModel::skipPrevious,
-                                    onSeekTo = viewModel::seekTo
+                                    onSeekTo = viewModel::seekTo,
+                                    reduceMotion = effectiveReduceMotion
                                 )
                             }
                             HorizontalDivider(
@@ -457,6 +459,12 @@ fun SonicBloomApp(
                         }
                     }
 
+                    val bottomOverlayPadding: Dp = if (useRail && playbackState.currentTrack != null && !showNowPlaying) {
+                        88.dp
+                    } else {
+                        0.dp
+                    }
+
                     Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                         SonicBloomNavGraph(
                             navController = navController,
@@ -490,6 +498,7 @@ fun SonicBloomApp(
                                 showSmartPlaylistBuilder = true
                             },
                             reduceMotion = effectiveReduceMotion,
+                            bottomOverlayPadding = bottomOverlayPadding,
                             modifier = Modifier.fillMaxSize()
                         )
 
@@ -509,6 +518,7 @@ fun SonicBloomApp(
                                     dynamicColors = dynamicColors,
                                     onSkipPrevious = viewModel::skipPrevious,
                                     onSeekTo = viewModel::seekTo,
+                                    reduceMotion = effectiveReduceMotion,
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
                                 )
                             }

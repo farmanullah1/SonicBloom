@@ -1,6 +1,9 @@
 package com.example.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,6 +16,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -26,7 +31,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bluetooth
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Headphones
@@ -40,7 +44,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -52,6 +55,8 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -59,14 +64,29 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.AudioOutputRoute
+import com.example.data.model.EqualizerBandUi
 import com.example.data.model.EqualizerState
+import com.example.ui.theme.LocalReduceMotion
 import com.example.ui.util.formatFrequencyHz
+import kotlin.math.abs
+import kotlin.math.ln
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -97,6 +117,8 @@ fun EqualizerBottomSheet(
 ) {
     var showSaveDialog by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val haptics = LocalHapticFeedback.current
+    val reduceMotion = LocalReduceMotion.current
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -108,13 +130,12 @@ fun EqualizerBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -157,23 +178,30 @@ fun EqualizerBottomSheet(
                 }
             }
 
-            if (!equalizerState.isEnabled) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("eq_bypass_banner")
-                ) {
-                    Text(
-                        text = "Studio EQ is bypassed. Toggle the master switch above to engage hardware and 10-band DSP equalization.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                    )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                if (!equalizerState.isEnabled) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("eq_bypass_banner")
+                    ) {
+                        Text(
+                            text = "Studio EQ is bypassed. Toggle the master switch above to engage hardware and 10-band DSP equalization.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        )
+                    }
                 }
-            }
 
             Row(
                 modifier = Modifier
@@ -265,6 +293,15 @@ fun EqualizerBottomSheet(
                 )
             }
 
+            EqualizerCurvePreview(
+                bands = equalizerState.bands,
+                dspBands = equalizerState.dspBands,
+                preampGainDb = preampGainDb,
+                isEnabled = equalizerState.isEnabled,
+                activePreset = equalizerState.activePreset,
+                reduceMotion = reduceMotion
+            )
+
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 shape = RoundedCornerShape(16.dp),
@@ -289,6 +326,7 @@ fun EqualizerBottomSheet(
                             val safeMax = equalizerState.maxLevelMb.toFloat().coerceAtLeast(safeMin + 100f)
                             equalizerState.bands.forEach { band ->
                                 val dbValue = band.levelMb / 100f
+                                var lastBandMb by remember(band.index) { mutableIntStateOf(band.levelMb) }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically
@@ -297,11 +335,18 @@ fun EqualizerBottomSheet(
                                         text = formatFrequencyHz(band.centerFreqHz),
                                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.width(58.dp)
+                                        modifier = Modifier.width(56.dp)
                                     )
                                     Slider(
                                         value = band.levelMb.toFloat().coerceIn(safeMin, safeMax),
-                                        onValueChange = { onBandLevelChange(band.index, it.roundToInt()) },
+                                        onValueChange = { raw ->
+                                            val nextMb = raw.roundToInt()
+                                            if ((lastBandMb < 0 && nextMb >= 0) || (lastBandMb > 0 && nextMb <= 0)) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
+                                            lastBandMb = nextMb
+                                            onBandLevelChange(band.index, nextMb)
+                                        },
                                         valueRange = safeMin..safeMax,
                                         enabled = equalizerState.isEnabled,
                                         colors = SliderDefaults.colors(
@@ -312,12 +357,23 @@ fun EqualizerBottomSheet(
                                             .weight(1f)
                                             .testTag("eq_band_${band.index}")
                                     )
-                                    Text(
-                                        text = String.format(java.util.Locale.US, "%+.1fdB", dbValue),
-                                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.width(58.dp)
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .defaultMinSize(minWidth = 58.dp, minHeight = 48.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable(enabled = equalizerState.isEnabled && band.levelMb != 0) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onBandLevelChange(band.index, 0)
+                                            },
+                                        contentAlignment = Alignment.CenterEnd
+                                    ) {
+                                        Text(
+                                            text = String.format(java.util.Locale.US, "%+.1fdB", dbValue),
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                            color = if (band.levelMb != 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                            textAlign = TextAlign.End
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -406,9 +462,10 @@ fun EqualizerBottomSheet(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         val safeBalance = if (stereoBalance.isFinite()) stereoBalance.coerceIn(-1f, 1f) else 0f
+                        var lastBalance by remember { mutableFloatStateOf(safeBalance) }
                         val balanceLabel = when {
-                            kotlin.math.abs(safeBalance) < 0.03f -> "Center"
-                            safeBalance < 0f -> "L ${(kotlin.math.abs(safeBalance) * 100).roundToInt()}%"
+                            abs(safeBalance) < 0.03f -> "Center"
+                            safeBalance < 0f -> "L ${(abs(safeBalance) * 100).roundToInt()}%"
                             else -> "R ${(safeBalance * 100).roundToInt()}%"
                         }
                         Row(
@@ -427,9 +484,12 @@ fun EqualizerBottomSheet(
                                     style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                     color = MaterialTheme.colorScheme.primary
                                 )
-                                if (kotlin.math.abs(safeBalance) >= 0.03f) {
+                                if (abs(safeBalance) >= 0.03f) {
                                     TextButton(
-                                        onClick = { onStereoBalanceChange(0f) },
+                                        onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onStereoBalanceChange(0f)
+                                        },
                                         modifier = Modifier
                                             .minimumInteractiveComponentSize()
                                             .testTag("eq_balance_reset")
@@ -441,7 +501,14 @@ fun EqualizerBottomSheet(
                         }
                         Slider(
                             value = safeBalance,
-                            onValueChange = { onStereoBalanceChange(it.coerceIn(-1f, 1f)) },
+                            onValueChange = { raw ->
+                                val next = raw.coerceIn(-1f, 1f)
+                                if ((lastBalance < 0f && next >= 0f) || (lastBalance > 0f && next <= 0f)) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                lastBalance = next
+                                onStereoBalanceChange(next)
+                            },
                             valueRange = -1f..1f,
                             colors = SliderDefaults.colors(
                                 thumbColor = MaterialTheme.colorScheme.primary,
@@ -455,6 +522,7 @@ fun EqualizerBottomSheet(
 
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         val clampedPreamp = if (preampGainDb.isFinite()) preampGainDb.coerceIn(-12f, 12f) else 0f
+                        var lastPreamp by remember { mutableFloatStateOf(clampedPreamp) }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -474,9 +542,12 @@ fun EqualizerBottomSheet(
                                     style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                     color = MaterialTheme.colorScheme.primary
                                 )
-                                if (kotlin.math.abs(clampedPreamp) >= 0.25f) {
+                                if (abs(clampedPreamp) >= 0.25f) {
                                     TextButton(
-                                        onClick = { onPreampGainChange(0f) },
+                                        onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onPreampGainChange(0f)
+                                        },
                                         modifier = Modifier
                                             .minimumInteractiveComponentSize()
                                             .testTag("eq_preamp_reset")
@@ -488,7 +559,14 @@ fun EqualizerBottomSheet(
                         }
                         Slider(
                             value = clampedPreamp,
-                            onValueChange = { onPreampGainChange(it.coerceIn(-12f, 12f)) },
+                            onValueChange = { raw ->
+                                val next = raw.coerceIn(-12f, 12f)
+                                if ((lastPreamp < 0f && next >= 0f) || (lastPreamp > 0f && next <= 0f)) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                lastPreamp = next
+                                onPreampGainChange(next)
+                            },
                             valueRange = -12f..12f,
                             colors = SliderDefaults.colors(
                                 thumbColor = MaterialTheme.colorScheme.primary,
@@ -502,6 +580,7 @@ fun EqualizerBottomSheet(
 
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         val safeWidth = if (equalizerState.stereoWidth.isFinite()) equalizerState.stereoWidth.coerceIn(0f, 2f) else 1f
+                        var lastWidth by remember { mutableFloatStateOf(safeWidth) }
                         val widthPercent = (safeWidth * 100f).roundToInt()
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -522,9 +601,12 @@ fun EqualizerBottomSheet(
                                     style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                     color = MaterialTheme.colorScheme.secondary
                                 )
-                                if (kotlin.math.abs(safeWidth - 1.0f) >= 0.05f) {
+                                if (abs(safeWidth - 1.0f) >= 0.05f) {
                                     TextButton(
-                                        onClick = { onStereoWidthChange(1.0f) },
+                                        onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onStereoWidthChange(1.0f)
+                                        },
                                         modifier = Modifier
                                             .minimumInteractiveComponentSize()
                                             .testTag("eq_stereo_width_reset")
@@ -536,7 +618,14 @@ fun EqualizerBottomSheet(
                         }
                         Slider(
                             value = safeWidth,
-                            onValueChange = { onStereoWidthChange(it.coerceIn(0f, 2f)) },
+                            onValueChange = { raw ->
+                                val next = raw.coerceIn(0f, 2f)
+                                if ((lastWidth < 1f && next >= 1f) || (lastWidth > 1f && next <= 1f)) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                lastWidth = next
+                                onStereoWidthChange(next)
+                            },
                             valueRange = 0f..2f,
                             colors = SliderDefaults.colors(
                                 thumbColor = MaterialTheme.colorScheme.secondary,
@@ -702,6 +791,7 @@ fun EqualizerBottomSheet(
 
                     equalizerState.dspBands.forEach { band ->
                         val dbValue = band.levelMb / 100f
+                        var lastDspMb by remember(band.index) { mutableIntStateOf(band.levelMb) }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
@@ -710,11 +800,18 @@ fun EqualizerBottomSheet(
                                 text = formatFrequencyHz(band.centerFreqHz),
                                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.width(58.dp)
+                                modifier = Modifier.width(56.dp)
                             )
                             Slider(
                                 value = band.levelMb.toFloat().coerceIn(-1500f, 1500f),
-                                onValueChange = { onDspBandLevelChange(band.index, it.roundToInt()) },
+                                onValueChange = { raw ->
+                                    val nextMb = raw.roundToInt()
+                                    if ((lastDspMb < 0 && nextMb >= 0) || (lastDspMb > 0 && nextMb <= 0)) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                    lastDspMb = nextMb
+                                    onDspBandLevelChange(band.index, nextMb)
+                                },
                                 valueRange = -1500f..1500f,
                                 enabled = equalizerState.isEnabled,
                                 colors = SliderDefaults.colors(
@@ -725,16 +822,28 @@ fun EqualizerBottomSheet(
                                     .weight(1f)
                                     .testTag("eq_dsp_band_${band.index}")
                             )
-                            Text(
-                                text = String.format(java.util.Locale.US, "%+.1fdB", dbValue),
-                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.width(58.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = 58.dp, minHeight = 48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(enabled = equalizerState.isEnabled && band.levelMb != 0) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onDspBandLevelChange(band.index, 0)
+                                    },
+                                contentAlignment = Alignment.CenterEnd
+                            ) {
+                                Text(
+                                    text = String.format(java.util.Locale.US, "%+.1fdB", dbValue),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                    color = if (band.levelMb != 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.End
+                                )
+                            }
                         }
                     }
                 }
             }
+        }
         }
     }
 
@@ -788,3 +897,246 @@ fun EqualizerBottomSheet(
         )
     }
 }
+
+@Composable
+private fun EqualizerCurvePreview(
+    bands: List<EqualizerBandUi>,
+    dspBands: List<EqualizerBandUi>,
+    preampGainDb: Float,
+    isEnabled: Boolean,
+    activePreset: String,
+    reduceMotion: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val activeLineColor by animateColorAsState(
+        targetValue = if (isEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+        animationSpec = tween(if (reduceMotion) 0 else 220),
+        label = "eq_curve_color"
+    )
+    val secondaryLineColor = MaterialTheme.colorScheme.tertiary
+    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    val zeroLineColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f)
+
+    val sourceBands = dspBands.ifEmpty { bands }
+    val safePreamp = if (preampGainDb.isFinite()) preampGainDb.coerceIn(-12f, 12f) else 0f
+
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("eq_frequency_curve")
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "RESPONSE CURVE",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = activeLineColor
+                    )
+                    Surface(
+                        color = if (isEnabled) activeLineColor.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainer,
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Text(
+                            text = if (isEnabled) activePreset else "Bypassed",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isEnabled) activeLineColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+                Text(
+                    text = if (abs(safePreamp) >= 0.1f) {
+                        String.format(java.util.Locale.US, "Pre %+.1fdB", safePreamp)
+                    } else {
+                        "±15 dB"
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (sourceBands.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(92.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Frequency curve ready once EQ bands initialize",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(104.dp)
+                ) {
+                    val padH = 10f
+                    val padV = 12f
+                    val plotW = (size.width - padH * 2f).coerceAtLeast(1f)
+                    val plotH = (size.height - padV * 2f).coerceAtLeast(1f)
+                    val zeroY = padV + plotH * 0.5f
+
+                    val minHz = sourceBands.minOf { it.centerFreqHz }.coerceAtLeast(20).toFloat()
+                    val maxHz = sourceBands.maxOf { it.centerFreqHz }.coerceAtLeast(minHz.toInt() + 1).toFloat()
+                    val logMin = ln(minHz)
+                    val logSpan = (ln(maxHz) - logMin).coerceAtLeast(0.1f)
+
+                    // Vertical log grid lines
+                    listOf(62f, 250f, 1000f, 4000f, 16000f).forEach { freq ->
+                        if (freq in minHz..maxHz) {
+                            val gx = padH + ((ln(freq) - logMin) / logSpan) * plotW
+                            drawLine(
+                                color = gridColor,
+                                start = Offset(gx, padV),
+                                end = Offset(gx, padV + plotH),
+                                strokeWidth = 1.2f
+                            )
+                        }
+                    }
+
+                    // +15dB / -15dB dashed guides + 0dB reference hairline
+                    val dashEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+                    drawLine(
+                        color = gridColor,
+                        start = Offset(padH, padV),
+                        end = Offset(padH + plotW, padV),
+                        strokeWidth = 1f,
+                        pathEffect = dashEffect
+                    )
+                    drawLine(
+                        color = gridColor,
+                        start = Offset(padH, padV + plotH),
+                        end = Offset(padH + plotW, padV + plotH),
+                        strokeWidth = 1f,
+                        pathEffect = dashEffect
+                    )
+                    drawLine(
+                        color = zeroLineColor,
+                        start = Offset(padH, zeroY),
+                        end = Offset(padH + plotW, zeroY),
+                        strokeWidth = 1.6f
+                    )
+
+                    fun sampleHardwareContribution(freqHz: Int): Float {
+                        if (bands.isEmpty() || sourceBands === bands) return 0f
+                        val logTarget = ln(freqHz.coerceAtLeast(20).toFloat())
+                        var weightedSum = 0f
+                        var weightTotal = 0f
+                        bands.forEach { hw ->
+                            val dist = abs(ln(hw.centerFreqHz.coerceAtLeast(20).toFloat()) - logTarget)
+                            val weight = 1f / (1f + dist * dist * 2.4f)
+                            weightedSum += (hw.levelMb / 100f) * weight
+                            weightTotal += weight
+                        }
+                        return if (weightTotal > 0f) weightedSum / weightTotal else 0f
+                    }
+
+                    val points = sourceBands.sortedBy { it.centerFreqHz }.map { band ->
+                        val x = padH + ((ln(band.centerFreqHz.coerceAtLeast(20).toFloat()) - logMin) / logSpan) * plotW
+                        val primaryDb = band.levelMb / 100f
+                        val hwDb = if (bands.isNotEmpty() && sourceBands !== bands) {
+                            sampleHardwareContribution(band.centerFreqHz) * 0.55f
+                        } else 0f
+                        val combinedDb = if (isEnabled) {
+                            (primaryDb + hwDb).coerceIn(-15f, 15f)
+                        } else {
+                            0f
+                        }
+                        val normalized = (combinedDb / 15f).coerceIn(-1f, 1f)
+                        val y = zeroY - (normalized * (plotH * 0.48f))
+                        Offset(x, y) to combinedDb
+                    }
+
+                    if (points.size >= 2) {
+                        val linePath = Path().apply {
+                            moveTo(points.first().first.x, points.first().first.y)
+                            for (i in 0 until points.lastIndex) {
+                                val p0 = points[i].first
+                                val p1 = points[i + 1].first
+                                val midX = (p0.x + p1.x) * 0.5f
+                                cubicTo(midX, p0.y, midX, p1.y, p1.x, p1.y)
+                            }
+                        }
+
+                        val fillPath = Path().apply {
+                            addPath(linePath)
+                            lineTo(points.last().first.x, zeroY)
+                            lineTo(points.first().first.x, zeroY)
+                            close()
+                        }
+
+                        drawPath(
+                            path = fillPath,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    activeLineColor.copy(alpha = if (isEnabled) 0.28f else 0.08f),
+                                    secondaryLineColor.copy(alpha = if (isEnabled) 0.10f else 0.03f)
+                                )
+                            )
+                        )
+
+                        drawPath(
+                            path = linePath,
+                            color = activeLineColor,
+                            style = Stroke(
+                                width = 3.5f,
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round
+                            )
+                        )
+
+                        points.forEach { (pt, db) ->
+                            val isBoostedOrCut = isEnabled && abs(db) >= 0.4f
+                            if (isBoostedOrCut) {
+                                drawCircle(
+                                    color = activeLineColor.copy(alpha = 0.28f),
+                                    radius = 8.5f,
+                                    center = pt
+                                )
+                            }
+                            drawCircle(
+                                color = if (isBoostedOrCut) secondaryLineColor else activeLineColor,
+                                radius = if (isBoostedOrCut) 4.5f else 3f,
+                                center = pt
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    listOf("31 Hz", "125 Hz", "500 Hz", "2 kHz", "16 kHz").forEach { label ->
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

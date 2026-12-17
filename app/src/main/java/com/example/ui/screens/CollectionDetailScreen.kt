@@ -49,6 +49,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -59,6 +63,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.Surface
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.example.R
@@ -67,6 +72,7 @@ import com.example.ui.components.BatchSelectionBar
 import com.example.ui.components.StudioEmptyState
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.TrackRowItem
+import com.example.ui.theme.LocalReduceMotion
 import com.example.ui.util.formatDurationMs
 import kotlin.math.roundToInt
 
@@ -101,8 +107,10 @@ fun CollectionDetailScreen(
     onExportM3u: (() -> Unit)? = null,
     albumYear: Int = 0,
     showTrackNumbers: Boolean = false,
-    onBatchEditTags: ((List<AudioTrack>) -> Unit)? = null
+    onBatchEditTags: ((List<AudioTrack>) -> Unit)? = null,
+    bottomOverlayPadding: Dp = 0.dp
 ) {
+    val reduceMotion = LocalReduceMotion.current
     val totalDurationMs = tracks.sumOf { it.durationMs }
     var multiSelectToggle by remember(title, playlistContextId) { mutableStateOf(false) }
     var hadSelectedItems by remember(title, playlistContextId) { mutableStateOf(false) }
@@ -287,11 +295,14 @@ fun CollectionDetailScreen(
                         Icon(
                             imageVector = Icons.Filled.MusicNote,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
                         )
                     },
                     title = "No tracks in this collection",
                     subtitle = "Add tracks from your library to start listening here.",
+                    illustrationResId = R.drawable.img_empty_library_art,
+                    illustrationContentDescription = stringResource(R.string.cd_empty_library_illustration),
                     action = if (playlistContextId != null && onOpenBatchTrackPicker != null) {
                         {
                             FilledTonalButton(
@@ -320,9 +331,11 @@ fun CollectionDetailScreen(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)
+                contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp + bottomOverlayPadding)
             ) {
                 item {
+                    val heroGlowPrimary = MaterialTheme.colorScheme.primary
+                    val heroGlowSecondary = MaterialTheme.colorScheme.secondary
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         shape = RoundedCornerShape(22.dp),
@@ -335,7 +348,34 @@ fun CollectionDetailScreen(
                             .padding(horizontal = 16.dp, vertical = 8.dp)
                     ) {
                         Column(
-                            modifier = Modifier.padding(16.dp),
+                            modifier = Modifier
+                                .drawBehind {
+                                    drawCircle(
+                                        brush = Brush.radialGradient(
+                                            colors = listOf(
+                                                heroGlowPrimary.copy(alpha = 0.14f),
+                                                Color.Transparent
+                                            ),
+                                            center = Offset(size.width * 0.15f, size.height * 0.25f),
+                                            radius = size.maxDimension * 0.7f
+                                        ),
+                                        center = Offset(size.width * 0.15f, size.height * 0.25f),
+                                        radius = size.maxDimension * 0.7f
+                                    )
+                                    drawCircle(
+                                        brush = Brush.radialGradient(
+                                            colors = listOf(
+                                                heroGlowSecondary.copy(alpha = 0.10f),
+                                                Color.Transparent
+                                            ),
+                                            center = Offset(size.width * 0.9f, size.height * 0.75f),
+                                            radius = size.maxDimension * 0.55f
+                                        ),
+                                        center = Offset(size.width * 0.9f, size.height * 0.75f),
+                                        radius = size.maxDimension * 0.55f
+                                    )
+                                }
+                                .padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
                             Row(
@@ -494,7 +534,7 @@ fun CollectionDetailScreen(
                         },
                         onToggleFavorite = { onToggleFavorite(track) },
                         onMoreClick = { onTrackMoreClick(track, playlistContextId) },
-                        modifier = Modifier
+                        modifier = (if (!reduceMotion && !isDragging) Modifier.animateItem() else Modifier)
                             .zIndex(if (isDragging) 1f else 0f)
                             .graphicsLayer {
                                 translationY = if (isDragging) dragOffsetY else 0f

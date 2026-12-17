@@ -861,7 +861,8 @@ class PlaybackController(
         tracks: List<AudioTrack>,
         index: Int,
         positionMs: Long,
-        shouldPlay: Boolean
+        shouldPlay: Boolean,
+        pinnedTrackIds: Set<String> = _uiState.value.pinnedTrackIds
     ) {
         if (tracks.isEmpty()) return
         val player = activeConnectedController() ?: return
@@ -881,8 +882,38 @@ class PlaybackController(
             isPlaying = shouldPlay,
             positionMs = clampedPos,
             durationMs = current.durationMs,
+            pinnedTrackIds = pinnedTrackIds,
             errorMessage = null
         )
+        persistSessionSnapshot(force = true)
+    }
+
+    fun reinsertQueueTrack(
+        track: AudioTrack,
+        targetIndex: Int,
+        wasPinned: Boolean = false
+    ) {
+        val player = activeConnectedController()
+        if (player == null || player.mediaItemCount == 0) {
+            val current = _uiState.value
+            val updated = current.queue.toMutableList()
+            val insertAt = targetIndex.coerceIn(0, updated.size)
+            updated.add(insertAt, track)
+            val updatedPinned = if (wasPinned) current.pinnedTrackIds + track.id else current.pinnedTrackIds
+            _uiState.value = current.copy(
+                queue = updated,
+                pinnedTrackIds = updatedPinned
+            )
+            return
+        }
+        val insertAt = targetIndex.coerceIn(0, player.mediaItemCount)
+        player.addMediaItem(insertAt, track.toMediaItem())
+        if (wasPinned) {
+            _uiState.value = _uiState.value.copy(
+                pinnedTrackIds = _uiState.value.pinnedTrackIds + track.id
+            )
+        }
+        syncFromPlayer()
         persistSessionSnapshot(force = true)
     }
 

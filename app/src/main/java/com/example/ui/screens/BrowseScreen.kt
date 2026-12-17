@@ -1,6 +1,14 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -64,6 +72,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.AudioTrack
@@ -72,6 +81,7 @@ import com.example.ui.components.SonicBloomTopBar
 import com.example.ui.components.StudioEmptyState
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.TrackRowItem
+import com.example.ui.theme.LocalReduceMotion
 import com.example.ui.util.FolderTreeBuilder
 import com.example.ui.util.formatDurationMs
 import com.example.ui.viewmodel.LibraryUiState
@@ -111,8 +121,10 @@ fun BrowseScreen(
     onBatchOpenPlaylistPicker: () -> Unit = {},
     onOpenGlobalSearch: (() -> Unit)? = null,
     onBatchEditTags: ((List<AudioTrack>) -> Unit)? = null,
-    onOpenFolderPath: ((folderName: String, relativePath: String) -> Unit)? = null
+    onOpenFolderPath: ((folderName: String, relativePath: String) -> Unit)? = null,
+    bottomOverlayPadding: Dp = 0.dp
 ) {
+    val reduceMotion = LocalReduceMotion.current
     val activeSubtitle = "${libraryState.albums.size} albums • ${libraryState.artists.size} artists • ${libraryState.genres.size} genres"
     var paneSelection by remember { mutableStateOf<BrowseSelection?>(null) }
     var currentFolderPath by remember { mutableStateOf("") }
@@ -282,7 +294,7 @@ fun BrowseScreen(
                                 val columns = if (!useTwoPane && maxWidth >= 600.dp) 3 else 2
                                 LazyVerticalGrid(
                                     columns = GridCells.Fixed(columns),
-                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
+                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp + bottomOverlayPadding),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
@@ -372,7 +384,7 @@ fun BrowseScreen(
                             )
                         } else {
                             LazyColumn(
-                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp + bottomOverlayPadding),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 items(libraryState.artists, key = { it.name }) { artist ->
@@ -585,7 +597,7 @@ fun BrowseScreen(
                                     )
                                 } else {
                                     LazyColumn(
-                                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
+                                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp + bottomOverlayPadding),
                                         verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         items(visibleChildren, key = { "sub_${it.fullPath}" }) { child ->
@@ -699,7 +711,7 @@ fun BrowseScreen(
                             )
                         } else {
                             LazyColumn(
-                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp + bottomOverlayPadding),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 items(libraryState.folders, key = { it.name }) { folder ->
@@ -788,7 +800,7 @@ fun BrowseScreen(
                             )
                         } else {
                             LazyColumn(
-                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp + bottomOverlayPadding),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 items(libraryState.genres, key = { it.name }) { genre ->
@@ -872,10 +884,22 @@ fun BrowseScreen(
                         .testTag("browse_detail_pane"),
                     contentAlignment = Alignment.Center
                 ) {
-                    when (effectiveSelection) {
+                    AnimatedContent(
+                        targetState = effectiveSelection,
+                        transitionSpec = {
+                            if (reduceMotion) {
+                                EnterTransition.None togetherWith ExitTransition.None
+                            } else {
+                                (fadeIn(tween(190)) + slideInVertically(tween(190)) { it / 28 }) togetherWith
+                                    fadeOut(tween(140))
+                            }
+                        },
+                        label = "browse_two_pane_detail"
+                    ) { activeSelection ->
+                    when (activeSelection) {
                         is BrowseSelection.Album -> {
                             val tracks = libraryState.allTracks
-                                .filter { "${it.album}||${it.artist}" == effectiveSelection.key }
+                                .filter { "${it.album}||${it.artist}" == activeSelection.key }
                                 .sortedWith(
                                     compareBy<AudioTrack>(
                                         { it.discNumber },
@@ -883,7 +907,7 @@ fun BrowseScreen(
                                         { it.title.lowercase() }
                                     )
                                 )
-                            val album = libraryState.albums.find { it.key == effectiveSelection.key }
+                            val album = libraryState.albums.find { it.key == activeSelection.key }
                             CollectionDetailScreen(
                                 title = album?.title ?: "Album",
                                 subtitle = album?.artist ?: "Unknown Artist",
@@ -907,13 +931,14 @@ fun BrowseScreen(
                                 onSwipeQueueNext = onSwipeQueueNext,
                                 onSwipeToggleFavorite = onToggleFavorite,
                                 albumYear = album?.year ?: 0,
-                                showTrackNumbers = true
+                                showTrackNumbers = true,
+                                bottomOverlayPadding = bottomOverlayPadding
                             )
                         }
                         is BrowseSelection.Artist -> {
-                            val tracks = libraryState.allTracks.filter { it.artist == effectiveSelection.name }
+                            val tracks = libraryState.allTracks.filter { it.artist == activeSelection.name }
                             CollectionDetailScreen(
-                                title = effectiveSelection.name,
+                                title = activeSelection.name,
                                 subtitle = "Artist Collection",
                                 coverArtUri = tracks.firstNotNullOfOrNull { it.albumArtUri },
                                 tracks = tracks,
@@ -933,13 +958,14 @@ fun BrowseScreen(
                                 onBatchOpenPlaylistPicker = onBatchOpenPlaylistPicker,
                                 onBatchEditTags = onBatchEditTags,
                                 onSwipeQueueNext = onSwipeQueueNext,
-                                onSwipeToggleFavorite = onToggleFavorite
+                                onSwipeToggleFavorite = onToggleFavorite,
+                                bottomOverlayPadding = bottomOverlayPadding
                             )
                         }
                         is BrowseSelection.Folder -> {
-                            val tracks = libraryState.allTracks.filter { it.folderName == effectiveSelection.name }
+                            val tracks = libraryState.allTracks.filter { it.folderName == activeSelection.name }
                             CollectionDetailScreen(
-                                title = effectiveSelection.name,
+                                title = activeSelection.name,
                                 subtitle = "Device Folder",
                                 coverArtUri = tracks.firstNotNullOfOrNull { it.albumArtUri },
                                 tracks = tracks,
@@ -959,15 +985,16 @@ fun BrowseScreen(
                                 onBatchOpenPlaylistPicker = onBatchOpenPlaylistPicker,
                                 onBatchEditTags = onBatchEditTags,
                                 onSwipeQueueNext = onSwipeQueueNext,
-                                onSwipeToggleFavorite = onToggleFavorite
+                                onSwipeToggleFavorite = onToggleFavorite,
+                                bottomOverlayPadding = bottomOverlayPadding
                             )
                         }
                         is BrowseSelection.FolderPath -> {
-                            val node = FolderTreeBuilder.findNode(libraryState.folderTreeRoot, effectiveSelection.relativePath)
+                            val node = FolderTreeBuilder.findNode(libraryState.folderTreeRoot, activeSelection.relativePath)
                             val tracks = FolderTreeBuilder.collectTracksRecursive(node)
                             CollectionDetailScreen(
-                                title = effectiveSelection.label,
-                                subtitle = if (effectiveSelection.relativePath.isBlank()) "Library Root" else effectiveSelection.relativePath,
+                                title = activeSelection.label,
+                                subtitle = if (activeSelection.relativePath.isBlank()) "Library Root" else activeSelection.relativePath,
                                 coverArtUri = tracks.firstNotNullOfOrNull { it.albumArtUri },
                                 tracks = tracks,
                                 currentTrackId = currentTrackId,
@@ -986,15 +1013,16 @@ fun BrowseScreen(
                                 onBatchOpenPlaylistPicker = onBatchOpenPlaylistPicker,
                                 onBatchEditTags = onBatchEditTags,
                                 onSwipeQueueNext = onSwipeQueueNext,
-                                onSwipeToggleFavorite = onToggleFavorite
+                                onSwipeToggleFavorite = onToggleFavorite,
+                                bottomOverlayPadding = bottomOverlayPadding
                             )
                         }
                         is BrowseSelection.Genre -> {
                             val tracks = libraryState.allTracks.filter {
-                                it.genre.ifBlank { "Other / Unlabeled" } == effectiveSelection.name
+                                it.genre.ifBlank { "Other / Unlabeled" } == activeSelection.name
                             }
                             CollectionDetailScreen(
-                                title = effectiveSelection.name,
+                                title = activeSelection.name,
                                 subtitle = "Genre Collection",
                                 coverArtUri = tracks.firstNotNullOfOrNull { it.albumArtUri },
                                 tracks = tracks,
@@ -1014,7 +1042,8 @@ fun BrowseScreen(
                                 onBatchOpenPlaylistPicker = onBatchOpenPlaylistPicker,
                                 onBatchEditTags = onBatchEditTags,
                                 onSwipeQueueNext = onSwipeQueueNext,
-                                onSwipeToggleFavorite = onToggleFavorite
+                                onSwipeToggleFavorite = onToggleFavorite,
+                                bottomOverlayPadding = bottomOverlayPadding
                             )
                         }
                         null -> {
@@ -1030,6 +1059,7 @@ fun BrowseScreen(
                                 subtitle = stringResource(R.string.empty_library_subtitle)
                             )
                         }
+                    }
                     }
                 }
             }

@@ -1,16 +1,27 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,6 +33,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -42,6 +54,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -49,10 +62,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -69,9 +84,11 @@ import com.example.R
 import com.example.data.model.AudioTrack
 import com.example.data.model.DynamicTrackColors
 import com.example.playback.PlaybackUiState
+import com.example.ui.theme.LocalReduceMotion
 import com.example.ui.theme.contrastOnAccent
 import com.example.ui.util.formatDurationMs
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 fun MiniPlayerBar(
@@ -83,7 +100,8 @@ fun MiniPlayerBar(
     modifier: Modifier = Modifier,
     dynamicColors: DynamicTrackColors = DynamicTrackColors(),
     onSkipPrevious: () -> Unit = {},
-    onSeekTo: ((Long) -> Unit)? = null
+    onSeekTo: ((Long) -> Unit)? = null,
+    reduceMotion: Boolean = LocalReduceMotion.current
 ) {
     val track = playbackState.currentTrack ?: return
     val durationMs = playbackState.durationMs.coerceAtLeast(track.durationMs).coerceAtLeast(0L)
@@ -96,7 +114,7 @@ fun MiniPlayerBar(
 
     val accentColor by animateColorAsState(
         targetValue = dynamicColors.accentColor ?: MaterialTheme.colorScheme.primary,
-        animationSpec = tween(450),
+        animationSpec = tween(if (reduceMotion) 0 else 450),
         label = "mini_accent"
     )
     val onAccentColor = contrastOnAccent(accentColor)
@@ -105,7 +123,7 @@ fun MiniPlayerBar(
         ?: baseContainer
     val surfaceColor by animateColorAsState(
         targetValue = targetSurface,
-        animationSpec = tween(450),
+        animationSpec = tween(if (reduceMotion) 0 else 450),
         label = "mini_surface"
     )
 
@@ -117,7 +135,19 @@ fun MiniPlayerBar(
 
     var dragX by remember(track.id) { mutableFloatStateOf(0f) }
     var dragY by remember(track.id) { mutableFloatStateOf(0f) }
-    var lockedAxis by remember(track.id) { mutableStateOf<Int>(0) } // 0=none, 1=horiz, 2=vert
+    var lockedAxis by remember(track.id) { mutableIntStateOf(0) } // 0=none, 1=horiz, 2=vert
+    var thresholdHapticFired by remember(track.id) { mutableStateOf(false) }
+
+    val animatedDragX by animateFloatAsState(
+        targetValue = if (reduceMotion) 0f else (dragX * 0.45f).coerceIn(-56f, 56f),
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+        label = "mini_drag_x"
+    )
+    val animatedDragY by animateFloatAsState(
+        targetValue = if (reduceMotion) 0f else (dragY * 0.35f).coerceIn(-40f, 12f),
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+        label = "mini_drag_y"
+    )
 
     val latestOnOpen by rememberUpdatedState(onOpenNowPlaying)
     val latestOnNext by rememberUpdatedState(onSkipNext)
@@ -125,24 +155,34 @@ fun MiniPlayerBar(
     val latestOnSeekTo by rememberUpdatedState(onSeekTo)
     var isScrubbingBar by remember(track.id) { mutableStateOf(false) }
     var scrubBarFraction by remember(track.id) { mutableFloatStateOf(progress) }
+    var lastScrubHapticStep by remember(track.id) { mutableIntStateOf(-1) }
     val displayedProgress = if (isScrubbingBar && scrubBarFraction.isFinite()) scrubBarFraction.coerceIn(0f, 1f) else progress
+
+    val playInteractionSource = remember { MutableInteractionSource() }
+    val isPlayPressed by playInteractionSource.collectIsPressedAsState()
+    val playScale by animateFloatAsState(
+        targetValue = if (!reduceMotion && isPlayPressed) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+        label = "mini_play_scale"
+    )
 
     Surface(
         shape = RoundedCornerShape(18.dp),
         tonalElevation = 3.dp,
-        shadowElevation = 6.dp,
+        shadowElevation = 8.dp,
         color = surfaceColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = modifier
             .fillMaxWidth()
+            .widthIn(max = 580.dp)
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .graphicsLayer {
-                translationX = (dragX * 0.45f).coerceIn(-48f, 48f)
-                translationY = (dragY * 0.35f).coerceIn(-36f, 12f)
+                translationX = animatedDragX
+                translationY = animatedDragY
             }
             .border(
                 width = 1.dp,
-                color = accentColor.copy(alpha = 0.28f),
+                color = accentColor.copy(alpha = if (playbackState.isPlaying) 0.42f else 0.24f),
                 shape = RoundedCornerShape(18.dp)
             )
             .clip(RoundedCornerShape(18.dp))
@@ -152,6 +192,7 @@ fun MiniPlayerBar(
                         dragX = 0f
                         dragY = 0f
                         lockedAxis = 0
+                        thresholdHapticFired = false
                     },
                     onDrag = { change, dragAmount ->
                         dragX += dragAmount.x
@@ -165,6 +206,14 @@ fun MiniPlayerBar(
                         }
                         if (lockedAxis != 0) {
                             change.consume()
+                            val crossed = (lockedAxis == 1 && abs(dragX) >= horizThresholdPx) ||
+                                (lockedAxis == 2 && dragY <= -vertThresholdPx)
+                            if (crossed && !thresholdHapticFired) {
+                                thresholdHapticFired = true
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            } else if (!crossed) {
+                                thresholdHapticFired = false
+                            }
                         }
                     },
                     onDragEnd = {
@@ -174,29 +223,42 @@ fun MiniPlayerBar(
                                 latestOnOpen()
                             }
                             lockedAxis == 1 && dragX <= -horizThresholdPx -> {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 latestOnNext()
                             }
                             lockedAxis == 1 && dragX >= horizThresholdPx -> {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 latestOnPrev()
                             }
                         }
                         dragX = 0f
                         dragY = 0f
                         lockedAxis = 0
+                        thresholdHapticFired = false
                     },
                     onDragCancel = {
                         dragX = 0f
                         dragY = 0f
                         lockedAxis = 0
+                        thresholdHapticFired = false
                     }
                 )
             }
             .clickable(onClick = onOpenNowPlaying)
             .testTag("mini_player_bar")
     ) {
-        BoxWithConstraints {
+        BoxWithConstraints(
+            modifier = Modifier.drawBehind {
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            accentColor.copy(alpha = if (playbackState.isPlaying) 0.16f else 0.08f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.14f, size.height * 0.45f),
+                        radius = size.width * 0.55f
+                    )
+                )
+            }
+        ) {
             val isWideMini = maxWidth >= 500.dp
             val isCompactMini = maxWidth < 332.dp
             Column {
@@ -206,53 +268,75 @@ fun MiniPlayerBar(
                         .padding(horizontal = if (isCompactMini) 8.dp else 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TrackArtwork(
-                        albumArtUri = track.albumArtUri,
-                        size = 44.dp,
-                        shape = RoundedCornerShape(10.dp)
-                    )
-
-                    Spacer(modifier = Modifier.width(if (isCompactMini) 8.dp else 12.dp))
-
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = track.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    AnimatedContent(
+                        targetState = track,
+                        transitionSpec = {
+                            if (reduceMotion) {
+                                EnterTransition.None togetherWith ExitTransition.None
+                            } else {
+                                (fadeIn(tween(220)) + slideInVertically { it / 5 }) togetherWith
+                                    (fadeOut(tween(160)) + slideOutVertically { -it / 5 })
+                            }
+                        },
+                        label = "mini_track_switch",
+                        modifier = Modifier.weight(1f)
+                    ) { activeTrack ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = track.artist,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
+                            TrackArtwork(
+                                albumArtUri = activeTrack.albumArtUri,
+                                size = 44.dp,
+                                shape = RoundedCornerShape(10.dp)
                             )
-                            if (isWideMini && durationMs > 0L) {
+
+                            Spacer(modifier = Modifier.width(if (isCompactMini) 8.dp else 12.dp))
+
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
                                 Text(
-                                    text = "${formatDurationMs((displayedProgress * durationMs).toLong())} / ${formatDurationMs(durationMs)}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                    color = accentColor,
+                                    text = activeTrack.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
-                                    modifier = Modifier.testTag("mini_player_time_label")
+                                    overflow = TextOverflow.Ellipsis
                                 )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = activeTrack.artist,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (isWideMini && durationMs > 0L) {
+                                        Text(
+                                            text = "${formatDurationMs((displayedProgress * durationMs).toLong())} / ${formatDurationMs(durationMs)}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                            color = accentColor,
+                                            maxLines = 1,
+                                            modifier = Modifier.testTag("mini_player_time_label")
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
 
                     IconButton(
-                        onClick = { onToggleFavorite(track) },
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleFavorite(track)
+                        },
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
+                            .size(48.dp)
                             .testTag("mini_player_favorite")
                     ) {
                         Icon(
@@ -269,10 +353,21 @@ fun MiniPlayerBar(
                     Box(
                         modifier = Modifier
                             .size(48.dp)
+                            .graphicsLayer {
+                                scaleX = playScale
+                                scaleY = playScale
+                            }
                             .clip(CircleShape)
                             .background(accentColor)
                             .border(1.dp, accentColor.copy(alpha = 0.35f), CircleShape)
-                            .clickable(onClick = onTogglePlayPause)
+                            .clickable(
+                                interactionSource = playInteractionSource,
+                                indication = null,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onTogglePlayPause()
+                                }
+                            )
                             .testTag("mini_player_play_pause"),
                         contentAlignment = Alignment.Center
                     ) {
@@ -285,9 +380,12 @@ fun MiniPlayerBar(
                     }
 
                     IconButton(
-                        onClick = onSkipNext,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSkipNext()
+                        },
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
+                            .size(48.dp)
                             .testTag("mini_player_next")
                     ) {
                         Icon(
@@ -316,6 +414,7 @@ fun MiniPlayerBar(
                                     detectTapGestures { offset ->
                                         val w = size.width.coerceAtLeast(1)
                                         val frac = (offset.x / w.toFloat()).coerceIn(0f, 1f)
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         latestOnSeekTo?.invoke((frac * durationMs).toLong())
                                     }
                                 }
@@ -324,19 +423,30 @@ fun MiniPlayerBar(
                                         onDragStart = { offset ->
                                             isScrubbingBar = true
                                             val w = size.width.coerceAtLeast(1)
-                                            scrubBarFraction = (offset.x / w.toFloat()).coerceIn(0f, 1f)
+                                            val frac = (offset.x / w.toFloat()).coerceIn(0f, 1f)
+                                            scrubBarFraction = frac
+                                            lastScrubHapticStep = (frac * 25f).roundToInt()
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         },
                                         onHorizontalDrag = { change, _ ->
                                             change.consume()
                                             val w = size.width.coerceAtLeast(1)
-                                            scrubBarFraction = (change.position.x / w.toFloat()).coerceIn(0f, 1f)
+                                            val frac = (change.position.x / w.toFloat()).coerceIn(0f, 1f)
+                                            scrubBarFraction = frac
+                                            val step = (frac * 25f).roundToInt()
+                                            if (step != lastScrubHapticStep) {
+                                                lastScrubHapticStep = step
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
                                         },
                                         onDragEnd = {
                                             isScrubbingBar = false
+                                            lastScrubHapticStep = -1
                                             latestOnSeekTo?.invoke((scrubBarFraction * durationMs).toLong())
                                         },
                                         onDragCancel = {
                                             isScrubbingBar = false
+                                            lastScrubHapticStep = -1
                                         }
                                     )
                                 }
@@ -367,10 +477,12 @@ fun MiniPlayerBar(
                 (lockedAxis == 2 && dragY < -vertThresholdPx * 0.55f)
             AnimatedVisibility(
                 visible = showGestureCue,
-                enter = fadeIn(),
-                exit = fadeOut(),
+                enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(140)),
+                exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120)),
                 modifier = Modifier.align(Alignment.Center)
             ) {
+                val isArmed = (lockedAxis == 1 && abs(dragX) >= horizThresholdPx) ||
+                    (lockedAxis == 2 && dragY <= -vertThresholdPx)
                 val cueIcon = when {
                     lockedAxis == 2 -> Icons.Filled.KeyboardArrowUp
                     dragX < 0f -> Icons.Filled.SkipNext
@@ -383,9 +495,9 @@ fun MiniPlayerBar(
                 }
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = accentColor,
-                    contentColor = onAccentColor,
-                    shadowElevation = 4.dp
+                    color = if (isArmed) accentColor else MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = if (isArmed) onAccentColor else MaterialTheme.colorScheme.onSurface,
+                    shadowElevation = 6.dp
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -400,3 +512,4 @@ fun MiniPlayerBar(
         }
     }
 }
+

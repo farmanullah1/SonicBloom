@@ -1,5 +1,14 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -55,11 +64,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.AudioTrack
@@ -70,6 +83,9 @@ import com.example.ui.components.PlaylistNameDialog
 import com.example.ui.components.SonicBloomTopBar
 import com.example.ui.components.StudioEmptyState
 import com.example.ui.components.TrackArtwork
+import com.example.ui.theme.AlabasterText
+import com.example.ui.theme.LocalReduceMotion
+import com.example.ui.theme.ObsidianNight
 import com.example.ui.viewmodel.LibraryUiState
 
 private sealed interface PlaylistSelection {
@@ -114,8 +130,10 @@ fun PlaylistsScreen(
     onBatchEditTags: ((List<AudioTrack>) -> Unit)? = null,
     onCreateSmartMix: (() -> Unit)? = null,
     onEditSmartMix: ((CustomSmartPlaylist) -> Unit)? = null,
-    onOpenCustomSmartPlaylist: ((Long) -> Unit)? = null
+    onOpenCustomSmartPlaylist: ((Long) -> Unit)? = null,
+    bottomOverlayPadding: Dp = 0.dp
 ) {
+    val reduceMotion = LocalReduceMotion.current
     var showCreateDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<PlaylistInfo?>(null) }
     var paneSelection by remember { mutableStateOf<PlaylistSelection>(PlaylistSelection.Smart(SmartPlaylistType.LIKED)) }
@@ -138,19 +156,15 @@ fun PlaylistsScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("playlists_lazy_list"),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp + bottomOverlayPadding),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item {
-                        Text(
-                            text = "Smart Auto-Mixes",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        SmartMixShowcaseBanner()
                     }
 
                     item {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             SmartPlaylistCard(
                                 title = stringResource(R.string.playlist_liked_songs),
                                 trackCount = libraryState.favoriteTracks.size,
@@ -396,11 +410,14 @@ fun PlaylistsScreen(
                                     Icon(
                                         Icons.AutoMirrored.Filled.QueueMusic,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 },
                                 title = stringResource(R.string.empty_playlists_title),
                                 subtitle = stringResource(R.string.empty_playlists_subtitle),
+                                illustrationResId = R.drawable.img_empty_library_art,
+                                illustrationContentDescription = stringResource(R.string.cd_empty_library_illustration),
                                 action = {
                                     FilledTonalButton(
                                         onClick = { showCreateDialog = true },
@@ -575,7 +592,19 @@ fun PlaylistsScreen(
                     val tracksById = remember(libraryState.allTracks) {
                         libraryState.allTracks.associateBy { it.id }
                     }
-                    when (val active = paneSelection) {
+                    AnimatedContent(
+                        targetState = paneSelection,
+                        transitionSpec = {
+                            if (reduceMotion) {
+                                EnterTransition.None togetherWith ExitTransition.None
+                            } else {
+                                (fadeIn(tween(190)) + slideInVertically(tween(190)) { it / 28 }) togetherWith
+                                    fadeOut(tween(140))
+                            }
+                        },
+                        label = "playlists_two_pane_detail"
+                    ) { active ->
+                    when (active) {
                         is PlaylistSelection.Smart -> {
                             val tracks = when (active.type) {
                                 SmartPlaylistType.LIKED -> libraryState.favoriteTracks
@@ -612,7 +641,8 @@ fun PlaylistsScreen(
                                 onBatchOpenPlaylistPicker = onBatchOpenPlaylistPicker,
                                 onBatchEditTags = onBatchEditTags,
                                 onSwipeQueueNext = onSwipeQueueNext,
-                                onSwipeToggleFavorite = onToggleFavorite
+                                onSwipeToggleFavorite = onToggleFavorite,
+                                bottomOverlayPadding = bottomOverlayPadding
                             )
                         }
                         is PlaylistSelection.Custom -> {
@@ -647,7 +677,8 @@ fun PlaylistsScreen(
                                 onReorderPlaylistTracks = onReorderPlaylistTracks,
                                 onExportM3u = if (playlist != null && onExportPlaylistM3u != null && tracks.isNotEmpty()) {
                                     { onExportPlaylistM3u(playlist) }
-                                } else null
+                                } else null,
+                                bottomOverlayPadding = bottomOverlayPadding
                             )
                         }
                         is PlaylistSelection.CustomSmart -> {
@@ -674,9 +705,11 @@ fun PlaylistsScreen(
                                 onBatchOpenPlaylistPicker = onBatchOpenPlaylistPicker,
                                 onBatchEditTags = onBatchEditTags,
                                 onSwipeQueueNext = onSwipeQueueNext,
-                                onSwipeToggleFavorite = onToggleFavorite
+                                onSwipeToggleFavorite = onToggleFavorite,
+                                bottomOverlayPadding = bottomOverlayPadding
                             )
                         }
+                    }
                     }
                 }
             }
@@ -733,7 +766,7 @@ private fun SmartPlaylistCard(
             .testTag(testTag)
     ) {
         Row(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -762,6 +795,59 @@ private fun SmartPlaylistCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun SmartMixShowcaseBanner() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(54.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+            .testTag("smart_mix_showcase_banner")
+    ) {
+        Image(
+            painter = painterResource(R.drawable.img_smart_mix_studio),
+            contentDescription = stringResource(R.string.cd_smart_mix_artwork),
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            ObsidianNight.copy(alpha = 0.90f),
+                            ObsidianNight.copy(alpha = 0.64f),
+                            ObsidianNight.copy(alpha = 0.25f)
+                        )
+                    )
+                )
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = "Smart Auto-Mixes",
+                style = MaterialTheme.typography.titleMedium,
+                color = AlabasterText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = stringResource(R.string.smart_mix_showcase_title),
+                style = MaterialTheme.typography.labelSmall,
+                color = AlabasterText.copy(alpha = 0.80f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

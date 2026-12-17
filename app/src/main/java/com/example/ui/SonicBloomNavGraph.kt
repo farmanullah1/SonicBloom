@@ -8,6 +8,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -60,7 +62,8 @@ internal fun SonicBloomNavGraph(
     onCreateSmartMix: () -> Unit,
     onEditSmartMix: (CustomSmartPlaylist) -> Unit,
     modifier: Modifier = Modifier,
-    reduceMotion: Boolean = LocalReduceMotion.current
+    reduceMotion: Boolean = LocalReduceMotion.current,
+    bottomOverlayPadding: Dp = 0.dp
 ) {
     NavHost(
         navController = navController,
@@ -112,7 +115,8 @@ internal fun SonicBloomNavGraph(
                     }
                 },
                 onOpenCustomizeHome = onOpenCustomizeHome,
-                onImportAudioFolder = launchers.launchImportFolder
+                onImportAudioFolder = launchers.launchImportFolder,
+                bottomOverlayPadding = bottomOverlayPadding
             )
         }
 
@@ -146,7 +150,8 @@ internal fun SonicBloomNavGraph(
                 onSwipeToggleFavorite = viewModel::toggleFavorite,
                 onOpenGlobalSearch = onOpenGlobalSearch,
                 onBatchEditTags = onOpenBatchTagPool,
-                onImportAudioFolder = launchers.launchImportFolder
+                onImportAudioFolder = launchers.launchImportFolder,
+                bottomOverlayPadding = bottomOverlayPadding
             )
         }
 
@@ -178,7 +183,8 @@ internal fun SonicBloomNavGraph(
                 onBatchEditTags = onOpenBatchTagPool,
                 onOpenFolderPath = { name, relPath ->
                     navController.navigate(FolderDetailRoute(folderName = name, relativePath = relPath))
-                }
+                },
+                bottomOverlayPadding = bottomOverlayPadding
             )
         }
 
@@ -225,7 +231,8 @@ internal fun SonicBloomNavGraph(
                 onEditSmartMix = onEditSmartMix,
                 onOpenCustomSmartPlaylist = { smartId ->
                     navController.navigate(CustomSmartPlaylistDetailRoute(smartId))
-                }
+                },
+                bottomOverlayPadding = bottomOverlayPadding
             )
         }
 
@@ -255,7 +262,8 @@ internal fun SonicBloomNavGraph(
                 onSwipeToggleFavorite = viewModel::toggleFavorite,
                 albumYear = album?.year ?: 0,
                 showTrackNumbers = true,
-                onBatchEditTags = onOpenBatchTagPool
+                onBatchEditTags = onOpenBatchTagPool,
+                bottomOverlayPadding = bottomOverlayPadding
             )
         }
 
@@ -282,7 +290,8 @@ internal fun SonicBloomNavGraph(
                 onBatchOpenPlaylistPicker = onOpenBatchAddPlaylistDialog,
                 onSwipeQueueNext = viewModel::playNext,
                 onSwipeToggleFavorite = viewModel::toggleFavorite,
-                onBatchEditTags = onOpenBatchTagPool
+                onBatchEditTags = onOpenBatchTagPool,
+                bottomOverlayPadding = bottomOverlayPadding
             )
         }
 
@@ -309,7 +318,8 @@ internal fun SonicBloomNavGraph(
                 onBatchOpenPlaylistPicker = onOpenBatchAddPlaylistDialog,
                 onSwipeQueueNext = viewModel::playNext,
                 onSwipeToggleFavorite = viewModel::toggleFavorite,
-                onBatchEditTags = onOpenBatchTagPool
+                onBatchEditTags = onOpenBatchTagPool,
+                bottomOverlayPadding = bottomOverlayPadding
             )
         }
 
@@ -336,7 +346,8 @@ internal fun SonicBloomNavGraph(
                 onBatchOpenPlaylistPicker = onOpenBatchAddPlaylistDialog,
                 onSwipeQueueNext = viewModel::playNext,
                 onSwipeToggleFavorite = viewModel::toggleFavorite,
-                onBatchEditTags = onOpenBatchTagPool
+                onBatchEditTags = onOpenBatchTagPool,
+                bottomOverlayPadding = bottomOverlayPadding
             )
         }
 
@@ -397,7 +408,8 @@ internal fun SonicBloomNavGraph(
                 onExportM3u = if (tracks.isNotEmpty()) {
                     { launchers.launchM3uExport(title, tracks) }
                 } else null,
-                onBatchEditTags = onOpenBatchTagPool
+                onBatchEditTags = onOpenBatchTagPool,
+                bottomOverlayPadding = bottomOverlayPadding
             )
         }
 
@@ -428,7 +440,8 @@ internal fun SonicBloomNavGraph(
                 onExportM3u = if (tracks.isNotEmpty()) {
                     { launchers.launchM3uExport(smart?.name ?: "Smart Mix", tracks) }
                 } else null,
-                onBatchEditTags = onOpenBatchTagPool
+                onBatchEditTags = onOpenBatchTagPool,
+                bottomOverlayPadding = bottomOverlayPadding
             )
         }
     }

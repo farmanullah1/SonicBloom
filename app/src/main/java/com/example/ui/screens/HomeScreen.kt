@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -58,6 +60,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -67,6 +71,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.AudioTrack
@@ -81,6 +86,7 @@ import com.example.ui.components.StudioErrorBanner
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.TrackRowItem
 import com.example.ui.theme.AlabasterText
+import com.example.ui.theme.LocalReduceMotion
 import com.example.ui.theme.ObsidianNight
 import com.example.ui.theme.SageTealSoft
 import com.example.ui.theme.contrastOnAccent
@@ -118,8 +124,10 @@ fun HomeScreen(
     currentPositionMs: Long = 0L,
     onResumeQuickTrack: ((AudioTrack) -> Unit)? = null,
     onOpenCustomizeHome: (() -> Unit)? = null,
-    onImportAudioFolder: () -> Unit = {}
+    onImportAudioFolder: () -> Unit = {},
+    bottomOverlayPadding: Dp = 0.dp
 ) {
+    val reduceMotion = LocalReduceMotion.current
     val orderedVisibleSections = remember(libraryState.homeLayoutConfig) {
         val base = if (libraryState.homeLayoutConfig.isEmpty()) {
             defaultHomeLayout()
@@ -165,13 +173,22 @@ fun HomeScreen(
             onOpenGlobalSearch = onOpenGlobalSearch
         )
 
-        LazyColumn(
+        BoxWithConstraints(
             modifier = Modifier
-                .fillMaxSize()
-                .testTag("home_feed_list"),
-            contentPadding = PaddingValues(top = 14.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter
         ) {
+            val isWideLayout = maxWidth >= 680.dp
+            val useMultiColGrid = maxWidth >= 600.dp
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (isWideLayout) Modifier.widthIn(max = 920.dp) else Modifier)
+                    .testTag("home_feed_list"),
+                contentPadding = PaddingValues(top = 14.dp, bottom = 28.dp + bottomOverlayPadding),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
             if (libraryState.libraryError != null) {
                 item {
                     StudioErrorBanner(
@@ -331,49 +348,105 @@ fun HomeScreen(
                             item(key = "section_smart_mixes") {
                                 SectionHeader(title = "Smart Auto-Mixes")
                                 Spacer(modifier = Modifier.height(10.dp))
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    item(key = "mix_lossless") {
-                                        HomeMixCard(
-                                            title = stringResource(R.string.playlist_lossless_vault),
-                                            count = libraryState.losslessVaultTracks.size,
-                                            icon = Icons.Filled.HighQuality,
-                                            accentColor = MaterialTheme.colorScheme.secondary,
-                                            testTag = "home_mix_lossless",
-                                            onClick = { onOpenSmartPlaylist(SmartPlaylistType.LOSSLESS_VAULT) }
-                                        )
+                                if (useMultiColGrid) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            HomeMixCard(
+                                                title = stringResource(R.string.playlist_lossless_vault),
+                                                count = libraryState.losslessVaultTracks.size,
+                                                icon = Icons.Filled.HighQuality,
+                                                accentColor = MaterialTheme.colorScheme.secondary,
+                                                testTag = "home_mix_lossless",
+                                                onClick = { onOpenSmartPlaylist(SmartPlaylistType.LOSSLESS_VAULT) },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            HomeMixCard(
+                                                title = stringResource(R.string.playlist_unplayed_gems),
+                                                count = libraryState.unplayedGemsTracks.size,
+                                                icon = Icons.Filled.AutoAwesome,
+                                                accentColor = MaterialTheme.colorScheme.tertiary,
+                                                testTag = "home_mix_unplayed",
+                                                onClick = { onOpenSmartPlaylist(SmartPlaylistType.UNPLAYED_GEMS) },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            HomeMixCard(
+                                                title = stringResource(R.string.playlist_most_played),
+                                                count = libraryState.mostPlayedTracks.size,
+                                                icon = Icons.AutoMirrored.Filled.TrendingUp,
+                                                accentColor = MaterialTheme.colorScheme.primary,
+                                                testTag = "home_mix_most_played",
+                                                onClick = { onOpenSmartPlaylist(SmartPlaylistType.MOST_PLAYED) },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            HomeMixCard(
+                                                title = stringResource(R.string.playlist_recently_added),
+                                                count = libraryState.recentlyAddedTracks.size,
+                                                icon = Icons.Filled.History,
+                                                accentColor = MaterialTheme.colorScheme.secondary,
+                                                testTag = "home_mix_recent",
+                                                onClick = { onOpenSmartPlaylist(SmartPlaylistType.RECENTLY_ADDED) },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
                                     }
-                                    item(key = "mix_unplayed") {
-                                        HomeMixCard(
-                                            title = stringResource(R.string.playlist_unplayed_gems),
-                                            count = libraryState.unplayedGemsTracks.size,
-                                            icon = Icons.Filled.AutoAwesome,
-                                            accentColor = MaterialTheme.colorScheme.tertiary,
-                                            testTag = "home_mix_unplayed",
-                                            onClick = { onOpenSmartPlaylist(SmartPlaylistType.UNPLAYED_GEMS) }
-                                        )
-                                    }
-                                    item(key = "mix_most_played") {
-                                        HomeMixCard(
-                                            title = stringResource(R.string.playlist_most_played),
-                                            count = libraryState.mostPlayedTracks.size,
-                                            icon = Icons.AutoMirrored.Filled.TrendingUp,
-                                            accentColor = MaterialTheme.colorScheme.primary,
-                                            testTag = "home_mix_most_played",
-                                            onClick = { onOpenSmartPlaylist(SmartPlaylistType.MOST_PLAYED) }
-                                        )
-                                    }
-                                    item(key = "mix_recent") {
-                                        HomeMixCard(
-                                            title = stringResource(R.string.playlist_recently_added),
-                                            count = libraryState.recentlyAddedTracks.size,
-                                            icon = Icons.Filled.History,
-                                            accentColor = MaterialTheme.colorScheme.secondary,
-                                            testTag = "home_mix_recent",
-                                            onClick = { onOpenSmartPlaylist(SmartPlaylistType.RECENTLY_ADDED) }
-                                        )
+                                } else {
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        item(key = "mix_lossless") {
+                                            HomeMixCard(
+                                                title = stringResource(R.string.playlist_lossless_vault),
+                                                count = libraryState.losslessVaultTracks.size,
+                                                icon = Icons.Filled.HighQuality,
+                                                accentColor = MaterialTheme.colorScheme.secondary,
+                                                testTag = "home_mix_lossless",
+                                                onClick = { onOpenSmartPlaylist(SmartPlaylistType.LOSSLESS_VAULT) }
+                                            )
+                                        }
+                                        item(key = "mix_unplayed") {
+                                            HomeMixCard(
+                                                title = stringResource(R.string.playlist_unplayed_gems),
+                                                count = libraryState.unplayedGemsTracks.size,
+                                                icon = Icons.Filled.AutoAwesome,
+                                                accentColor = MaterialTheme.colorScheme.tertiary,
+                                                testTag = "home_mix_unplayed",
+                                                onClick = { onOpenSmartPlaylist(SmartPlaylistType.UNPLAYED_GEMS) }
+                                            )
+                                        }
+                                        item(key = "mix_most_played") {
+                                            HomeMixCard(
+                                                title = stringResource(R.string.playlist_most_played),
+                                                count = libraryState.mostPlayedTracks.size,
+                                                icon = Icons.AutoMirrored.Filled.TrendingUp,
+                                                accentColor = MaterialTheme.colorScheme.primary,
+                                                testTag = "home_mix_most_played",
+                                                onClick = { onOpenSmartPlaylist(SmartPlaylistType.MOST_PLAYED) }
+                                            )
+                                        }
+                                        item(key = "mix_recent") {
+                                            HomeMixCard(
+                                                title = stringResource(R.string.playlist_recently_added),
+                                                count = libraryState.recentlyAddedTracks.size,
+                                                icon = Icons.Filled.History,
+                                                accentColor = MaterialTheme.colorScheme.secondary,
+                                                testTag = "home_mix_recent",
+                                                onClick = { onOpenSmartPlaylist(SmartPlaylistType.RECENTLY_ADDED) }
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -440,6 +513,7 @@ fun HomeScreen(
                                     onClick = { onPlayTracks(libraryState.favoriteTracks, index) },
                                     onToggleFavorite = { onToggleFavorite(track) },
                                     onMoreClick = { onTrackMoreClick(track) },
+                                    modifier = if (!reduceMotion) Modifier.animateItem() else Modifier,
                                     onSwipeQueueNext = onSwipeQueueNext?.let { fn -> { fn(track) } },
                                     onSwipeSecondaryAction = { onToggleFavorite(track) }
                                 )
@@ -522,11 +596,13 @@ fun HomeScreen(
                         onClick = { onPlayTracks(libraryState.allTracks, index) },
                         onToggleFavorite = { onToggleFavorite(track) },
                         onMoreClick = { onTrackMoreClick(track) },
+                        modifier = if (!reduceMotion) Modifier.animateItem() else Modifier,
                         onSwipeQueueNext = onSwipeQueueNext?.let { fn -> { fn(track) } },
                         onSwipeSecondaryAction = { onToggleFavorite(track) }
                     )
                 }
             }
+        }
         }
     }
 }
@@ -539,6 +615,8 @@ private fun QuickResumeCard(
     onResume: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val primaryGlow = MaterialTheme.colorScheme.primary
+    val secondaryGlow = MaterialTheme.colorScheme.secondary
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
@@ -547,7 +625,7 @@ private fun QuickResumeCard(
             .fillMaxWidth()
             .border(
                 1.dp,
-                if (isPlaying) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                if (isPlaying) MaterialTheme.colorScheme.primary.copy(alpha = 0.62f)
                 else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
                 RoundedCornerShape(18.dp)
             )
@@ -558,7 +636,34 @@ private fun QuickResumeCard(
             (savedPositionMs.toFloat() / track.durationMs.toFloat())
         } else 0f
         val resumeFraction = if (rawFraction.isFinite()) rawFraction.coerceIn(0f, 1f) else 0f
-        Column {
+        Column(
+            modifier = Modifier.drawBehind {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            primaryGlow.copy(alpha = if (isPlaying) 0.16f else 0.08f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.92f, size.height * 0.5f),
+                        radius = size.maxDimension * 0.55f
+                    ),
+                    center = Offset(size.width * 0.92f, size.height * 0.5f),
+                    radius = size.maxDimension * 0.55f
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            secondaryGlow.copy(alpha = 0.07f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.1f, size.height * 0.2f),
+                        radius = size.maxDimension * 0.45f
+                    ),
+                    center = Offset(size.width * 0.1f, size.height * 0.2f),
+                    radius = size.maxDimension * 0.45f
+                )
+            }
+        ) {
             Row(
                 modifier = Modifier.padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -581,11 +686,24 @@ private fun QuickResumeCard(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Text(
-                            text = stringResource(R.string.home_quick_resume_title),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (isPlaying) {
+                                Icon(
+                                    imageVector = Icons.Filled.GraphicEq,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                            Text(
+                                text = stringResource(R.string.home_quick_resume_title),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                         Text(
                             text = track.title,
                             style = MaterialTheme.typography.titleMedium,
@@ -645,14 +763,16 @@ private fun HomeMixCard(
     icon: ImageVector,
     accentColor: Color,
     testTag: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
         shape = RoundedCornerShape(18.dp),
-        modifier = Modifier
-            .width(172.dp)
+        modifier = modifier
+            .widthIn(min = 160.dp)
+            .then(if (modifier == Modifier) Modifier.width(172.dp) else Modifier)
             .border(
                 1.dp,
                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
@@ -663,7 +783,19 @@ private fun HomeMixCard(
             .testTag(testTag)
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier
+                .drawBehind {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(accentColor.copy(alpha = 0.14f), Color.Transparent),
+                            center = Offset(size.width * 0.85f, size.height * 0.18f),
+                            radius = size.maxDimension * 0.65f
+                        ),
+                        center = Offset(size.width * 0.85f, size.height * 0.18f),
+                        radius = size.maxDimension * 0.65f
+                    )
+                }
+                .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Box(
@@ -726,11 +858,24 @@ private fun HeroStudioBanner(
             modifier = Modifier
                 .matchParentSize()
                 .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            ObsidianNight.copy(alpha = 0.88f),
+                            ObsidianNight.copy(alpha = 0.48f),
+                            ObsidianNight.copy(alpha = 0.14f)
+                        )
+                    )
+                )
+        )
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            ObsidianNight.copy(alpha = 0.16f),
-                            ObsidianNight.copy(alpha = 0.56f),
-                            ObsidianNight.copy(alpha = 0.92f)
+                            Color.Transparent,
+                            ObsidianNight.copy(alpha = 0.36f),
+                            ObsidianNight.copy(alpha = 0.84f)
                         )
                     )
                 )
@@ -894,7 +1039,7 @@ private fun LibraryAccessCard(
                         imageVector = Icons.Filled.LibraryMusic,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(26.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 },
                 title = if (!hasPermission) {
@@ -903,6 +1048,8 @@ private fun LibraryAccessCard(
                     stringResource(R.string.empty_library_title)
                 },
                 subtitle = stringResource(R.string.empty_library_subtitle),
+                illustrationResId = R.drawable.img_empty_library_art,
+                illustrationContentDescription = stringResource(R.string.cd_empty_library_illustration),
                 modifier = Modifier.padding(0.dp)
             )
             Row(
@@ -993,14 +1140,27 @@ private fun SectionHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(18.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(MaterialTheme.colorScheme.primary)
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+        }
         if (actionLabel != null && onAction != null) {
             Spacer(modifier = Modifier.width(8.dp))
             FilledTonalButton(

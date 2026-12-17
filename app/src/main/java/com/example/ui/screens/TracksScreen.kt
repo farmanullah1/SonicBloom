@@ -81,6 +81,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import com.example.R
@@ -92,6 +93,7 @@ import com.example.ui.components.SonicBloomTopBar
 import com.example.ui.components.StudioEmptyState
 import com.example.ui.components.StudioErrorBanner
 import com.example.ui.components.TrackRowItem
+import com.example.ui.theme.LocalReduceMotion
 import com.example.ui.viewmodel.LibraryUiState
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -126,8 +128,10 @@ fun TracksScreen(
     onSwipeToggleFavorite: ((AudioTrack) -> Unit)? = null,
     onOpenGlobalSearch: (() -> Unit)? = null,
     onBatchEditTags: ((List<AudioTrack>) -> Unit)? = null,
-    onImportAudioFolder: () -> Unit = {}
+    onImportAudioFolder: () -> Unit = {},
+    bottomOverlayPadding: Dp = 0.dp
 ) {
+    val reduceMotion = LocalReduceMotion.current
     var sortMenuExpanded by remember { mutableStateOf(false) }
     var multiSelectToggle by remember { mutableStateOf(false) }
     var hadSelectedItems by remember { mutableStateOf(false) }
@@ -599,7 +603,7 @@ fun TracksScreen(
                             imageVector = Icons.Filled.MusicNote,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(if (libraryState.hasActiveTrackFilters) 26.dp else 20.dp)
                         )
                     },
                     title = if (libraryState.hasActiveTrackFilters) {
@@ -612,6 +616,12 @@ fun TracksScreen(
                     } else {
                         stringResource(R.string.empty_library_subtitle)
                     },
+                    illustrationResId = if (!libraryState.hasActiveTrackFilters) {
+                        R.drawable.img_empty_library_art
+                    } else null,
+                    illustrationContentDescription = if (!libraryState.hasActiveTrackFilters) {
+                        stringResource(R.string.cd_empty_library_illustration)
+                    } else null,
                     action = {
                         if (libraryState.hasActiveTrackFilters) {
                             OutlinedButton(
@@ -676,7 +686,7 @@ fun TracksScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         top = 4.dp,
-                        bottom = if (playingIndex >= 0) 84.dp else 28.dp,
+                        bottom = (if (playingIndex >= 0) 84.dp else 28.dp) + bottomOverlayPadding,
                         end = if (showFastScroll) 26.dp else 0.dp
                     )
                 ) {
@@ -698,6 +708,7 @@ fun TracksScreen(
                             },
                             onToggleFavorite = { onToggleFavorite(track) },
                             onMoreClick = { onTrackMoreClick(track) },
+                            modifier = if (!reduceMotion) Modifier.animateItem() else Modifier,
                             selectionMode = isSelectionMode,
                             isSelected = selected,
                             onLongPress = {
@@ -763,7 +774,7 @@ fun TracksScreen(
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(end = if (showFastScroll) 34.dp else 16.dp, bottom = 14.dp)
+                            .padding(end = if (showFastScroll) 34.dp else 16.dp, bottom = 14.dp + bottomOverlayPadding)
                             .height(48.dp)
                             .testTag("tracks_jump_to_playing_button")
                     ) {

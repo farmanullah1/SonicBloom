@@ -830,7 +830,45 @@ class SonicBloomViewModel(
 
     fun jumpToQueueIndex(index: Int) = playbackController.jumpToQueueIndex(index)
     fun moveQueueItem(fromIndex: Int, toIndex: Int) = playbackController.moveQueueItem(fromIndex, toIndex)
-    fun removeFromQueue(index: Int) = playbackController.removeFromQueue(index)
+    fun removeFromQueue(index: Int) {
+        val snapshot = playbackState.value
+        val previousQueue = snapshot.queue
+        val removedTrack = previousQueue.getOrNull(index)
+        val previousIndex = snapshot.currentIndex
+        val previousPos = snapshot.positionMs
+        val wasPlaying = snapshot.isPlaying
+        val previousPinned = snapshot.pinnedTrackIds
+        val wasPinned = removedTrack != null && previousPinned.contains(removedTrack.id)
+
+        playbackController.removeFromQueue(index)
+
+        if (removedTrack != null && playbackState.value.queue.size < previousQueue.size) {
+            _events.tryEmit(
+                UiEvent.ShowMessage(
+                    message = "Removed \"${removedTrack.title}\" from queue.",
+                    actionLabel = "Undo",
+                    onAction = {
+                        if (index == previousIndex || playbackState.value.queue.isEmpty()) {
+                            playbackController.restoreQueueSnapshot(
+                                tracks = previousQueue,
+                                index = previousIndex,
+                                positionMs = previousPos,
+                                shouldPlay = wasPlaying,
+                                pinnedTrackIds = previousPinned
+                            )
+                        } else {
+                            playbackController.reinsertQueueTrack(
+                                track = removedTrack,
+                                targetIndex = index,
+                                wasPinned = wasPinned
+                            )
+                        }
+                    }
+                )
+            )
+        }
+    }
+
     fun togglePinQueueTrack(trackId: String) = playbackController.togglePinQueueTrack(trackId)
     fun moveQueueItemToPlayNext(index: Int) {
         playbackController.moveQueueItemToPlayNext(index)
@@ -841,15 +879,43 @@ class SonicBloomViewModel(
         _events.tryEmit(UiEvent.ShowMessage("Moved track to end of queue."))
     }
     fun clearUnpinnedQueue() {
+        val snapshot = playbackState.value
+        val previousQueue = snapshot.queue
+        val previousIndex = snapshot.currentIndex
+        val previousPos = snapshot.positionMs
+        val wasPlaying = snapshot.isPlaying
+        val previousPinned = snapshot.pinnedTrackIds
+
         playbackController.clearUnpinnedQueue()
-        _events.tryEmit(UiEvent.ShowMessage("Cleared unpinned tracks from queue."))
+        val removedCount = (previousQueue.size - playbackState.value.queue.size).coerceAtLeast(0)
+        if (removedCount > 0) {
+            _events.tryEmit(
+                UiEvent.ShowMessage(
+                    message = "Cleared $removedCount unpinned track(s) from queue.",
+                    actionLabel = "Undo",
+                    onAction = {
+                        playbackController.restoreQueueSnapshot(
+                            tracks = previousQueue,
+                            index = previousIndex,
+                            positionMs = previousPos,
+                            shouldPlay = wasPlaying,
+                            pinnedTrackIds = previousPinned
+                        )
+                    }
+                )
+            )
+        } else {
+            _events.tryEmit(UiEvent.ShowMessage("No unpinned tracks to clear."))
+        }
     }
+
     fun clearQueue() {
         val snapshot = playbackState.value
         val previousQueue = snapshot.queue
         val previousIndex = snapshot.currentIndex
         val previousPos = snapshot.positionMs
         val wasPlaying = snapshot.isPlaying
+        val previousPinned = snapshot.pinnedTrackIds
         playbackController.clearQueue()
         if (previousQueue.isNotEmpty()) {
             _events.tryEmit(
@@ -861,7 +927,8 @@ class SonicBloomViewModel(
                             tracks = previousQueue,
                             index = previousIndex,
                             positionMs = previousPos,
-                            shouldPlay = wasPlaying
+                            shouldPlay = wasPlaying,
+                            pinnedTrackIds = previousPinned
                         )
                     }
                 )
@@ -984,9 +1051,30 @@ class SonicBloomViewModel(
     }
 
     fun deletePlaylist(playlistId: Long) {
+        val deletedPlaylist = libraryState.value.playlists.find { it.id == playlistId }
         viewModelScope.launch {
+            val trackSnapshot = libraryRepository.getPlaylistTracksSnapshot(playlistId)
             runCatching { libraryRepository.deletePlaylist(playlistId) }
-                .onSuccess { _events.emit(UiEvent.ShowMessage("Playlist deleted.")) }
+                .onSuccess {
+                    if (deletedPlaylist != null) {
+                        _events.emit(
+                            UiEvent.ShowMessage(
+                                message = "Deleted playlist \"${deletedPlaylist.name}\".",
+                                actionLabel = "Undo",
+                                onAction = {
+                                    viewModelScope.launch {
+                                        val restoredId = libraryRepository.createPlaylist(deletedPlaylist.name)
+                                        if (trackSnapshot.isNotEmpty()) {
+                                            libraryRepository.restorePlaylistTracksSnapshot(restoredId, trackSnapshot)
+                                        }
+                                    }
+                                }
+                            )
+                        )
+                    } else {
+                        _events.emit(UiEvent.ShowMessage("Playlist deleted."))
+                    }
+                }
                 .onFailure { _events.emit(UiEvent.ShowMessage("Could not delete playlist.", isError = true)) }
         }
     }
@@ -1311,10 +1399,21 @@ class SonicBloomViewModel(
         if (ids.isEmpty()) return
         clearTrackSelection()
         viewModelScope.launch {
+            val snapshot = libraryRepository.getPlaylistTracksSnapshot(playlistId)
             runCatching {
                 ids.forEach { libraryRepository.removeTrackFromPlaylist(playlistId, it) }
             }.onSuccess {
-                _events.emit(UiEvent.ShowMessage("Removed ${ids.size} track(s) from playlist."))
+                _events.emit(
+                    UiEvent.ShowMessage(
+                        message = "Removed ${ids.size} track(s) from playlist.",
+                        actionLabel = "Undo",
+                        onAction = {
+                            viewModelScope.launch {
+                                libraryRepository.restorePlaylistTracksSnapshot(playlistId, snapshot)
+                            }
+                        }
+                    )
+                )
             }.onFailure {
                 _events.emit(UiEvent.ShowMessage("Could not remove selected tracks.", isError = true))
             }
