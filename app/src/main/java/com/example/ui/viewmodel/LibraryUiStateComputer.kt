@@ -1,12 +1,16 @@
 package com.example.ui.viewmodel
 
+import androidx.compose.runtime.Immutable
 import com.example.data.local.DailyListeningStatEntity
 import com.example.data.local.PlayerPreferences
 import com.example.data.model.AlbumSummary
 import com.example.data.model.ArtistPlayStat
 import com.example.data.model.ArtistSummary
+import com.example.data.model.AppFontPreset
 import com.example.data.model.ArtworkStageMode
 import com.example.data.model.AudioTrack
+import com.example.data.model.BottomNavLabelMode
+import com.example.data.model.BottomNavTabConfig
 import com.example.data.model.BrowseTab
 import com.example.data.model.CustomSmartPlaylist
 import com.example.data.model.FolderSummary
@@ -14,13 +18,22 @@ import com.example.data.model.FolderTreeNode
 import com.example.data.model.FormatStat
 import com.example.data.model.GenreSummary
 import com.example.data.model.GlobalSearchResults
+import com.example.data.model.HomeCardDensity
 import com.example.data.model.HomeSectionConfig
 import com.example.data.model.ListeningInsights
+import com.example.data.model.LyricsAlignment
+import com.example.data.model.LyricsStylingConfig
+import com.example.data.model.MiniPlayerStyle
+import com.example.data.model.MiniPlayerSwipeAction
 import com.example.data.model.PlaylistInfo
+import com.example.data.model.SeekBarStyle
 import com.example.data.model.StudioAccentPreset
 import com.example.data.model.ThemeMode
+import com.example.data.model.ThemePresetBundle
 import com.example.data.model.TrackFilterOption
 import com.example.data.model.TrackSortOption
+import com.example.data.model.VisualizerStyle
+import com.example.data.model.defaultBottomNavTabs
 import com.example.data.model.defaultHomeLayout
 import com.example.ui.util.FolderTreeBuilder
 import com.example.ui.util.ListeningAnalytics
@@ -34,6 +47,7 @@ sealed interface UiEvent {
     ) : UiEvent
 }
 
+@Immutable
 data class LibraryUiState(
     val allTracks: List<AudioTrack> = emptyList(),
     val filteredTracks: List<AudioTrack> = emptyList(),
@@ -83,10 +97,76 @@ data class LibraryUiState(
     val reduceMotionEnabled: Boolean = false,
     val autoSwitchDeviceEq: Boolean = true,
     val homeLayoutConfig: List<HomeSectionConfig> = defaultHomeLayout(),
-    val replayGainAlbumMode: Boolean = false
+    val replayGainAlbumMode: Boolean = false,
+    val autoSyncSidecarLrc: Boolean = false,
+    val ambientGlowIntensity: Float = 1.0f,
+    val btAutoSwitchToastEnabled: Boolean = true,
+    val audioSetupTourCompleted: Boolean = false,
+    // Studio Customizations
+    val amoledBlackEnabled: Boolean = false,
+    val highContrastEnabled: Boolean = false,
+    val appFontPreset: AppFontPreset = AppFontPreset.STUDIO_SYNE,
+    val uiTextScale: Float = 1.0f,
+    val lyricsFontScale: Float = 1.0f,
+    val lyricsAlignment: LyricsAlignment = LyricsAlignment.CENTER,
+    val lyricsLineSpacingScale: Float = 1.0f,
+    val lyricsFadeInactiveLines: Boolean = true,
+    val seekBarStyle: SeekBarStyle = SeekBarStyle.WAVEFORM_BARS,
+    val visualizerStyle: VisualizerStyle = VisualizerStyle.OFF,
+    val miniPlayerStyle: MiniPlayerStyle = MiniPlayerStyle.STANDARD,
+    val miniPlayerShowProgress: Boolean = true,
+    val miniPlayerShowFavorite: Boolean = true,
+    val homeCardDensity: HomeCardDensity = HomeCardDensity.BALANCED,
+    val bottomNavLabelMode: BottomNavLabelMode = BottomNavLabelMode.ALWAYS,
+    val bottomNavTabsConfig: List<BottomNavTabConfig> = defaultBottomNavTabs(),
+    val seekBackSeconds: Int = 10,
+    val seekForwardSeconds: Int = 10,
+    val miniPlayerSwipeAction: MiniPlayerSwipeAction = MiniPlayerSwipeAction.SKIP_TRACK,
+    val nowPlayingArtworkSwipeEnabled: Boolean = true,
+    val nowPlayingDoubleTapSeekEnabled: Boolean = true,
+    val customThemePresets: List<ThemePresetBundle> = emptyList()
 ) {
     val hasActiveTrackFilters: Boolean
         get() = searchQuery.isNotBlank() || filterOption != TrackFilterOption.ALL
+
+    val lyricsStyling: LyricsStylingConfig
+        get() = LyricsStylingConfig(
+            fontScale = lyricsFontScale,
+            alignment = lyricsAlignment,
+            lineSpacingScale = lyricsLineSpacingScale,
+            fadeInactiveLines = lyricsFadeInactiveLines
+        )
+
+    fun toThemePresetBundle(name: String): ThemePresetBundle = ThemePresetBundle(
+        name = name,
+        isBuiltIn = false,
+        themeMode = themeMode,
+        useMaterialYou = useMaterialYou,
+        studioAccentPreset = studioAccentPreset,
+        amoledBlackEnabled = amoledBlackEnabled,
+        highContrastEnabled = highContrastEnabled,
+        reduceMotionEnabled = reduceMotionEnabled,
+        ambientGlowIntensity = ambientGlowIntensity,
+        appFontPreset = appFontPreset,
+        uiTextScale = uiTextScale,
+        lyricsFontScale = lyricsFontScale,
+        lyricsAlignment = lyricsAlignment,
+        lyricsLineSpacingScale = lyricsLineSpacingScale,
+        lyricsFadeInactiveLines = lyricsFadeInactiveLines,
+        seekBarStyle = seekBarStyle,
+        visualizerStyle = visualizerStyle,
+        miniPlayerStyle = miniPlayerStyle,
+        miniPlayerShowProgress = miniPlayerShowProgress,
+        miniPlayerShowFavorite = miniPlayerShowFavorite,
+        homeCardDensity = homeCardDensity,
+        bottomNavLabelMode = bottomNavLabelMode,
+        bottomNavTabsConfig = bottomNavTabsConfig,
+        seekBackSeconds = seekBackSeconds,
+        seekForwardSeconds = seekForwardSeconds,
+        miniPlayerSwipeAction = miniPlayerSwipeAction,
+        nowPlayingArtworkSwipeEnabled = nowPlayingArtworkSwipeEnabled,
+        nowPlayingDoubleTapSeekEnabled = nowPlayingDoubleTapSeekEnabled
+    ).sanitized()
 }
 
 internal data class QueryOptions(
@@ -626,6 +706,32 @@ internal fun computeLibraryUiState(
         reduceMotionEnabled = prefs.reduceMotionEnabled,
         autoSwitchDeviceEq = prefs.autoSwitchDeviceEq,
         homeLayoutConfig = prefs.homeLayoutConfig,
-        replayGainAlbumMode = prefs.replayGainAlbumMode
+        replayGainAlbumMode = prefs.replayGainAlbumMode,
+        autoSyncSidecarLrc = prefs.autoSyncSidecarLrc,
+        ambientGlowIntensity = prefs.ambientGlowIntensity,
+        btAutoSwitchToastEnabled = prefs.btAutoSwitchToastEnabled,
+        audioSetupTourCompleted = prefs.audioSetupTourCompleted,
+        amoledBlackEnabled = prefs.amoledBlackEnabled,
+        highContrastEnabled = prefs.highContrastEnabled,
+        appFontPreset = prefs.appFontPreset,
+        uiTextScale = prefs.uiTextScale,
+        lyricsFontScale = prefs.lyricsFontScale,
+        lyricsAlignment = prefs.lyricsAlignment,
+        lyricsLineSpacingScale = prefs.lyricsLineSpacingScale,
+        lyricsFadeInactiveLines = prefs.lyricsFadeInactiveLines,
+        seekBarStyle = prefs.seekBarStyle,
+        visualizerStyle = prefs.visualizerStyle,
+        miniPlayerStyle = prefs.miniPlayerStyle,
+        miniPlayerShowProgress = prefs.miniPlayerShowProgress,
+        miniPlayerShowFavorite = prefs.miniPlayerShowFavorite,
+        homeCardDensity = prefs.homeCardDensity,
+        bottomNavLabelMode = prefs.bottomNavLabelMode,
+        bottomNavTabsConfig = prefs.bottomNavTabsConfig,
+        seekBackSeconds = prefs.seekBackSeconds,
+        seekForwardSeconds = prefs.seekForwardSeconds,
+        miniPlayerSwipeAction = prefs.miniPlayerSwipeAction,
+        nowPlayingArtworkSwipeEnabled = prefs.nowPlayingArtworkSwipeEnabled,
+        nowPlayingDoubleTapSeekEnabled = prefs.nowPlayingDoubleTapSeekEnabled,
+        customThemePresets = prefs.customThemePresets
     )
 }

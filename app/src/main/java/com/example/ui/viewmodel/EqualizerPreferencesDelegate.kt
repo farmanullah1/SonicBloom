@@ -1,19 +1,29 @@
 package com.example.ui.viewmodel
 
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import com.example.data.local.PreferencesRepository
 import com.example.data.model.AudioOutputRoute
+import com.example.data.model.BluetoothDeviceEqBinding
 import com.example.data.model.DeviceEqProfile
+import com.example.data.model.ErrorSeverity
 import com.example.data.repository.MusicLibraryRepository
+import com.example.diagnostics.AppErrorLogger
 import com.example.playback.AudioEffectManager
 import com.example.playback.PlaybackController
 import com.example.playback.PlaybackUiState
+import com.example.ui.util.AutoEqParser
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal class EqualizerPreferencesDelegate(
+    private val appContext: Context,
     private val scope: CoroutineScope,
     private val libraryRepository: MusicLibraryRepository,
     private val preferencesRepository: PreferencesRepository,
@@ -22,7 +32,8 @@ internal class EqualizerPreferencesDelegate(
     private val isAutoSwitchDeviceEq: () -> Boolean,
     private val playbackStateProvider: () -> PlaybackUiState,
     private val emitEvent: suspend (UiEvent) -> Unit,
-    private val tryEmitEvent: (UiEvent) -> Unit
+    private val tryEmitEvent: (UiEvent) -> Unit,
+    private val isBtAutoSwitchToastEnabled: () -> Boolean = { true }
 ) {
     val deviceEqProfiles: StateFlow<Map<AudioOutputRoute, DeviceEqProfile>> = libraryRepository.deviceEqProfiles
         .stateIn(
@@ -84,12 +95,32 @@ internal class EqualizerPreferencesDelegate(
 
     fun deleteCustomEqPreset(name: String) {
         scope.launch {
+            val snapshot = libraryRepository.getCustomEqPresetSnapshot(name)
+            val wasActive = audioEffectManager.state.value.activePreset == name
             libraryRepository.deleteCustomEqPreset(name)
-            if (audioEffectManager.state.value.activePreset == name) {
+            if (wasActive) {
                 audioEffectManager.applyPreset("Flat")
                 saveEqPrefs()
             }
-            emitEvent(UiEvent.ShowMessage("Deleted preset \"$name\"."))
+            if (snapshot != null) {
+                emitEvent(
+                    UiEvent.ShowMessage(
+                        message = "Deleted preset \"$name\".",
+                        actionLabel = "Undo",
+                        onAction = {
+                            scope.launch {
+                                libraryRepository.restoreCustomEqPreset(snapshot)
+                                if (wasActive) {
+                                    audioEffectManager.applyPreset(snapshot.name)
+                                    saveEqPrefs()
+                                }
+                            }
+                        }
+                    )
+                )
+            } else {
+                emitEvent(UiEvent.ShowMessage("Deleted preset \"$name\"."))
+            }
         }
     }
 
@@ -157,6 +188,7 @@ internal class EqualizerPreferencesDelegate(
     suspend fun persistCurrentAsRouteProfile(route: AudioOutputRoute) {
         val eq = audioEffectManager.state.value
         val pb = playbackStateProvider()
+        val existingAutoEq = libraryRepository.getDeviceEqProfile(route)?.autoEqProfileName
         libraryRepository.saveDeviceEqProfile(
             DeviceEqProfile(
                 route = route,
@@ -165,9 +197,157 @@ internal class EqualizerPreferencesDelegate(
                 stereoWidth = eq.stereoWidth,
                 bassBoostStrength = eq.bassBoostStrength,
                 virtualizerStrength = eq.virtualizerStrength,
-                monoDownmix = pb.monoDownmixEnabled
+                monoDownmix = pb.monoDownmixEnabled,
+                autoEqProfileName = existingAutoEq
             )
         )
+    }
+
+    fun bindAutoEqProfileToRoute(route: AudioOutputRoute, profileName: String?) {
+        val cleanName = profileName?.trim()?.takeIf { it.isNotEmpty() }
+        scope.launch {
+            libraryRepository.setRouteAutoEqBinding(route, cleanName)
+            if (cleanName == null) {
+                emitEvent(UiEvent.ShowMessage("Unbound AutoEq profile from ${route.displayName}."))
+            } else {
+                if (audioEffectManager.state.value.activeOutputRoute == route) {
+                    audioEffectManager.applyAutoEqProfileByName(cleanName)
+                }
+                emitEvent(UiEvent.ShowMessage("Bound \"$cleanName\" to ${route.displayName}."))
+            }
+        }
+    }
+
+    fun bindAutoEqProfileToBluetoothDevice(deviceLabel: String, profileName: String?) {
+        val cleanLabel = deviceLabel.trim()
+        val key = BluetoothDeviceEqBinding.normalizeDeviceKey(cleanLabel)
+        if (key.isEmpty()) return
+        val cleanProfile = profileName?.trim()?.takeIf { it.isNotEmpty() }
+        val eq = audioEffectManager.state.value
+        val pb = playbackStateProvider()
+        scope.launch {
+            val existing = libraryRepository.getBluetoothEqBinding(cleanLabel)
+            libraryRepository.saveBluetoothEqBinding(
+                BluetoothDeviceEqBinding(
+                    deviceKey = key,
+                    displayName = cleanLabel,
+                    autoEqProfileName = cleanProfile,
+                    dspBandLevelsMb = existing?.dspBandLevelsMb ?: eq.dspBands.map { it.levelMb },
+                    preampDb = existing?.preampDb ?: pb.preampGainDb,
+                    stereoWidth = existing?.stereoWidth ?: eq.stereoWidth,
+                    bassBoostStrength = existing?.bassBoostStrength ?: eq.bassBoostStrength,
+                    virtualizerStrength = existing?.virtualizerStrength ?: eq.virtualizerStrength,
+                    monoDownmix = existing?.monoDownmix ?: pb.monoDownmixEnabled
+                )
+            )
+            if (cleanProfile != null &&
+                eq.activeOutputRoute == AudioOutputRoute.BLUETOOTH &&
+                eq.activeOutputDeviceLabel.equals(cleanLabel, ignoreCase = true)
+            ) {
+                audioEffectManager.applyAutoEqProfileByName(cleanProfile)
+            }
+            emitEvent(
+                UiEvent.ShowMessage(
+                    if (cleanProfile != null) {
+                        "Bound \"$cleanProfile\" to $cleanLabel."
+                    } else {
+                        "Cleared AutoEq binding for $cleanLabel."
+                    }
+                )
+            )
+        }
+    }
+
+    fun removeBluetoothDeviceBinding(deviceKey: String, displayName: String) {
+        scope.launch {
+            libraryRepository.deleteBluetoothEqBinding(deviceKey)
+            emitEvent(UiEvent.ShowMessage("Removed Bluetooth binding for $displayName."))
+        }
+    }
+
+    fun importAutoEqProfile(uri: Uri) {
+        scope.launch {
+            runCatching {
+                val (displayName, rawText) = withContext(Dispatchers.IO) {
+                    val name = queryDisplayName(uri) ?: uri.lastPathSegment ?: "AutoEq Profile"
+                    val content = appContext.contentResolver.openInputStream(uri)
+                        ?.bufferedReader()
+                        ?.use { it.readText() }
+                        ?.takeIf { it.isNotBlank() }
+                        ?: error("Selected AutoEq file is empty or unreadable.")
+                    name to content
+                }
+                val parsed = AutoEqParser.parse(rawText, displayName).getOrThrow()
+                libraryRepository.saveAutoEqProfile(parsed)
+                audioEffectManager.applyAutoEqProfile(parsed)
+                preferencesRepository.setSelectedAutoEqProfileName(parsed.name)
+                parsed
+            }.onSuccess { profile ->
+                emitEvent(
+                    UiEvent.ShowMessage(
+                        "Loaded AutoEq \"${profile.name}\" (${profile.filters.size} filters)."
+                    )
+                )
+            }.onFailure { err ->
+                AppErrorLogger.logNonFatal(
+                    component = "AutoEqImport",
+                    message = err.localizedMessage ?: "Could not parse AutoEq profile.",
+                    throwable = err,
+                    severity = ErrorSeverity.WARNING
+                )
+                emitEvent(
+                    UiEvent.ShowMessage(
+                        message = err.localizedMessage ?: "Could not parse AutoEq ParametricEQ file.",
+                        isError = true
+                    )
+                )
+            }
+        }
+    }
+
+    fun selectAutoEqProfile(name: String?) {
+        val currentActive = audioEffectManager.state.value.activeAutoEqProfileName
+        val targetName = if (name == null || name == currentActive) null else name
+        scope.launch {
+            if (targetName == null) {
+                audioEffectManager.applyAutoEqProfile(null)
+                preferencesRepository.setSelectedAutoEqProfileName(null)
+                emitEvent(UiEvent.ShowMessage("AutoEq profile disabled."))
+            } else {
+                val profile = libraryRepository.getAutoEqProfile(targetName)
+                audioEffectManager.applyAutoEqProfile(profile)
+                preferencesRepository.setSelectedAutoEqProfileName(profile?.name)
+                if (profile != null) {
+                    emitEvent(UiEvent.ShowMessage("Applied AutoEq \"${profile.name}\"."))
+                }
+            }
+        }
+    }
+
+    fun deleteAutoEqProfile(name: String) {
+        scope.launch {
+            val wasActive = audioEffectManager.state.value.activeAutoEqProfileName == name
+            libraryRepository.deleteAutoEqProfile(name)
+            if (wasActive) {
+                audioEffectManager.applyAutoEqProfile(null)
+                preferencesRepository.setSelectedAutoEqProfileName(null)
+            }
+            emitEvent(UiEvent.ShowMessage("Removed AutoEq \"$name\"."))
+        }
+    }
+
+    private fun queryDisplayName(uri: Uri): String? {
+        return runCatching {
+            appContext.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        }.getOrNull()
     }
 
     private fun saveEqPrefs() {

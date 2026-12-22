@@ -272,6 +272,7 @@ class Phase4ImprovementsTest {
             assertEquals(ErrorStatus.RESOLVED, errorRepo.errorLogs.first().first().status)
 
             val eqDelegate = EqualizerPreferencesDelegate(
+                appContext = context,
                 scope = scope,
                 libraryRepository = libraryRepo,
                 preferencesRepository = prefsRepo,

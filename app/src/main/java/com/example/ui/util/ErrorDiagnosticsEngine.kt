@@ -59,8 +59,30 @@ object PrivacyRedactor {
         return redact(sw.toString(), maxLength = 8000)
     }
 
+    fun coarsenDeviceModel(deviceModel: String?): String {
+        val raw = deviceModel.orEmpty().trim()
+        if (raw.isBlank()) return "Android Device"
+        val exactModel = Build.MODEL.orEmpty().trim()
+        if (exactModel.isNotBlank() && raw.contains(exactModel, ignoreCase = true)) {
+            val brand = Build.MANUFACTURER.orEmpty().trim()
+            return if (brand.isNotBlank()) {
+                "${brand.replaceFirstChar { ch -> ch.uppercase(Locale.US) }} Device"
+            } else {
+                "Android Device"
+            }
+        }
+        val manufacturer = Build.MANUFACTURER.orEmpty().trim()
+        return when {
+            manufacturer.isNotBlank() && raw.startsWith(manufacturer, ignoreCase = true) ->
+                "${manufacturer.replaceFirstChar { ch -> ch.uppercase(Locale.US) }} Device"
+            raw.matches(Regex("""^[A-Za-z0-9_-]{1,24} Device$""")) -> raw
+            else -> "Android Device"
+        }
+    }
+
     fun redactEntry(entry: ErrorLogEntry): ErrorLogEntry {
         return entry.copy(
+            deviceModel = coarsenDeviceModel(entry.deviceModel),
             component = redact(entry.component, maxLength = 120),
             errorType = redact(entry.errorType, maxLength = 160),
             message = redact(entry.message, maxLength = 1000),
@@ -140,6 +162,7 @@ object ErrorCauseClassifier {
             combined.contains("sqliteexception") ||
             combined.contains("serializationexception") ||
             combined.contains("com.example.") ||
+            combined.contains("com.sonicbloom.player.") ||
             combined.contains("nullpointerexception") ||
             combined.contains("illegalstateexception") ||
             combined.contains("illegalargumentexception")
@@ -189,14 +212,12 @@ class BreadcrumbRecorder(private val maxSteps: Int = 15) {
 object ErrorEnvironmentInfo {
     fun deviceModel(): String {
         val manufacturer = Build.MANUFACTURER.orEmpty().trim()
-        val model = Build.MODEL.orEmpty().trim()
-        val combined = when {
-            manufacturer.isBlank() && model.isBlank() -> "Android Device"
-            model.startsWith(manufacturer, ignoreCase = true) -> model
-            manufacturer.isBlank() -> model
-            else -> "$manufacturer $model"
+        val coarse = if (manufacturer.isBlank()) {
+            "Android Device"
+        } else {
+            "${manufacturer.replaceFirstChar { ch -> ch.uppercase(Locale.US) }} Device"
         }
-        return PrivacyRedactor.redact(combined, maxLength = 120)
+        return PrivacyRedactor.redact(coarse, maxLength = 80)
     }
 
     fun osVersion(): String {
@@ -260,7 +281,7 @@ object ErrorLogExportCodec {
             appendLine("SonicBloom Offline Diagnostics Report")
             appendLine("Exported (UTC): ${formatTimestampUtc(exportedAtMs)}")
             appendLine("Entries: ${redacted.size}")
-            appendLine("Privacy: File paths, content URIs, URLs, emails, IPs, and tokens redacted.")
+            appendLine("Privacy: Device models coarsened; file paths, content URIs, URLs, emails, IPs, and tokens redacted.")
             appendLine("============================================================")
             if (redacted.isEmpty()) {
                 appendLine("No matching error log entries.")

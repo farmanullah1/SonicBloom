@@ -24,6 +24,7 @@ import androidx.core.content.ContextCompat
 import com.example.data.model.AudioTrack
 import com.example.data.model.ErrorLogEntry
 import com.example.data.model.ErrorLogExportFormat
+import com.example.ui.util.PendingMediaStoreWriteAction
 import com.example.ui.viewmodel.SonicBloomViewModel
 
 @Stable
@@ -42,7 +43,12 @@ internal class SonicBloomLaunchers(
     val launchJsonBackupImport: () -> Unit,
     val launchLrcExport: (String, String) -> Unit,
     val launchErrorLogExport: (List<ErrorLogEntry>, ErrorLogExportFormat) -> Unit,
-    val launchMediaStoreDelete: (IntentSender, Int) -> Unit
+    val launchMediaStoreDelete: (IntentSender, Int) -> Unit,
+    val launchAutoEqImport: () -> Unit = {},
+    val launchMediaStoreWrite: (IntentSender, PendingMediaStoreWriteAction) -> Unit = { _, _ -> },
+    val launchSidecarLrcFolderPicker: (AudioTrack, String) -> Unit = { _, _ -> },
+    val launchThemePresetExport: () -> Unit = {},
+    val launchThemePresetImport: () -> Unit = {}
 )
 
 @Composable
@@ -53,11 +59,13 @@ internal fun rememberSonicBloomLaunchers(
 ): SonicBloomLaunchers {
     var pendingExportPayload by remember { mutableStateOf<Pair<String, List<AudioTrack>>?>(null) }
     var pendingLyricsExportPayload by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingSidecarLrcPayload by remember { mutableStateOf<Pair<AudioTrack, String>?>(null) }
     var pendingErrorLogExportPayload by remember {
         mutableStateOf<Pair<List<ErrorLogEntry>, ErrorLogExportFormat>?>(null)
     }
     var pendingCustomArtTracks by remember { mutableStateOf<List<AudioTrack>>(emptyList()) }
     var pendingMediaStoreDeleteCount by remember { mutableIntStateOf(0) }
+    var pendingMediaStoreWriteAction by remember { mutableStateOf<PendingMediaStoreWriteAction?>(null) }
 
     val audioPermission = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -208,6 +216,55 @@ internal fun rememberSonicBloomLaunchers(
         }
     )
 
+    val autoEqImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = { uri ->
+            if (uri != null) {
+                viewModel.importAutoEqProfile(uri)
+            }
+        }
+    )
+
+    val mediaStoreWriteLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+        onResult = { result ->
+            val pendingAction = pendingMediaStoreWriteAction
+            pendingMediaStoreWriteAction = null
+            if (result.resultCode == Activity.RESULT_OK && pendingAction != null) {
+                viewModel.executePendingMediaStoreWrite(pendingAction)
+            }
+        }
+    )
+
+    val sidecarLrcTreeLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+        onResult = { treeUri ->
+            val payload = pendingSidecarLrcPayload
+            pendingSidecarLrcPayload = null
+            if (treeUri != null && payload != null) {
+                viewModel.saveSidecarLrcIntoFolder(treeUri, payload.first, payload.second)
+            }
+        }
+    )
+
+    val themePresetExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+        onResult = { uri ->
+            if (uri != null) {
+                viewModel.exportThemePresetJson(uri, "SonicBloom Studio Theme")
+            }
+        }
+    )
+
+    val themePresetImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = { uri ->
+            if (uri != null) {
+                viewModel.importThemePresetJson(uri)
+            }
+        }
+    )
+
     return remember(context, viewModel, audioPermission) {
         SonicBloomLaunchers(
             audioPermission = audioPermission,
@@ -327,6 +384,42 @@ internal fun rememberSonicBloomLaunchers(
                     pendingMediaStoreDeleteCount = 0
                     viewModel.reportUiMessage("Could not launch system confirmation dialog.", isError = true)
                 }
+            },
+            launchAutoEqImport = {
+                runCatching { autoEqImportLauncher.launch(arrayOf("text/plain", "*/*")) }
+                    .onFailure {
+                        viewModel.reportUiMessage("No file picker available to import AutoEq profiles.", isError = true)
+                    }
+            },
+            launchMediaStoreWrite = { intentSender, action ->
+                pendingMediaStoreWriteAction = action
+                runCatching {
+                    mediaStoreWriteLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
+                }.onFailure {
+                    pendingMediaStoreWriteAction = null
+                    viewModel.reportUiMessage("Could not launch file write approval dialog.", isError = true)
+                }
+            },
+            launchSidecarLrcFolderPicker = { track, rawLrc ->
+                pendingSidecarLrcPayload = track to rawLrc
+                runCatching {
+                    sidecarLrcTreeLauncher.launch(null)
+                }.onFailure {
+                    pendingSidecarLrcPayload = null
+                    viewModel.reportUiMessage("No folder picker available to save sidecar .lrc.", isError = true)
+                }
+            },
+            launchThemePresetExport = {
+                runCatching { themePresetExportLauncher.launch("sonicbloom_theme_preset.json") }
+                    .onFailure {
+                        viewModel.reportUiMessage("Could not open theme preset export dialog.", isError = true)
+                    }
+            },
+            launchThemePresetImport = {
+                runCatching { themePresetImportLauncher.launch(arrayOf("application/json", "*/*")) }
+                    .onFailure {
+                        viewModel.reportUiMessage("Could not open theme preset file picker.", isError = true)
+                    }
             }
         )
     }

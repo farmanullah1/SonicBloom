@@ -13,9 +13,8 @@ import com.example.data.model.EqualizerState
 import com.example.data.model.ErrorLogEntry
 import com.example.data.model.ErrorLogExportFormat
 import com.example.data.model.GlobalSearchResults
-import com.example.data.model.TrackBookmark
-import com.example.data.model.TrackLyrics
-import com.example.playback.PlaybackUiState
+import com.example.data.model.withAnnotation
+import com.example.playback.PlaybackHeaderState
 import com.example.ui.components.AddToPlaylistDialog
 import com.example.ui.components.BatchTagEditorDialog
 import com.example.ui.components.DuplicateTracksSheet
@@ -48,13 +47,11 @@ internal fun SonicBloomModalHost(
     viewModel: SonicBloomViewModel,
     navController: NavHostController,
     libraryState: LibraryUiState,
-    playbackState: PlaybackUiState,
+    playbackHeaderState: PlaybackHeaderState,
     equalizerState: EqualizerState,
     selectedTrackIds: Set<String>,
-    currentTrackLyrics: TrackLyrics?,
     globalSearchQuery: String,
     globalSearchResults: GlobalSearchResults,
-    currentTrackBookmarks: List<TrackBookmark>,
     duplicateGroups: List<DuplicateGroup>,
     sheetTrack: AudioTrack?,
     sheetPlaylistId: Long?,
@@ -111,12 +108,14 @@ internal fun SonicBloomModalHost(
     onShareErrorLogs: (List<ErrorLogEntry>, ErrorLogExportFormat) -> Unit = { _, _ -> },
     onExportErrorLogs: (List<ErrorLogEntry>, ErrorLogExportFormat) -> Unit = { _, _ -> },
     onCopyErrorLogs: (List<ErrorLogEntry>) -> Unit = {},
-    onDeleteDuplicateTracks: (List<AudioTrack>) -> Unit = {}
+    onDeleteDuplicateTracks: (List<AudioTrack>) -> Unit = {},
+    onLaunchAutoEqImport: () -> Unit = {},
+    onLaunchMediaStoreWrite: (android.content.IntentSender, com.example.ui.util.PendingMediaStoreWriteAction) -> Unit = { _, _ -> },
+    onLaunchSidecarLrcFolderPicker: (AudioTrack, String) -> Unit = { _, _ -> },
+    onReplayAudioTour: (() -> Unit)? = null,
+    onLaunchThemePresetExport: () -> Unit = {},
+    onLaunchThemePresetImport: () -> Unit = {}
 ) {
-    val allErrorLogs by viewModel.errorLogs.collectAsStateWithLifecycle()
-    val filteredErrorLogs by viewModel.filteredErrorLogs.collectAsStateWithLifecycle()
-    val errorLogFilter by viewModel.errorLogFilter.collectAsStateWithLifecycle()
-    val unresolvedErrorCount by viewModel.unresolvedErrorCount.collectAsStateWithLifecycle()
     sheetTrack?.let { track ->
         TrackOptionsBottomSheet(
             track = track,
@@ -174,6 +173,11 @@ internal fun SonicBloomModalHost(
                 onDismiss = onDismissBatchTagPool,
                 onApply = { artist, album, genre, year ->
                     viewModel.saveBatchMetadataOverrides(pool, artist, album, genre, year)
+                },
+                onWriteToFiles = { artist, album, genre, year ->
+                    viewModel.writeBatchTagsToAudioFiles(pool, artist, album, genre, year) { pi, action ->
+                        onLaunchMediaStoreWrite(pi.intentSender, action)
+                    }
                 }
             )
         }
@@ -190,7 +194,9 @@ internal fun SonicBloomModalHost(
     }
 
     detailsTrack?.let { track ->
-        val latestTrack = libraryState.allTracks.find { it.id == track.id } ?: track
+        val trackAnnotations by viewModel.trackAnnotations.collectAsStateWithLifecycle()
+        val baseTrack = libraryState.allTracks.find { it.id == track.id } ?: track
+        val latestTrack = baseTrack.withAnnotation(trackAnnotations[baseTrack.id])
         TrackDetailsDialog(
             track = latestTrack,
             onDismiss = onDismissDetails,
@@ -213,11 +219,42 @@ internal fun SonicBloomModalHost(
             onChooseCustomArt = { onChooseCustomArt(latestTrack) },
             onResetCustomArt = { viewModel.clearCustomArtwork(latestTrack.id) },
             onSetRating = { rating -> viewModel.setTrackRating(latestTrack.id, rating) },
-            onSetMoodTags = { tags -> viewModel.setTrackMoodTags(latestTrack.id, tags) }
+            onSetMoodTags = { tags -> viewModel.setTrackMoodTags(latestTrack.id, tags) },
+            onWriteTagsToFile = { newTitle, newArtist, newAlbum, newGenre, newYear ->
+                viewModel.writeTrackTagsToAudioFile(
+                    track = latestTrack,
+                    title = newTitle,
+                    artist = newArtist,
+                    album = newAlbum,
+                    genre = newGenre,
+                    year = newYear,
+                    embedCustomArt = false
+                ) { pi, action ->
+                    onLaunchMediaStoreWrite(pi.intentSender, action)
+                }
+            },
+            onWriteTagsAndArtToFile = { newTitle, newArtist, newAlbum, newGenre, newYear, embedArt ->
+                viewModel.writeTrackTagsToAudioFile(
+                    track = latestTrack,
+                    title = newTitle,
+                    artist = newArtist,
+                    album = newAlbum,
+                    genre = newGenre,
+                    year = newYear,
+                    embedCustomArt = embedArt
+                ) { pi, action ->
+                    onLaunchMediaStoreWrite(pi.intentSender, action)
+                }
+            },
+            onScanReplayGain = {
+                viewModel.scanSingleTrackReplayGain(latestTrack, embedTag = true)
+            }
         )
     }
 
     if (showSettingsSheet) {
+        val unresolvedErrorCount by viewModel.unresolvedErrorCount.collectAsStateWithLifecycle()
+        val replayGainScanState by viewModel.replayGainScanState.collectAsStateWithLifecycle()
         StudioSettingsSheet(
             libraryState = libraryState,
             onDismiss = onDismissSettings,
@@ -234,7 +271,7 @@ internal fun SonicBloomModalHost(
             onMaterialYouChange = viewModel::setUseMaterialYou,
             onAccentPresetChange = viewModel::setStudioAccentPreset,
             onBluetoothAutoPlayChange = viewModel::setBluetoothAutoPlayEnabled,
-            infiniteRadioEnabled = playbackState.infiniteRadioEnabled,
+            infiniteRadioEnabled = playbackHeaderState.infiniteRadioEnabled,
             onInfiniteRadioChange = viewModel::setInfiniteRadioEnabled,
             onShakeToSkipChange = viewModel::setShakeToSkipEnabled,
             duplicateGroupCount = duplicateGroups.size,
@@ -251,11 +288,51 @@ internal fun SonicBloomModalHost(
             unresolvedErrorCount = unresolvedErrorCount,
             onOpenErrorLog = onOpenErrorLog,
             onImportAudioFolder = onLaunchImportFolder,
-            onReplayGainAlbumModeChange = viewModel::setReplayGainAlbumMode
+            onReplayGainAlbumModeChange = viewModel::setReplayGainAlbumMode,
+            onAutoSyncSidecarLrcChange = viewModel::setAutoSyncSidecarLrc,
+            onAmbientGlowIntensityChange = viewModel::setAmbientGlowIntensity,
+            onBtAutoSwitchToastChange = viewModel::setBtAutoSwitchToastEnabled,
+            replayGainScanState = replayGainScanState,
+            onStartReplayGainScan = { embedTags ->
+                viewModel.startReplayGainScan(libraryState.allTracks, embedTags)
+            },
+            onCancelReplayGainScan = viewModel::cancelReplayGainScan,
+            onReplayAudioTour = onReplayAudioTour,
+            onAmoledBlackChange = viewModel::setAmoledBlackEnabled,
+            onHighContrastChange = viewModel::setHighContrastEnabled,
+            onFontPresetChange = viewModel::setAppFontPreset,
+            onUiTextScaleChange = viewModel::setUiTextScale,
+            onLyricsFontScaleChange = viewModel::setLyricsFontScale,
+            onLyricsAlignmentChange = viewModel::setLyricsAlignment,
+            onLyricsLineSpacingChange = viewModel::setLyricsLineSpacingScale,
+            onLyricsFadeInactiveChange = viewModel::setLyricsFadeInactiveLines,
+            onSeekBarStyleChange = viewModel::setSeekBarStyle,
+            onVisualizerStyleChange = viewModel::setVisualizerStyle,
+            onMiniPlayerStyleChange = viewModel::setMiniPlayerStyle,
+            onMiniPlayerShowProgressChange = viewModel::setMiniPlayerShowProgress,
+            onMiniPlayerShowFavoriteChange = viewModel::setMiniPlayerShowFavorite,
+            onHomeCardDensityChange = viewModel::setHomeCardDensity,
+            onNavLabelModeChange = viewModel::setBottomNavLabelMode,
+            onNavTabsConfigChange = viewModel::setBottomNavTabsConfig,
+            onSeekBackSecondsChange = viewModel::setSeekBackSeconds,
+            onSeekForwardSecondsChange = viewModel::setSeekForwardSeconds,
+            onMiniPlayerSwipeActionChange = viewModel::setMiniPlayerSwipeAction,
+            onArtworkSwipeEnabledChange = viewModel::setNowPlayingArtworkSwipeEnabled,
+            onDoubleTapSeekEnabledChange = viewModel::setNowPlayingDoubleTapSeekEnabled,
+            onApplyThemePreset = viewModel::applyThemePreset,
+            onSaveCustomThemePreset = viewModel::saveCurrentThemePreset,
+            onDeleteCustomThemePreset = viewModel::deleteCustomThemePreset,
+            onExportThemePresetJson = onLaunchThemePresetExport,
+            onImportThemePresetJson = onLaunchThemePresetImport,
+            onResetCustomizations = viewModel::resetCustomizationsToDefaults
         )
     }
 
     if (showErrorLogSheet) {
+        val allErrorLogs by viewModel.errorLogs.collectAsStateWithLifecycle()
+        val filteredErrorLogs by viewModel.filteredErrorLogs.collectAsStateWithLifecycle()
+        val errorLogFilter by viewModel.errorLogFilter.collectAsStateWithLifecycle()
+        val unresolvedErrorCount by viewModel.unresolvedErrorCount.collectAsStateWithLifecycle()
         ErrorLogSheet(
             allLogsCount = allErrorLogs.size,
             filteredLogs = filteredErrorLogs,
@@ -287,11 +364,11 @@ internal fun SonicBloomModalHost(
             onBandLevelChange = viewModel::setEqBandLevel,
             onBassBoostChange = viewModel::setBassBoost,
             onVirtualizerChange = viewModel::setVirtualizerStrength,
-            stereoBalance = playbackState.stereoBalance,
+            stereoBalance = playbackHeaderState.stereoBalance,
             onStereoBalanceChange = viewModel::setStereoBalance,
-            preampGainDb = playbackState.preampGainDb,
+            preampGainDb = playbackHeaderState.preampGainDb,
             onPreampGainChange = viewModel::setPreampGainDb,
-            monoDownmixEnabled = playbackState.monoDownmixEnabled,
+            monoDownmixEnabled = playbackHeaderState.monoDownmixEnabled,
             onMonoDownmixChange = viewModel::setMonoDownmixEnabled,
             onSaveCustomPreset = viewModel::saveCustomEqPreset,
             onDeleteCustomPreset = viewModel::deleteCustomEqPreset,
@@ -300,13 +377,19 @@ internal fun SonicBloomModalHost(
             onStereoWidthChange = viewModel::setStereoWidth,
             onSelectOutputRoute = viewModel::selectOutputProfileRoute,
             onAutoSwitchOutputChange = viewModel::setAutoSwitchDeviceEq,
-            onSaveCurrentProfileForRoute = viewModel::saveCurrentProfileForRoute
+            onSaveCurrentProfileForRoute = viewModel::saveCurrentProfileForRoute,
+            onImportAutoEqProfile = onLaunchAutoEqImport,
+            onSelectAutoEqProfile = viewModel::selectAutoEqProfile,
+            onDeleteAutoEqProfile = viewModel::deleteAutoEqProfile,
+            onBindAutoEqToRoute = viewModel::bindAutoEqProfileToRoute,
+            onBindAutoEqToBluetoothDevice = viewModel::bindAutoEqProfileToBluetoothDevice,
+            onRemoveBluetoothDeviceBinding = viewModel::removeBluetoothDeviceBinding
         )
     }
 
     if (showSleepTimer) {
         SleepTimerDialog(
-            sleepTimer = playbackState.sleepTimer,
+            sleepTimer = playbackHeaderState.sleepTimer,
             onDismiss = onDismissSleepTimer,
             onSelectMinutes = viewModel::startSleepTimerMinutes,
             onSelectEndOfTrack = viewModel::startSleepAfterCurrentTrack,
@@ -318,21 +401,22 @@ internal fun SonicBloomModalHost(
 
     if (showSpeedDialog) {
         PlaybackSpeedDialog(
-            currentSpeed = playbackState.playbackSpeed,
+            currentSpeed = playbackHeaderState.playbackSpeed,
             onDismiss = onDismissSpeedDialog,
             onSelectSpeed = viewModel::setPlaybackSpeed,
-            currentPitch = playbackState.playbackPitch,
-            skipSilenceEnabled = playbackState.skipSilenceEnabled,
+            currentPitch = playbackHeaderState.playbackPitch,
+            skipSilenceEnabled = playbackHeaderState.skipSilenceEnabled,
             onSelectPitch = viewModel::setPlaybackPitch,
             onToggleSkipSilence = viewModel::setSkipSilenceEnabled
         )
     }
 
     if (showQueueSheet) {
+        val queueSnapshots by viewModel.queueSnapshots.collectAsStateWithLifecycle()
         QueueBottomSheet(
-            queue = playbackState.queue,
-            currentIndex = playbackState.currentIndex,
-            isPlaying = playbackState.isPlaying,
+            queue = playbackHeaderState.queue,
+            currentIndex = playbackHeaderState.currentIndex,
+            isPlaying = playbackHeaderState.isPlaying,
             onDismiss = onDismissQueueSheet,
             onJumpToIndex = viewModel::jumpToQueueIndex,
             onMoveItem = viewModel::moveQueueItem,
@@ -340,16 +424,20 @@ internal fun SonicBloomModalHost(
             onClearQueue = viewModel::clearQueue,
             onSaveQueueAsPlaylist = viewModel::saveCurrentQueueAsPlaylist,
             isDuplicatePlaylistName = { name -> viewModel.isPlaylistNameDuplicate(name) },
-            infiniteRadioEnabled = playbackState.infiniteRadioEnabled,
+            infiniteRadioEnabled = playbackHeaderState.infiniteRadioEnabled,
             onToggleInfiniteRadio = viewModel::setInfiniteRadioEnabled,
-            queueHistory = playbackState.queueHistory,
+            queueHistory = playbackHeaderState.queueHistory,
             onJumpToHistoryTrack = viewModel::jumpToHistoryTrack,
             onClearHistory = viewModel::clearQueueHistory,
-            pinnedTrackIds = playbackState.pinnedTrackIds,
+            pinnedTrackIds = playbackHeaderState.pinnedTrackIds,
             onTogglePinTrack = viewModel::togglePinQueueTrack,
             onMoveToPlayNext = viewModel::moveQueueItemToPlayNext,
             onMoveToEnd = viewModel::moveQueueItemToEnd,
-            onClearUnpinned = viewModel::clearUnpinnedQueue
+            onClearUnpinned = viewModel::clearUnpinnedQueue,
+            queueSnapshots = queueSnapshots,
+            onSaveQueueWorkspace = viewModel::saveQueueWorkspace,
+            onRestoreQueueWorkspace = viewModel::restoreQueueWorkspace,
+            onDeleteQueueWorkspace = viewModel::deleteQueueWorkspace
         )
     }
 
@@ -386,9 +474,12 @@ internal fun SonicBloomModalHost(
         )
     }
 
-    if (showBookmarksSheet && playbackState.currentTrack != null) {
+    val activeBookmarkTrack = playbackHeaderState.currentTrack
+    if (showBookmarksSheet && activeBookmarkTrack != null) {
+        val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+        val currentTrackBookmarks by viewModel.currentTrackBookmarks.collectAsStateWithLifecycle()
         TrackBookmarksSheet(
-            trackTitle = playbackState.currentTrack?.title.orEmpty(),
+            trackTitle = activeBookmarkTrack.title,
             currentPositionMs = playbackState.positionMs,
             bookmarks = currentTrackBookmarks,
             onAddBookmark = viewModel::addBookmarkForCurrentTrack,
@@ -428,8 +519,10 @@ internal fun SonicBloomModalHost(
         )
     }
 
-    val activeLyricsTrack = playbackState.currentTrack
+    val activeLyricsTrack = playbackHeaderState.currentTrack
     if (showLyricsStudio && activeLyricsTrack != null) {
+        val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+        val currentTrackLyrics by viewModel.currentTrackLyrics.collectAsStateWithLifecycle()
         val initialRaw = remember(activeLyricsTrack.id, currentTrackLyrics) {
             currentTrackLyrics?.lines?.let { lines ->
                 LyricsSyncCodec.encodeLrc(lines.map { SyncStudioLine(it.text, it.timestampMs) })
@@ -447,6 +540,16 @@ internal fun SonicBloomModalHost(
             },
             onExportLrc = { rawLrc ->
                 onLaunchLrcExport(activeLyricsTrack.title, rawLrc)
+            },
+            onEmbedInFile = { rawLrc, isSynced ->
+                viewModel.embedLyricsInAudioFile(activeLyricsTrack, rawLrc, isSynced) { pi, action ->
+                    onLaunchMediaStoreWrite(pi.intentSender, action)
+                }
+            },
+            onSaveSidecarLrc = { rawLrc, isSynced ->
+                viewModel.saveSidecarLrcForTrack(activeLyricsTrack, rawLrc, isSynced) {
+                    onLaunchSidecarLrcFolderPicker(activeLyricsTrack, rawLrc)
+                }
             },
             onDismiss = onDismissLyricsStudio
         )

@@ -24,10 +24,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DailyListeningStatEntity::class,
         DeviceEqProfileEntity::class,
         ErrorLogEntity::class,
-        SessionQueueEntryEntity::class
+        SessionQueueEntryEntity::class,
+        QueueSnapshotEntity::class,
+        AutoEqProfileEntity::class,
+        BluetoothDeviceEqBindingEntity::class
     ],
-    version = 8,
-    exportSchema = false
+    version = 10,
+    exportSchema = true
 )
 abstract class SonicBloomDatabase : RoomDatabase() {
     abstract fun sonicBloomDao(): SonicBloomDao
@@ -218,6 +221,60 @@ abstract class SonicBloomDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `queue_snapshots` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `trackIdsCsv` TEXT NOT NULL,
+                        `pinnedTrackIdsCsv` TEXT NOT NULL DEFAULT '',
+                        `currentIndex` INTEGER NOT NULL DEFAULT 0,
+                        `trackCount` INTEGER NOT NULL DEFAULT 0,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `autoeq_profiles` (
+                        `name` TEXT NOT NULL,
+                        `sourceFormat` TEXT NOT NULL DEFAULT 'ParametricEQ',
+                        `filtersJson` TEXT NOT NULL,
+                        `preampDb` REAL NOT NULL DEFAULT 0,
+                        `createdAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`name`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        internal val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `device_eq_profiles` ADD COLUMN `autoEqProfileName` TEXT")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `bluetooth_device_eq_bindings` (
+                        `deviceKey` TEXT NOT NULL,
+                        `displayName` TEXT NOT NULL,
+                        `autoEqProfileName` TEXT,
+                        `dspBandLevelsCsv` TEXT NOT NULL,
+                        `preampDb` REAL NOT NULL DEFAULT 0,
+                        `stereoWidth` REAL NOT NULL DEFAULT 1,
+                        `bassBoostStrength` INTEGER NOT NULL DEFAULT 0,
+                        `virtualizerStrength` INTEGER NOT NULL DEFAULT 0,
+                        `monoDownmix` INTEGER NOT NULL DEFAULT 0,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`deviceKey`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): SonicBloomDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -232,9 +289,10 @@ abstract class SonicBloomDatabase : RoomDatabase() {
                         MIGRATION_4_5,
                         MIGRATION_5_6,
                         MIGRATION_6_7,
-                        MIGRATION_7_8
+                        MIGRATION_7_8,
+                        MIGRATION_8_9,
+                        MIGRATION_9_10
                     )
-                    .fallbackToDestructiveMigration(dropAllTables = false)
                     .build()
                     .also { INSTANCE = it }
             }

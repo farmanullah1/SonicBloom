@@ -1,6 +1,6 @@
 package com.example.ui.util
 
-import android.net.Uri
+import androidx.core.net.toUri
 import com.example.data.model.AudioTrack
 import java.net.URLDecoder
 
@@ -165,7 +165,7 @@ object M3uPlaylistCodec {
         val decoded = runCatching { URLDecoder.decode(rawLocation, "UTF-8") }.getOrDefault(rawLocation)
         val normalizedSlashes = decoded.replace('\\', '/')
         val lastSegment = normalizedSlashes.substringAfterLast('/')
-        val fromUri = runCatching { Uri.parse(rawLocation).lastPathSegment }.getOrNull()
+        val fromUri = runCatching { rawLocation.toUri().lastPathSegment }.getOrNull()
         return (fromUri ?: lastSegment).substringAfterLast(':').trim()
     }
 

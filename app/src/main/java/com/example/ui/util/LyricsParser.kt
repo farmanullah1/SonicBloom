@@ -83,14 +83,23 @@ object LyricsParser {
     }
 
     /**
-     * Best-effort lightweight ID3v2 USLT (unsynchronized lyrics) frame extractor
-     * from the header region of local MP3 audio streams.
+     * Best-effort lightweight embedded lyrics extractor supporting MP3 ID3v2 USLT frames
+     * and FLAC VORBIS_COMMENT LYRICS / UNSYNCEDLYRICS fields.
      */
     fun extractEmbeddedId3Lyrics(context: Context, uri: Uri): String? {
         return runCatching {
             context.contentResolver.openInputStream(uri)?.use { stream ->
                 val header = ByteArray(10)
-                if (stream.read(header) < 10) return null
+                val headerRead = stream.read(header)
+                if (headerRead < 4) return null
+                if (header[0] == 'f'.code.toByte() &&
+                    header[1] == 'L'.code.toByte() &&
+                    header[2] == 'a'.code.toByte() &&
+                    header[3] == 'C'.code.toByte()
+                ) {
+                    return extractFlacVorbisLyrics(stream, header, headerRead)
+                }
+                if (headerRead < 10) return null
                 if (header[0] != 'I'.code.toByte() || header[1] != 'D'.code.toByte() || header[2] != '3'.code.toByte()) {
                     return null
                 }
@@ -135,6 +144,81 @@ object LyricsParser {
                 null
             }
         }.getOrNull()
+    }
+
+    private fun extractFlacVorbisLyrics(
+        stream: java.io.InputStream,
+        initialBytes: ByteArray,
+        initialCount: Int
+    ): String? {
+        val maxRead = 512 * 1024
+        val buf = ByteArray(maxRead)
+        System.arraycopy(initialBytes, 0, buf, 0, initialCount)
+        var total = initialCount
+        while (total < maxRead) {
+            val read = stream.read(buf, total, maxRead - total)
+            if (read <= 0) break
+            total += read
+        }
+        var pos = 4
+        while (pos + 4 <= total) {
+            val b0 = buf[pos].toInt() and 0xFF
+            val isLast = (b0 and 0x80) != 0
+            val blockType = b0 and 0x7F
+            val len = ((buf[pos + 1].toInt() and 0xFF) shl 16) or
+                ((buf[pos + 2].toInt() and 0xFF) shl 8) or
+                (buf[pos + 3].toInt() and 0xFF)
+            val dataStart = pos + 4
+            if (len < 0 || dataStart + len > total) break
+            if (blockType == 4) {
+                parseVorbisCommentLyrics(buf, dataStart, len)?.let { return it }
+            }
+            pos = dataStart + len
+            if (isLast) break
+        }
+        return null
+    }
+
+    private fun parseVorbisCommentLyrics(data: ByteArray, offset: Int, length: Int): String? {
+        var pos = offset
+        val end = offset + length
+        if (pos + 4 > end) return null
+        val vendorLen = readLeInt(data, pos)
+        pos += 4
+        if (vendorLen < 0 || pos + vendorLen + 4 > end) return null
+        pos += vendorLen
+        val count = readLeInt(data, pos)
+        pos += 4
+        var fallbackUnsynced: String? = null
+        for (i in 0 until count.coerceIn(0, 2048)) {
+            if (pos + 4 > end) break
+            val itemLen = readLeInt(data, pos)
+            pos += 4
+            if (itemLen < 0 || pos + itemLen > end) break
+            val comment = String(data, pos, itemLen, Charsets.UTF_8)
+            pos += itemLen
+            val eqIdx = comment.indexOf('=')
+            if (eqIdx > 0) {
+                val key = comment.substring(0, eqIdx).trim()
+                val value = comment.substring(eqIdx + 1).trim()
+                if (value.isNotEmpty()) {
+                    if (key.equals("LYRICS", ignoreCase = true) || key.equals("SYNCEDLYRICS", ignoreCase = true)) {
+                        return value
+                    }
+                    if (key.equals("UNSYNCEDLYRICS", ignoreCase = true) && fallbackUnsynced == null) {
+                        fallbackUnsynced = value
+                    }
+                }
+            }
+        }
+        return fallbackUnsynced
+    }
+
+    private fun readLeInt(data: ByteArray, offset: Int): Int {
+        return (data[offset].toInt() and 0xFF) or
+            ((data[offset + 1].toInt() and 0xFF) shl 8) or
+            ((data[offset + 2].toInt() and 0xFF) shl 16) or
+            ((data[offset + 3].toInt() and 0xFF) shl 24)
     }
 
     private fun decodeUsltFrame(data: ByteArray, offset: Int, length: Int): String? {

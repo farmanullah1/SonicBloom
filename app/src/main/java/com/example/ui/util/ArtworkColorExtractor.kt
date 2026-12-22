@@ -3,9 +3,9 @@ package com.example.ui.util
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.net.Uri
 import android.util.LruCache
 import androidx.compose.ui.graphics.Color
+import androidx.core.net.toUri
 import com.example.data.model.DynamicTrackColors
 import com.example.data.model.ErrorSeverity
 import com.example.diagnostics.AppErrorLogger
@@ -61,7 +61,7 @@ object ArtworkColorExtractor {
             if (artUriString.startsWith("/")) {
                 BitmapFactory.decodeFile(artUriString, boundsOptions)
             } else {
-                val uri = Uri.parse(artUriString)
+                val uri = artUriString.toUri()
                 if (uri.scheme == "file" && uri.path != null) {
                     BitmapFactory.decodeFile(uri.path, boundsOptions)
                 } else {
@@ -82,7 +82,7 @@ object ArtworkColorExtractor {
             if (artUriString.startsWith("/")) {
                 BitmapFactory.decodeFile(artUriString, decodeOptions)
             } else {
-                val uri = Uri.parse(artUriString)
+                val uri = artUriString.toUri()
                 val filePath = uri.path
                 if (uri.scheme == "file" && filePath != null) {
                     BitmapFactory.decodeFile(File(filePath).absolutePath, decodeOptions)

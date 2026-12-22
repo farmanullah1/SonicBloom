@@ -148,6 +148,7 @@ data class DeviceEqProfileEntity(
     val bassBoostStrength: Int = 0,
     val virtualizerStrength: Int = 0,
     val monoDownmix: Boolean = false,
+    val autoEqProfileName: String? = null,
     val updatedAt: Long = System.currentTimeMillis()
 )
 
@@ -185,3 +186,39 @@ data class SessionQueueEntryEntity(
     val position: Int,
     val trackId: String
 )
+
+@Entity(tableName = "queue_snapshots")
+data class QueueSnapshotEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val trackIdsCsv: String,
+    val pinnedTrackIdsCsv: String = "",
+    val currentIndex: Int = 0,
+    val trackCount: Int = 0,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "autoeq_profiles")
+data class AutoEqProfileEntity(
+    @PrimaryKey val name: String,
+    val sourceFormat: String = "ParametricEQ",
+    val filtersJson: String,
+    val preampDb: Float = 0f,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "bluetooth_device_eq_bindings")
+data class BluetoothDeviceEqBindingEntity(
+    @PrimaryKey val deviceKey: String,
+    val displayName: String,
+    val autoEqProfileName: String? = null,
+    val dspBandLevelsCsv: String,
+    val preampDb: Float = 0f,
+    val stereoWidth: Float = 1.0f,
+    val bassBoostStrength: Int = 0,
+    val virtualizerStrength: Int = 0,
+    val monoDownmix: Boolean = false,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+

@@ -1,9 +1,11 @@
 package com.example.data.model
 
 import androidx.annotation.Keep
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import kotlinx.serialization.Serializable
 
+@Immutable
 data class AudioTrack(
     val id: String,
     val contentUri: String,
@@ -87,6 +89,7 @@ data class AudioTrack(
         }
 }
 
+@Immutable
 data class AlbumSummary(
     val key: String,
     val title: String,
@@ -97,6 +100,7 @@ data class AlbumSummary(
     val year: Int = 0
 )
 
+@Immutable
 data class ArtistSummary(
     val name: String,
     val trackCount: Int,
@@ -104,12 +108,14 @@ data class ArtistSummary(
     val coverArtUri: String?
 )
 
+@Immutable
 data class FolderSummary(
     val name: String,
     val trackCount: Int,
     val totalDurationMs: Long
 )
 
+@Immutable
 data class GenreSummary(
     val name: String,
     val trackCount: Int,
@@ -117,30 +123,35 @@ data class GenreSummary(
     val coverArtUri: String?
 )
 
+@Immutable
 data class FormatStat(
     val format: String,
     val trackCount: Int,
     val fraction: Float
 )
 
+@Immutable
 data class ArtistPlayStat(
     val artist: String,
     val totalPlays: Int,
     val trackCount: Int
 )
 
+@Immutable
 data class ListeningHeatmapDay(
     val epochDay: Long,
     val playCount: Int,
     val listeningMs: Long
 )
 
+@Immutable
 data class WeeklyListeningBar(
     val dayLabel: String,
     val epochDay: Long,
     val minutes: Int
 )
 
+@Immutable
 data class ListeningInsights(
     val totalPlays: Int = 0,
     val totalListeningMs: Long = 0L,
@@ -154,6 +165,7 @@ data class ListeningInsights(
     val weeklyBars: List<WeeklyListeningBar> = emptyList()
 )
 
+@Immutable
 data class PlaylistInfo(
     val id: Long,
     val name: String,
@@ -221,6 +233,7 @@ enum class ArtworkStageMode(val label: String) {
     SPECTRUM("Spectrum")
 }
 
+@Immutable
 data class TrackBookmark(
     val id: Long,
     val trackId: String,
@@ -229,18 +242,21 @@ data class TrackBookmark(
     val createdAt: Long
 )
 
+@Immutable
 data class AudioMeterSnapshot(
     val leftLevel: Float = 0f,
     val rightLevel: Float = 0f,
     val spectrumBands: List<Float> = List(16) { 0f }
 )
 
+@Immutable
 data class DuplicateGroup(
     val key: String,
     val reason: String,
     val tracks: List<AudioTrack>
 )
 
+@Immutable
 data class GlobalSearchResults(
     val query: String = "",
     val tracks: List<AudioTrack> = emptyList(),
@@ -253,11 +269,13 @@ data class GlobalSearchResults(
         get() = tracks.isEmpty() && albums.isEmpty() && artists.isEmpty() && genres.isEmpty() && playlists.isEmpty()
 }
 
+@Immutable
 data class LyricsLine(
     val timestampMs: Long?,
     val text: String
 )
 
+@Immutable
 data class TrackLyrics(
     val trackId: String,
     val lines: List<LyricsLine>,
@@ -266,11 +284,13 @@ data class TrackLyrics(
     val offsetMs: Int = 0
 )
 
+@Immutable
 data class DynamicTrackColors(
     val accentColor: Color? = null,
     val surfaceTint: Color? = null
 )
 
+@Immutable
 data class WaveformData(
     val trackId: String = "",
     val amplitudes: List<Float> = emptyList(),
@@ -296,11 +316,13 @@ enum class AudioOutputRoute(val displayName: String) {
     BLUETOOTH("Bluetooth")
 }
 
+@Immutable
 data class DeviceRouteInfo(
     val route: AudioOutputRoute = AudioOutputRoute.SPEAKER,
     val deviceLabel: String = "Phone Speaker"
 )
 
+@Immutable
 data class DeviceEqProfile(
     val route: AudioOutputRoute,
     val dspBandLevelsMb: List<Int> = List(10) { 0 },
@@ -308,8 +330,28 @@ data class DeviceEqProfile(
     val stereoWidth: Float = 1.0f,
     val bassBoostStrength: Int = 0,
     val virtualizerStrength: Int = 0,
-    val monoDownmix: Boolean = false
+    val monoDownmix: Boolean = false,
+    val autoEqProfileName: String? = null
 )
+
+@Immutable
+data class BluetoothDeviceEqBinding(
+    val deviceKey: String,
+    val displayName: String,
+    val autoEqProfileName: String? = null,
+    val dspBandLevelsMb: List<Int> = List(10) { 0 },
+    val preampDb: Float = 0f,
+    val stereoWidth: Float = 1.0f,
+    val bassBoostStrength: Int = 0,
+    val virtualizerStrength: Int = 0,
+    val monoDownmix: Boolean = false,
+    val updatedAt: Long = 0L
+) {
+    companion object {
+        fun normalizeDeviceKey(rawLabel: String?): String =
+            rawLabel.orEmpty().trim().lowercase().replace(Regex("\\s+"), " ")
+    }
+}
 
 @Keep
 @Serializable
@@ -329,18 +371,21 @@ enum class SmartRuleField(val label: String) {
     MIN_DURATION_MIN("Min Length (min)")
 }
 
+@Immutable
 @Serializable
 data class SmartPlaylistRule(
     val field: SmartRuleField,
     val value: String = ""
 )
 
+@Immutable
 @Serializable
 data class SmartPlaylistRuleSet(
     val matchAll: Boolean = true,
     val rules: List<SmartPlaylistRule> = emptyList()
 )
 
+@Immutable
 data class CustomSmartPlaylist(
     val id: Long,
     val name: String,
@@ -349,6 +394,7 @@ data class CustomSmartPlaylist(
     val coverArtUri: String?
 )
 
+@Immutable
 data class FolderTreeNode(
     val name: String,
     val fullPath: String,
@@ -368,6 +414,7 @@ enum class HomeSectionKey(val displayName: String) {
     FOLDERS("Audio Folders")
 }
 
+@Immutable
 @Serializable
 data class HomeSectionConfig(
     val key: String,
@@ -378,6 +425,7 @@ fun defaultHomeLayout(): List<HomeSectionConfig> = HomeSectionKey.entries.map {
     HomeSectionConfig(key = it.name, visible = true)
 }
 
+@Immutable
 data class CustomEqPreset(
     val name: String,
     val bandLevelsMb: List<Int>,
@@ -385,12 +433,76 @@ data class CustomEqPreset(
     val virtualizerStrength: Int
 )
 
+@Immutable
 data class EqualizerBandUi(
     val index: Int,
     val centerFreqHz: Int,
     val levelMb: Int
 )
 
+@Keep
+@Serializable
+enum class AutoEqFilterType {
+    PEAKING,
+    LOW_SHELF,
+    HIGH_SHELF
+}
+
+@Immutable
+@Serializable
+data class AutoEqFilterSpec(
+    val enabled: Boolean = true,
+    val type: AutoEqFilterType = AutoEqFilterType.PEAKING,
+    val freqHz: Float,
+    val gainDb: Float,
+    val q: Float = 1.41f
+)
+
+@Immutable
+data class AutoEqProfile(
+    val name: String,
+    val sourceFormat: String = "ParametricEQ",
+    val preampDb: Float = 0f,
+    val filters: List<AutoEqFilterSpec> = emptyList()
+)
+
+@Immutable
+data class AutoEqProfileSummary(
+    val name: String,
+    val preampDb: Float,
+    val filterCount: Int
+)
+
+@Immutable
+data class TrackAnnotation(
+    val trackId: String,
+    val rating: Int = 0,
+    val moodTags: List<String> = emptyList(),
+    val resumePositionMs: Long = 0L,
+    val updatedAt: Long = 0L
+)
+
+fun AudioTrack.withAnnotation(annotation: TrackAnnotation?): AudioTrack {
+    if (annotation == null) return this
+    return copy(
+        rating = annotation.rating.coerceIn(0, 5),
+        moodTags = annotation.moodTags,
+        resumePositionMs = annotation.resumePositionMs.coerceAtLeast(0L)
+    )
+}
+
+@Immutable
+data class QueueSnapshotSummary(
+    val id: Long,
+    val name: String,
+    val trackIds: List<String>,
+    val pinnedTrackIds: Set<String> = emptySet(),
+    val currentIndex: Int = 0,
+    val trackCount: Int = trackIds.size,
+    val updatedAt: Long = 0L
+)
+
+@Immutable
 data class EqualizerState(
     val isAvailable: Boolean = false,
     val isEnabled: Boolean = false,
@@ -407,9 +519,16 @@ data class EqualizerState(
     val virtualizerStrength: Int = 0,
     val normalizationAvailable: Boolean = true,
     val customPresets: List<String> = emptyList(),
+    val autoEqProfiles: List<AutoEqProfileSummary> = emptyList(),
+    val activeAutoEqProfileName: String? = null,
+    val autoEqPreampDb: Float = 0f,
+    val activeOutputDeviceLabel: String = AudioOutputRoute.SPEAKER.displayName,
+    val routeAutoEqBindings: Map<AudioOutputRoute, String> = emptyMap(),
+    val bluetoothEqBindings: List<BluetoothDeviceEqBinding> = emptyList(),
     val statusMessage: String? = null
 )
 
+@Immutable
 data class SleepTimerState(
     val remainingMs: Long = 0L,
     val stopAfterCurrentTrack: Boolean = false,
@@ -419,3 +538,41 @@ data class SleepTimerState(
     val isActive: Boolean
         get() = remainingMs > 0L || stopAfterCurrentTrack
 }
+
+@Immutable
+data class CrossfadePreviewState(
+    val isActive: Boolean = false,
+    val incomingTrackId: String? = null,
+    val incomingTitle: String = "",
+    val incomingAmplitudes: List<Float> = emptyList(),
+    val progress: Float = 0f,
+    val remainingMs: Long = 0L
+)
+
+@Immutable
+data class ReplayGainScanState(
+    val isScanning: Boolean = false,
+    val scannedCount: Int = 0,
+    val totalCount: Int = 0,
+    val currentTrackTitle: String = "",
+    val embedTags: Boolean = false,
+    val lastSummary: String? = null
+)
+
+@Immutable
+data class PlaylistUndoSnapshot(
+    val id: Long,
+    val name: String,
+    val createdAt: Long,
+    val orderedTrackIds: List<String>
+)
+
+@Immutable
+data class CustomEqPresetUndoSnapshot(
+    val name: String,
+    val bandLevelsCsv: String,
+    val bassBoostStrength: Int,
+    val virtualizerStrength: Int,
+    val createdAt: Long
+)
+

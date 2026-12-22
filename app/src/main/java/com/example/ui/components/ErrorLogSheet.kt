@@ -62,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -160,7 +161,7 @@ fun ErrorLogSheet(
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = "$allLogsCount total • Offline • Max 500 / 30 days • Redacted",
+                                text = "$allLogsCount total • Offline • Max 500 / 30 days • Redacted on export",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -413,7 +414,7 @@ fun ErrorLogSheet(
                 )
             },
             text = {
-                Text("Choose export format for ${entries.size} entry(s). File paths, URIs, and identifiers stay redacted.")
+                Text("Choose export format for ${entries.size} entry(s). File paths, URIs, device models, and identifiers stay redacted.")
             },
             confirmButton = {
                 TextButton(
@@ -452,7 +453,15 @@ fun ErrorLogSheet(
         AlertDialog(
             onDismissRequest = { showClearAllDialog = false },
             title = { Text(stringResource(R.string.error_log_clear_confirm_title)) },
-            text = { Text(stringResource(R.string.error_log_clear_confirm_body, allLogsCount)) },
+            text = {
+                Text(
+                    pluralStringResource(
+                        R.plurals.error_log_clear_confirm_body,
+                        allLogsCount,
+                        allLogsCount
+                    )
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {

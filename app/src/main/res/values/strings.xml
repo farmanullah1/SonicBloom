@@ -41,7 +41,14 @@
     <string name="home_recently_played">Recently Played</string>
     <string name="home_favorites_mix">Favorites Mix</string>
     <string name="home_folders_overview">Audio Folders</string>
-    <string name="home_library_stats">%1$d tracks • %2$d albums</string>
+    <plurals name="home_track_count_short">
+        <item quantity="one">%1$d track</item>
+        <item quantity="other">%1$d tracks</item>
+    </plurals>
+    <plurals name="home_album_count_short">
+        <item quantity="one">%1$d album</item>
+        <item quantity="other">%1$d albums</item>
+    </plurals>
 
     <string name="empty_library_title">No audio tracks found yet</string>
     <string name="empty_library_subtitle">Scan device storage for MP3, FLAC, and M4A files or pick audio files directly.</string>
@@ -78,7 +85,10 @@
     <string name="playlist_lossless_vault">Lossless Studio Vault</string>
     <string name="playlist_unplayed_gems">Unplayed Gems</string>
     <string name="playlist_name_hint">Playlist name</string>
-    <string name="playlist_track_count">%1$d tracks</string>
+    <plurals name="playlist_track_count">
+        <item quantity="one">%1$d track</item>
+        <item quantity="other">%1$d tracks</item>
+    </plurals>
 
     <string name="now_playing_label">NOW PLAYING</string>
     <string name="up_next_label">Up Next</string>
@@ -187,7 +197,10 @@
     <string name="action_choose_artwork">Choose Cover Art</string>
     <string name="action_reset_artwork">Reset Cover Art</string>
     <string name="action_batch_edit_tags">Batch Edit Tags</string>
-    <string name="batch_edit_tags_title">Edit Tags (%1$d tracks)</string>
+    <plurals name="batch_edit_tags_title">
+        <item quantity="one">Edit Tags (%1$d track)</item>
+        <item quantity="other">Edit Tags (%1$d tracks)</item>
+    </plurals>
     <string name="duplicates_title">Duplicate Track Finder</string>
     <string name="duplicates_empty_title">No duplicate tracks found</string>
     <string name="duplicates_empty_subtitle">Your audio folders have no matching duplicate copies.</string>
@@ -263,7 +276,10 @@
 
     <string name="settings_diagnostics_title">Diagnostics &amp; Error Log</string>
     <string name="settings_diagnostics_subtitle_empty">No unresolved issues logged</string>
-    <string name="settings_diagnostics_subtitle_count">%1$d unresolved log(s) • Offline privacy-safe</string>
+    <plurals name="settings_diagnostics_subtitle_count">
+        <item quantity="one">%1$d unresolved log • Offline privacy-safe</item>
+        <item quantity="other">%1$d unresolved logs • Offline privacy-safe</item>
+    </plurals>
     <string name="error_log_title">Diagnostics &amp; Error Log</string>
     <string name="error_log_search_hint">Search messages, components, or stack traces…</string>
     <string name="error_log_empty_title">No error logs recorded</string>
@@ -276,7 +292,10 @@
     <string name="error_log_clear_resolved">Clear Resolved</string>
     <string name="error_log_clear_all">Clear All</string>
     <string name="error_log_clear_confirm_title">Clear all error logs?</string>
-    <string name="error_log_clear_confirm_body">This permanently removes all %1$d locally stored error log entries. This cannot be undone.</string>
+    <plurals name="error_log_clear_confirm_body">
+        <item quantity="one">This permanently removes %1$d locally stored error log entry. This cannot be undone.</item>
+        <item quantity="other">This permanently removes all %1$d locally stored error log entries. This cannot be undone.</item>
+    </plurals>
     <string name="error_log_steps_title">Steps to Reproduce</string>
     <string name="error_log_stack_title">Stack Trace</string>
     <string name="error_log_context_title">Context</string>
@@ -287,7 +306,10 @@
     <string name="duplicates_hide_folders_count">Hide Folders (%1$d)</string>
     <string name="duplicates_delete_selected_count">Delete (%1$d)</string>
     <string name="duplicates_delete_confirm_title">Delete selected duplicate copies?</string>
-    <string name="duplicates_delete_confirm_body">This will remove %1$d selected lower-quality or redundant track copy(ies). Your highest-quality kept copies will not be touched.</string>
+    <plurals name="duplicates_delete_confirm_body">
+        <item quantity="one">This will remove %1$d selected lower-quality or redundant track copy. Your highest-quality kept copy will not be touched.</item>
+        <item quantity="other">This will remove %1$d selected lower-quality or redundant track copies. Your highest-quality kept copies will not be touched.</item>
+    </plurals>
     <string name="action_import_folder">Import Folder</string>
     <string name="settings_replaygain_album">Album ReplayGain Mode</string>
     <string name="settings_replaygain_album_subtitle">Level all tracks in an album by shared album loudness</string>
@@ -300,4 +322,79 @@
     <string name="cd_empty_library_illustration">Studio headphones and DAC audio console illustration</string>
     <string name="cd_smart_mix_artwork">Abstract acoustic prism waves</string>
     <string name="smart_mix_showcase_title">Dynamic Studio Curation</string>
+    <string name="action_write_to_file_toggle">Also write to audio file (MP3/FLAC/M4A/OGG/Opus/WAV)</string>
+    <string name="action_embed_cover_art_toggle">Embed custom cover art in file</string>
+    <string name="lyrics_studio_embed_file">Embed</string>
+    <string name="lyrics_studio_save_sidecar">Save Sidecar .lrc Beside Track</string>
+    <string name="eq_bind_route_label">Bind to %1$s</string>
+    <string name="eq_bind_bt_label">Bind to %1$s</string>
+    <string name="eq_saved_bt_bindings_title">Saved Bluetooth Device Bindings</string>
+    <string name="eq_saved_bt_bindings_empty">Connect a Bluetooth headset and tap Bind to remember its curve automatically.</string>
+    <string name="eq_remove_bt_binding_cd">Remove Bluetooth device binding</string>
+    <string name="queue_workspaces_title">Saved Workspaces</string>
+    <string name="queue_save_workspace">Workspace</string>
+    <string name="queue_workspace_dialog_title">Save Queue Workspace</string>
+    <string name="queue_workspace_name_hint">Workspace name (e.g. Workout, Late Night)</string>
+    <string name="queue_workspace_delete_cd">Delete workspace</string>
+    <string name="recovery_reset_min_duration">Show tracks under %1$ds</string>
+    <string name="recovery_restore_folders">Restore %1$d hidden folder(s)</string>
+    <string name="home_ambient_filtered_subtitle">Library filters (%1$s) are currently hiding your local audio files.</string>
+    <string name="settings_ambient_glow">Home Ambient Glow</string>
+    <string name="settings_bt_autoswitch_toast">Bluetooth AutoEq Switch Banner</string>
+    <string name="settings_bt_autoswitch_toast_subtitle">Show a brief message when a paired headset loads its saved EQ curve</string>
+    <string name="settings_auto_sync_lrc">Auto-Sync Sidecar .lrc</string>
+    <string name="settings_auto_sync_lrc_subtitle">Automatically update companion .lrc files in writable music folders on save or offset nudge</string>
+    <string name="settings_rg_scanner_title">ReplayGain Loudness Scanner</string>
+    <string name="settings_rg_scanner_subtitle">Measure ITU-R BS.1770 loudness (-18 LUFS target) locally across your library</string>
+    <string name="settings_rg_embed_tags">Embed REPLAYGAIN_* tags in files</string>
+    <string name="settings_rg_scan_library">Scan Library</string>
+    <string name="settings_rg_cancel_scan">Cancel Scan</string>
+    <string name="settings_replay_tour">Replay Audio Setup Tour</string>
+    <string name="action_scan_replaygain">Scan ReplayGain</string>
+    <string name="tour_step1_title">Personalize Your Sound</string>
+    <string name="tour_step1_body">Dial in the 10-band Studio EQ or import AutoEq profiles and bind them automatically to your Bluetooth headphones and wired DACs.</string>
+    <string name="tour_step2_title">Consistent Loudness &amp; Smooth Transitions</string>
+    <string name="tour_step2_body">Enable ReplayGain leveling, run the offline loudness scanner, and adjust crossfade in Studio Settings anytime for gapless listening.</string>
+    <string name="tour_next">Next</string>
+    <string name="tour_back">Back</string>
+    <string name="tour_done">Done</string>
+    <string name="tour_skip">Skip</string>
+    <string name="settings_amoled_black">AMOLED True-Black</string>
+    <string name="settings_amoled_black_subtitle">Pure black background surfaces in dark mode for OLED screens</string>
+    <string name="settings_high_contrast">High Contrast Mode</string>
+    <string name="settings_high_contrast_subtitle">Sharper hairline borders and stronger text legibility</string>
+    <string name="settings_theme_presets_title">Theme Presets</string>
+    <string name="settings_theme_presets_subtitle">Apply a curated studio look, save your own, or export/import JSON</string>
+    <string name="theme_preset_save">Save Current</string>
+    <string name="theme_preset_export">Export JSON</string>
+    <string name="theme_preset_import">Import JSON</string>
+    <string name="theme_preset_reset">Reset</string>
+    <string name="theme_preset_save_dialog_title">Save Custom Theme Preset</string>
+    <string name="theme_preset_name_label">Preset name</string>
+    <string name="settings_typography_lyrics_title">Typography &amp; Lyrics</string>
+    <string name="settings_font_pairing">Font Pairing</string>
+    <string name="settings_ui_text_scale">UI Text Scale</string>
+    <string name="settings_lyrics_size">Lyrics Font Size</string>
+    <string name="settings_lyrics_alignment">Lyrics Alignment</string>
+    <string name="settings_lyrics_spacing">Lyrics Line Spacing</string>
+    <string name="settings_lyrics_fade_inactive">Fade Inactive Lyrics</string>
+    <string name="settings_lyrics_fade_inactive_subtitle">Keep focus on the active lyric line with subtle muting</string>
+    <string name="settings_np_visuals_title">Now Playing &amp; Visualizer</string>
+    <string name="settings_seek_bar_style">Seek Bar Style</string>
+    <string name="settings_visualizer_style">Reactive Visualizer</string>
+    <string name="settings_visualizer_subtitle">Reads internal playback metering—no microphone permission required</string>
+    <string name="settings_layout_density_title">Layout &amp; Card Density</string>
+    <string name="settings_mini_player_style">Mini-Player Style</string>
+    <string name="settings_mini_show_progress">Show Progress Bar</string>
+    <string name="settings_mini_show_favorite">Show Favorite Button</string>
+    <string name="settings_home_density">Home &amp; List Density</string>
+    <string name="settings_nav_bar_title">Bottom Navigation Bar</string>
+    <string name="settings_nav_labels">Tab Labels</string>
+    <string name="settings_nav_tabs_hint">Home stays pinned and at least two tabs remain visible.</string>
+    <string name="settings_seek_gestures_title">Seek Intervals &amp; Gestures</string>
+    <string name="settings_seek_back_interval">Rewind Interval</string>
+    <string name="settings_seek_forward_interval">Forward Interval</string>
+    <string name="settings_mini_swipe_action">Mini-Player Swipe</string>
+    <string name="settings_np_artwork_swipe">Artwork Horizontal Swipe</string>
+    <string name="settings_np_double_tap_seek">Artwork Double-Tap Seek</string>
 </resources>

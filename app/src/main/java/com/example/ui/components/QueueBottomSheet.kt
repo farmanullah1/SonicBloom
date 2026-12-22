@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.DragHandle
@@ -73,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.data.model.AudioTrack
+import com.example.data.model.QueueSnapshotSummary
 import com.example.ui.util.formatDurationMs
 import kotlin.math.roundToInt
 
@@ -98,10 +100,15 @@ fun QueueBottomSheet(
     onTogglePinTrack: (String) -> Unit = {},
     onMoveToPlayNext: (Int) -> Unit = {},
     onMoveToEnd: (Int) -> Unit = {},
-    onClearUnpinned: (() -> Unit)? = null
+    onClearUnpinned: (() -> Unit)? = null,
+    queueSnapshots: List<QueueSnapshotSummary> = emptyList(),
+    onSaveQueueWorkspace: (String) -> Unit = {},
+    onRestoreQueueWorkspace: (Long) -> Unit = {},
+    onDeleteQueueWorkspace: (Long) -> Unit = {}
 ) {
     val haptics = LocalHapticFeedback.current
     var showSavePlaylistDialog by remember { mutableStateOf(false) }
+    var showSaveWorkspaceDialog by remember { mutableStateOf(false) }
     var showHistoryPanel by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -151,6 +158,20 @@ fun QueueBottomSheet(
                             ) {
                                 Text(stringResource(R.string.queue_clear_unpinned))
                             }
+                        }
+                        TextButton(
+                            onClick = { showSaveWorkspaceDialog = true },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("queue_save_workspace_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Bookmarks,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(stringResource(R.string.queue_save_workspace))
                         }
                         TextButton(
                             onClick = { showSavePlaylistDialog = true },
@@ -215,6 +236,14 @@ fun QueueBottomSheet(
                 )
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+            if (queueSnapshots.isNotEmpty()) {
+                QueueWorkspacesStrip(
+                    queueSnapshots = queueSnapshots,
+                    onRestoreWorkspace = onRestoreQueueWorkspace,
+                    onDeleteWorkspace = onDeleteQueueWorkspace
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+            }
 
             if (queue.isEmpty()) {
                 StudioEmptyState(
@@ -585,6 +614,13 @@ fun QueueBottomSheet(
             onConfirm = { name ->
                 onSaveQueueAsPlaylist(name)
             }
+        )
+    }
+
+    if (showSaveWorkspaceDialog) {
+        QueueWorkspaceNameDialog(
+            onDismiss = { showSaveWorkspaceDialog = false },
+            onConfirm = onSaveQueueWorkspace
         )
     }
 }

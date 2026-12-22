@@ -1,0 +1,301 @@
+package com.example.data.repository
+
+import android.content.Context
+import android.net.Uri
+import androidx.core.net.toUri
+import com.example.data.local.CustomEqPresetEntity
+import com.example.data.local.CustomSmartPlaylistEntity
+import com.example.data.local.DailyListeningStatEntity
+import com.example.data.local.DeviceEqProfileEntity
+import com.example.data.local.FavoriteTrackEntity
+import com.example.data.local.PlayHistoryEntity
+import com.example.data.local.PlaylistEntity
+import com.example.data.local.SonicBloomDao
+import com.example.data.local.TrackAnnotationEntity
+import com.example.data.local.TrackBookmarkEntity
+import com.example.data.local.TrackLyricsEntity
+import com.example.data.local.TrackMetadataOverrideEntity
+import com.example.data.model.AudioTrack
+import com.example.data.model.PlaylistInfo
+import com.example.ui.util.BackupRestoreSummary
+import com.example.ui.util.LibraryBackupCodec
+import com.example.ui.util.M3uPlaylistCodec
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import java.io.File
+
+internal class LibraryBackupManager(
+    private val context: Context,
+    private val dao: SonicBloomDao,
+    private val runInTransaction: suspend (suspend () -> BackupRestoreSummary) -> BackupRestoreSummary,
+    private val playlistsProvider: () -> Flow<List<PlaylistInfo>>,
+    private val allTracksProvider: () -> Flow<List<AudioTrack>>,
+    private val createPlaylist: suspend (String) -> Long,
+    private val addTracksToPlaylist: suspend (Long, List<String>) -> Unit
+) {
+    suspend fun exportPlaylistToM3u(
+        targetUri: Uri,
+        playlistName: String,
+        tracks: List<AudioTrack>
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val content = M3uPlaylistCodec.encode(playlistName, tracks)
+            context.contentResolver.openOutputStream(targetUri)?.bufferedWriter()?.use { writer ->
+                writer.write(content)
+            } ?: error("Unable to open destination file for export.")
+            tracks.size
+        }
+    }
+
+    suspend fun importPlaylistFromM3u(
+        sourceUri: Uri,
+        fallbackName: String
+    ): Result<M3uImportOutcome> = withContext(Dispatchers.IO) {
+        runCatching {
+            val raw = context.contentResolver.openInputStream(sourceUri)?.bufferedReader()?.use { it.readText() }
+                ?.takeIf { it.isNotBlank() }
+                ?: error("Selected M3U playlist is empty or unreadable.")
+            val document = M3uPlaylistCodec.parse(raw)
+            val currentLibrary = allTracksProvider().first()
+            val match = M3uPlaylistCodec.matchDocument(document, currentLibrary)
+            if (match.matchedTrackIds.isEmpty()) {
+                return@runCatching M3uImportOutcome(
+                    playlistId = null,
+                    playlistName = document.playlistName ?: fallbackName,
+                    matchedCount = 0,
+                    skippedCount = match.skippedCount
+                )
+            }
+
+            val baseName = (document.playlistName ?: fallbackName).trim().ifBlank { "Imported M3U" }
+            val existingNames = playlistsProvider().first().map { it.name.trim().lowercase() }.toSet()
+            var candidateName = baseName
+            var suffix = 2
+            while (existingNames.contains(candidateName.lowercase())) {
+                candidateName = "$baseName ($suffix)"
+                suffix++
+            }
+            val newId = createPlaylist(candidateName)
+            addTracksToPlaylist(newId, match.matchedTrackIds)
+            M3uImportOutcome(
+                playlistId = newId,
+                playlistName = candidateName,
+                matchedCount = match.matchedTrackIds.size,
+                skippedCount = match.skippedCount
+            )
+        }
+    }
+
+    suspend fun exportLibraryBackupJson(targetUri: Uri): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val favs = dao.observeFavorites().first()
+            val playlistEntities = dao.observePlaylists().first()
+            val refs = dao.observeAllPlaylistTracks().first().groupBy { it.playlistId }
+            val playlistPairs = playlistEntities.map { pl ->
+                pl.name to refs[pl.id].orEmpty().sortedBy { it.position }.map { it.trackId }
+            }
+            val history = dao.observePlayHistory().first()
+            val bookmarks = dao.getAllBookmarksSnapshot()
+            val overrides = dao.observeMetadataOverrides().first()
+            val lyrics = dao.getAllLyricsSnapshot()
+            val eqPresets = dao.observeCustomEqPresets().first()
+            val annotations = dao.getAllTrackAnnotationsSnapshot()
+            val smartPlaylists = dao.getAllCustomSmartPlaylistsSnapshot()
+            val dailyStats = dao.getAllDailyListeningStatsSnapshot()
+            val deviceProfiles = dao.getAllDeviceEqProfilesSnapshot()
+
+            val snapshot = LibraryBackupCodec.buildSnapshot(
+                favorites = favs,
+                playlists = playlistPairs,
+                playHistory = history,
+                bookmarks = bookmarks,
+                overrides = overrides,
+                lyrics = lyrics,
+                eqPresets = eqPresets,
+                annotations = annotations,
+                smartPlaylists = smartPlaylists,
+                dailyStats = dailyStats,
+                deviceProfiles = deviceProfiles
+            )
+            val encoded = LibraryBackupCodec.encode(snapshot)
+            context.contentResolver.openOutputStream(targetUri)?.bufferedWriter()?.use { writer ->
+                writer.write(encoded)
+            } ?: error("Unable to open backup destination.")
+            playlistPairs.size + favs.size + bookmarks.size + overrides.size + annotations.size + smartPlaylists.size
+        }
+    }
+
+    suspend fun importLibraryBackupJson(sourceUri: Uri): Result<BackupRestoreSummary> = withContext(Dispatchers.IO) {
+        runCatching {
+            val raw = context.contentResolver.openInputStream(sourceUri)?.bufferedReader()?.use { it.readText() }
+                ?.takeIf { it.isNotBlank() }
+                ?: error("Backup file is empty or unreadable.")
+            val backup = LibraryBackupCodec.decode(raw).getOrThrow()
+
+            runInTransaction {
+                backup.favoriteTrackIds.forEach { trackId ->
+                    dao.insertFavorite(FavoriteTrackEntity(trackId = trackId))
+                }
+                val existingPlaylistNames = dao.observePlaylists().first().map { it.name.trim().lowercase() }.toMutableSet()
+                var importedPlaylists = 0
+                backup.playlists.forEach { entry ->
+                    val base = entry.name.trim().ifBlank { "Restored Playlist" }
+                    var finalName = base
+                    var suffix = 2
+                    while (existingPlaylistNames.contains(finalName.lowercase())) {
+                        finalName = "$base ($suffix)"
+                        suffix++
+                    }
+                    existingPlaylistNames.add(finalName.lowercase())
+                    val pid = dao.insertPlaylist(PlaylistEntity(name = finalName))
+                    addTracksToPlaylist(pid, entry.trackIds)
+                    importedPlaylists++
+                }
+                backup.playHistory.forEach { h ->
+                    val current = dao.getPlayHistoryForTrack(h.trackId)
+                    dao.upsertPlayHistory(
+                        PlayHistoryEntity(
+                            trackId = h.trackId,
+                            playCount = maxOf(current?.playCount ?: 0, h.playCount),
+                            lastPlayedAt = maxOf(current?.lastPlayedAt ?: 0L, h.lastPlayedAt)
+                        )
+                    )
+                }
+                val existingBookmarks = dao.getAllBookmarksSnapshot()
+                    .map { Triple(it.trackId, it.positionMs, it.label.trim()) }
+                    .toMutableSet()
+                var importedBookmarks = 0
+                backup.bookmarks.forEach { bm ->
+                    val safeLabel = bm.label.trim().ifBlank { "Bookmark" }
+                    val safePos = bm.positionMs.coerceAtLeast(0L)
+                    val dedupeKey = Triple(bm.trackId, safePos, safeLabel)
+                    if (existingBookmarks.add(dedupeKey)) {
+                        dao.insertBookmark(
+                            TrackBookmarkEntity(
+                                trackId = bm.trackId,
+                                positionMs = safePos,
+                                label = safeLabel,
+                                createdAt = bm.createdAt
+                            )
+                        )
+                        importedBookmarks++
+                    }
+                }
+                backup.metadataOverrides.forEach { ov ->
+                    dao.upsertMetadataOverride(
+                        TrackMetadataOverrideEntity(
+                            trackId = ov.trackId,
+                            title = ov.title,
+                            artist = ov.artist,
+                            album = ov.album,
+                            genre = ov.genre,
+                            year = ov.year,
+                            customArtUri = sanitizeRestoredArtUri(ov.customArtUri)
+                        )
+                    )
+                }
+                backup.lyrics.forEach { lyr ->
+                    dao.upsertLyrics(
+                        TrackLyricsEntity(
+                            trackId = lyr.trackId,
+                            rawLyrics = lyr.rawLyrics,
+                            sourceLabel = lyr.sourceLabel,
+                            offsetMs = lyr.offsetMs
+                        )
+                    )
+                }
+                backup.customEqPresets.forEach { eq ->
+                    dao.upsertCustomEqPreset(
+                        CustomEqPresetEntity(
+                            name = eq.name,
+                            bandLevelsCsv = eq.bandLevelsCsv,
+                            bassBoostStrength = eq.bassBoostStrength,
+                            virtualizerStrength = eq.virtualizerStrength
+                        )
+                    )
+                }
+                backup.trackAnnotations.forEach { ann ->
+                    dao.upsertTrackAnnotation(
+                        TrackAnnotationEntity(
+                            trackId = ann.trackId,
+                            rating = ann.rating.coerceIn(0, 5),
+                            moodTagsCsv = ann.moodTagsCsv,
+                            resumePositionMs = ann.resumePositionMs.coerceAtLeast(0L)
+                        )
+                    )
+                }
+                val existingSmartNames = dao.getAllCustomSmartPlaylistsSnapshot()
+                    .map { it.name.trim().lowercase() }
+                    .toMutableSet()
+                var importedSmartPlaylists = 0
+                backup.customSmartPlaylists.forEach { sp ->
+                    val base = sp.name.trim().ifBlank { "Smart Mix" }
+                    var finalName = base
+                    var suffix = 2
+                    while (existingSmartNames.contains(finalName.lowercase())) {
+                        finalName = "$base ($suffix)"
+                        suffix++
+                    }
+                    existingSmartNames.add(finalName.lowercase())
+                    dao.upsertCustomSmartPlaylist(
+                        CustomSmartPlaylistEntity(
+                            name = finalName,
+                            rulesJson = sp.rulesJson,
+                            createdAt = if (sp.createdAt > 0L) sp.createdAt else System.currentTimeMillis()
+                        )
+                    )
+                    importedSmartPlaylists++
+                }
+                backup.dailyListeningStats.forEach { stat ->
+                    val current = dao.getDailyListeningStat(stat.epochDay)
+                    dao.upsertDailyListeningStat(
+                        DailyListeningStatEntity(
+                            epochDay = stat.epochDay,
+                            playCount = maxOf(current?.playCount ?: 0, stat.playCount),
+                            listeningMs = maxOf(current?.listeningMs ?: 0L, stat.listeningMs)
+                        )
+                    )
+                }
+                backup.deviceEqProfiles.forEach { prof ->
+                    dao.upsertDeviceEqProfile(
+                        DeviceEqProfileEntity(
+                            routeType = prof.routeType,
+                            dspBandLevelsCsv = prof.dspBandLevelsCsv,
+                            preampDb = prof.preampDb,
+                            stereoWidth = prof.stereoWidth,
+                            bassBoostStrength = prof.bassBoostStrength,
+                            virtualizerStrength = prof.virtualizerStrength,
+                            monoDownmix = prof.monoDownmix
+                        )
+                    )
+                }
+
+                BackupRestoreSummary(
+                    favoriteCount = backup.favoriteTrackIds.size,
+                    playlistCount = importedPlaylists,
+                    bookmarkCount = importedBookmarks,
+                    overrideCount = backup.metadataOverrides.size,
+                    lyricsCount = backup.lyrics.size,
+                    annotationCount = backup.trackAnnotations.size,
+                    smartPlaylistCount = importedSmartPlaylists
+                )
+            }
+        }
+    }
+
+    private fun sanitizeRestoredArtUri(uriString: String?): String? {
+        if (uriString.isNullOrBlank()) return null
+        if (uriString.startsWith("/")) {
+            return uriString.takeIf { File(it).exists() }
+        }
+        val uri = runCatching { uriString.toUri() }.getOrNull() ?: return null
+        return if (uri.scheme == "file") {
+            val path = uri.path
+            if (path != null && File(path).exists()) uriString else null
+        } else {
+            uriString
+        }
+    }
+}

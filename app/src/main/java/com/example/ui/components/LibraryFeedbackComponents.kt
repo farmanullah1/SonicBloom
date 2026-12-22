@@ -27,7 +27,11 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -217,6 +221,7 @@ fun StudioEmptyState(
     modifier: Modifier = Modifier,
     @DrawableRes illustrationResId: Int? = null,
     illustrationContentDescription: String? = null,
+    recoveryContent: (@Composable () -> Unit)? = null,
     action: (@Composable () -> Unit)? = null
 ) {
     Column(
@@ -301,9 +306,85 @@ fun StudioEmptyState(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
+        if (recoveryContent != null) {
+            Spacer(modifier = Modifier.height(12.dp))
+            recoveryContent()
+        }
         if (action != null) {
             Spacer(modifier = Modifier.height(18.dp))
             action()
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun FilterRecoveryChipsRow(
+    minTrackDurationSec: Int,
+    excludedFolderCount: Int,
+    onResetMinDuration: () -> Unit,
+    onClearExcludedFolders: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (minTrackDurationSec <= 0 && excludedFolderCount <= 0) return
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (minTrackDurationSec > 0) {
+            AssistChip(
+                onClick = onResetMinDuration,
+                label = {
+                    Text(
+                        text = stringResource(R.string.recovery_reset_min_duration, minTrackDurationSec),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Filled.Timer,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                colors = AssistChipDefaults.assistChipColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                    labelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    leadingIconContentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                ),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("empty_state_reset_duration_chip")
+            )
+        }
+        if (excludedFolderCount > 0) {
+            AssistChip(
+                onClick = onClearExcludedFolders,
+                label = {
+                    Text(
+                        text = stringResource(R.string.recovery_restore_folders, excludedFolderCount),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Filled.FolderOpen,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                colors = AssistChipDefaults.assistChipColors(
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f),
+                    labelColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                    leadingIconContentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                ),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("empty_state_restore_folders_chip")
+            )
         }
     }
 }

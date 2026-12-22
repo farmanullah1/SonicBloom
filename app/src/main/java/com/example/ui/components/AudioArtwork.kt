@@ -205,13 +205,30 @@ fun TrackRowItem(
         val containerColor by animateColorAsState(targetContainer, tween(220), label = "row_bg")
         val borderColor by animateColorAsState(targetBorder, tween(220), label = "row_border")
 
+        val cardDensity = com.example.ui.theme.LocalHomeCardDensity.current
+        val rowOuterVerticalPad = when (cardDensity) {
+            com.example.data.model.HomeCardDensity.COMFORTABLE -> 6.dp
+            com.example.data.model.HomeCardDensity.BALANCED -> 4.dp
+            com.example.data.model.HomeCardDensity.COMPACT -> 2.dp
+        }
+        val rowInnerVerticalPad = when (cardDensity) {
+            com.example.data.model.HomeCardDensity.COMFORTABLE -> 11.dp
+            com.example.data.model.HomeCardDensity.BALANCED -> 8.dp
+            com.example.data.model.HomeCardDensity.COMPACT -> 5.dp
+        }
+        val rowArtSize = when (cardDensity) {
+            com.example.data.model.HomeCardDensity.COMFORTABLE -> 54.dp
+            com.example.data.model.HomeCardDensity.BALANCED -> 48.dp
+            com.example.data.model.HomeCardDensity.COMPACT -> 40.dp
+        }
+
         Surface(
             color = containerColor,
             contentColor = MaterialTheme.colorScheme.onSurface,
             shape = RoundedCornerShape(16.dp),
             modifier = modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .padding(horizontal = 16.dp, vertical = rowOuterVerticalPad)
                 .border(1.dp, borderColor, RoundedCornerShape(16.dp))
                 .clip(RoundedCornerShape(16.dp))
                 .combinedClickable(
@@ -223,7 +240,7 @@ fun TrackRowItem(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                    .padding(start = 12.dp, end = 4.dp, top = rowInnerVerticalPad, bottom = rowInnerVerticalPad),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (selectionMode) {
@@ -240,21 +257,21 @@ fun TrackRowItem(
                 Box(contentAlignment = Alignment.Center) {
                     TrackArtwork(
                         albumArtUri = track.albumArtUri,
-                        size = 48.dp,
-                        shape = RoundedCornerShape(12.dp),
+                        size = rowArtSize,
+                        shape = RoundedCornerShape(if (rowArtSize <= 42.dp) 10.dp else 12.dp),
                         modifier = if (isCurrentTrack && !selectionMode) {
                             Modifier.border(
                                 1.5.dp,
                                 MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
-                                RoundedCornerShape(12.dp)
+                                RoundedCornerShape(if (rowArtSize <= 42.dp) 10.dp else 12.dp)
                             )
                         } else Modifier
                     )
                     if (isCurrentTrack && !selectionMode) {
                         Box(
                             modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .size(rowArtSize)
+                                .clip(RoundedCornerShape(if (rowArtSize <= 42.dp) 10.dp else 12.dp))
                                 .background(Color.Black.copy(alpha = 0.56f)),
                             contentAlignment = Alignment.Center
                         ) {

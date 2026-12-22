@@ -44,6 +44,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -58,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -245,12 +247,14 @@ fun TrackBookmarksSheet(
 fun BatchTagEditorDialog(
     selectedCount: Int,
     onDismiss: () -> Unit,
-    onApply: (artist: String?, album: String?, genre: String?, year: Int?) -> Unit
+    onApply: (artist: String?, album: String?, genre: String?, year: Int?) -> Unit,
+    onWriteToFiles: ((artist: String?, album: String?, genre: String?, year: Int?) -> Unit)? = null
 ) {
     var artist by remember { mutableStateOf("") }
     var album by remember { mutableStateOf("") }
     var genre by remember { mutableStateOf("") }
     var yearInput by remember { mutableStateOf("") }
+    var writeToFiles by remember { mutableStateOf(false) }
 
     val parsedYear = yearInput.trim().toIntOrNull()?.takeIf { it > 0 }
     val hasAnyField = artist.isNotBlank() || album.isNotBlank() || genre.isNotBlank() || parsedYear != null
@@ -261,7 +265,7 @@ fun BatchTagEditorDialog(
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurface,
         title = {
-            Text(stringResource(R.string.batch_edit_tags_title, selectedCount))
+            Text(pluralStringResource(R.plurals.batch_edit_tags_title, selectedCount, selectedCount))
         },
         text = {
             Column(
@@ -312,18 +316,43 @@ fun BatchTagEditorDialog(
                         .fillMaxWidth()
                         .testTag("batch_tag_year_input")
                 )
+                if (onWriteToFiles != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable { writeToFiles = !writeToFiles }
+                            .padding(top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_write_to_file_toggle),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(
+                            checked = writeToFiles,
+                            onCheckedChange = { writeToFiles = it },
+                            modifier = Modifier.testTag("batch_tag_write_to_file_switch")
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
             TextButton(
                 enabled = hasAnyField,
                 onClick = {
-                    onApply(
-                        artist.trim().takeIf { it.isNotEmpty() },
-                        album.trim().takeIf { it.isNotEmpty() },
-                        genre.trim().takeIf { it.isNotEmpty() },
-                        parsedYear
-                    )
+                    val cleanArtist = artist.trim().takeIf { it.isNotEmpty() }
+                    val cleanAlbum = album.trim().takeIf { it.isNotEmpty() }
+                    val cleanGenre = genre.trim().takeIf { it.isNotEmpty() }
+                    if (writeToFiles && onWriteToFiles != null) {
+                        onWriteToFiles(cleanArtist, cleanAlbum, cleanGenre, parsedYear)
+                    } else {
+                        onApply(cleanArtist, cleanAlbum, cleanGenre, parsedYear)
+                    }
                     onDismiss()
                 },
                 modifier = Modifier
@@ -679,7 +708,7 @@ fun DuplicateTracksSheet(
             containerColor = MaterialTheme.colorScheme.surface,
             title = { Text(stringResource(R.string.duplicates_delete_confirm_title)) },
             text = {
-                Text(stringResource(R.string.duplicates_delete_confirm_body, selectedTracks.size))
+                Text(pluralStringResource(R.plurals.duplicates_delete_confirm_body, selectedTracks.size, selectedTracks.size))
             },
             confirmButton = {
                 TextButton(

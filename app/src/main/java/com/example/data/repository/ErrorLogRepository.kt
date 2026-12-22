@@ -42,9 +42,12 @@ class ErrorLogRepository(
 
     override suspend fun logEntry(entry: ErrorLogEntry): Long = withContext(Dispatchers.IO) {
         val redacted = PrivacyRedactor.redactEntry(entry)
-        val rowId = dao.insertErrorLog(redacted.toEntity())
-        enforceRetention(nowMs = redacted.timestampMs)
-        rowId
+        val cutoffMs = redacted.timestampMs - (MAX_LOG_AGE_DAYS.toLong() * MILLIS_PER_DAY)
+        dao.insertErrorLogAndEnforceRetention(
+            entity = redacted.toEntity(),
+            cutoffMs = cutoffMs,
+            keepCount = MAX_LOG_ENTRIES
+        )
     }
 
     suspend fun updateStatus(id: Long, status: ErrorStatus) = withContext(Dispatchers.IO) {
@@ -90,13 +93,22 @@ class ErrorLogRepository(
         }
     }
 
+    fun cleanupSharedLogsCache() {
+        runCatching {
+            val shareDir = File(appContext.cacheDir, SHARED_LOGS_DIR)
+            if (shareDir.exists()) {
+                shareDir.listFiles()?.forEach { old -> old.delete() }
+            }
+        }
+    }
+
     suspend fun createShareableLogFile(
         entries: List<ErrorLogEntry>,
         format: ErrorLogExportFormat
     ): Result<Uri> = withContext(Dispatchers.IO) {
         runCatching {
+            cleanupSharedLogsCache()
             val shareDir = File(appContext.cacheDir, SHARED_LOGS_DIR).apply { mkdirs() }
-            shareDir.listFiles()?.forEach { old -> old.delete() }
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val outFile = File(shareDir, "sonicbloom_diagnostics_$stamp.${format.extension}")
             val content = when (format) {

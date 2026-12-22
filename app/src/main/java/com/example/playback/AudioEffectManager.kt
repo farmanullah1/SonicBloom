@@ -5,6 +5,9 @@ import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
 import android.media.audiofx.Virtualizer
 import com.example.data.model.AudioOutputRoute
+import com.example.data.model.AutoEqProfile
+import com.example.data.model.AutoEqProfileSummary
+import com.example.data.model.BluetoothDeviceEqBinding
 import com.example.data.model.CustomEqPreset
 import com.example.data.model.DeviceEqProfile
 import com.example.data.model.EqualizerBandUi
@@ -26,13 +29,19 @@ class AudioEffectManager(
     private var virtualizer: Virtualizer? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var currentSessionId: Int = 0
+    @Volatile
+    private var hardwareEffectsSuspended: Boolean = false
 
     private var normalizationEnabled: Boolean = false
     private var currentSuggestedGainDb: Float = 0f
     private var customPresetsMap: Map<String, CustomEqPreset> = emptyMap()
+    private var autoEqProfilesMap: Map<String, AutoEqProfile> = emptyMap()
 
     private val _state = MutableStateFlow(EqualizerState())
     val state: StateFlow<EqualizerState> = _state.asStateFlow()
+
+    internal val isHardwareSuspended: Boolean
+        get() = hardwareEffectsSuspended
 
     val builtInPresetNames: List<String> = listOf(
         "Flat",
@@ -51,15 +60,16 @@ class AudioEffectManager(
         releaseEffects()
         currentSessionId = audioSessionId
 
+        val eqActive = _state.value.isEnabled && !hardwareEffectsSuspended
         val eqResult = runCatching {
             Equalizer(0, audioSessionId).apply {
-                enabled = _state.value.isEnabled
+                enabled = eqActive
             }
         }
         val eq = eqResult.getOrNull()
         val bb = runCatching {
             BassBoost(0, audioSessionId).apply {
-                enabled = _state.value.isEnabled
+                enabled = eqActive
                 if (strengthSupported) {
                     setStrength(_state.value.bassBoostStrength.toShort())
                 }
@@ -68,7 +78,7 @@ class AudioEffectManager(
 
         val virt = runCatching {
             Virtualizer(0, audioSessionId).apply {
-                enabled = _state.value.isEnabled && _state.value.virtualizerStrength > 0
+                enabled = eqActive && _state.value.virtualizerStrength > 0
                 if (strengthSupported) {
                     setStrength(_state.value.virtualizerStrength.toShort())
                 }
@@ -77,7 +87,7 @@ class AudioEffectManager(
 
         val enhancer = runCatching {
             LoudnessEnhancer(audioSessionId).apply {
-                enabled = normalizationEnabled
+                enabled = normalizationEnabled && !hardwareEffectsSuspended
                 if (normalizationEnabled) {
                     val safeGainDb = currentSuggestedGainDb.takeIf { it.isFinite() }?.coerceIn(-6.0f, 8.0f) ?: 0f
                     setTargetGain((safeGainDb * 100f).roundToInt())
@@ -169,22 +179,85 @@ class AudioEffectManager(
         }
     }
 
+    fun updateAutoEqProfiles(profiles: List<AutoEqProfile>) {
+        autoEqProfilesMap = profiles.associateBy { it.name }
+        val summaries = profiles.map {
+            AutoEqProfileSummary(
+                name = it.name,
+                preampDb = it.preampDb,
+                filterCount = it.filters.size
+            )
+        }
+        val currentActive = _state.value.activeAutoEqProfileName
+        val resolvedActive = if (currentActive != null && autoEqProfilesMap.containsKey(currentActive)) {
+            autoEqProfilesMap[currentActive]
+        } else {
+            null
+        }
+        _state.value = _state.value.copy(
+            autoEqProfiles = summaries,
+            activeAutoEqProfileName = resolvedActive?.name,
+            autoEqPreampDb = resolvedActive?.preampDb ?: 0f
+        )
+        if (currentActive != null) {
+            stereoProcessor?.setParametricFilters(
+                filters = resolvedActive?.filters.orEmpty(),
+                preampDb = resolvedActive?.preampDb ?: 0f
+            )
+        }
+    }
+
+    fun applyAutoEqProfileByName(name: String?) {
+        if (name.isNullOrBlank()) {
+            applyAutoEqProfile(null)
+            return
+        }
+        val profile = autoEqProfilesMap[name]
+        applyAutoEqProfile(profile)
+    }
+
+    fun applyAutoEqProfile(profile: AutoEqProfile?) {
+        if (profile == null) {
+            stereoProcessor?.setParametricFilters(emptyList(), 0f)
+            _state.value = _state.value.copy(
+                activeAutoEqProfileName = null,
+                autoEqPreampDb = 0f
+            )
+            return
+        }
+        stereoProcessor?.setParametricFilters(profile.filters, profile.preampDb)
+        _state.value = _state.value.copy(
+            activeAutoEqProfileName = profile.name,
+            autoEqPreampDb = profile.preampDb
+        )
+    }
+
+    fun updateRouteAutoEqBindings(bindings: Map<AudioOutputRoute, String>) {
+        _state.value = _state.value.copy(routeAutoEqBindings = bindings)
+    }
+
+    fun updateBluetoothEqBindings(bindings: List<BluetoothDeviceEqBinding>) {
+        _state.value = _state.value.copy(bluetoothEqBindings = bindings)
+    }
+
     fun setEnabled(enabled: Boolean) {
         stereoProcessor?.setDspEqEnabled(enabled)
-        runCatching { equalizer?.enabled = enabled }
-            .onFailure { err ->
-                AppErrorLogger.logNonFatal(
-                    component = "AudioEffectManager",
-                    message = "Failed to toggle hardware equalizer enabled state.",
-                    throwable = err,
-                    severity = ErrorSeverity.WARNING
-                )
-                _state.value = _state.value.copy(
-                    statusMessage = "Could not toggle equalizer state on this device."
-                )
-            }
-        runCatching { bassBoost?.enabled = enabled }
-        runCatching { virtualizer?.enabled = enabled && _state.value.virtualizerStrength > 0 }
+        if (!hardwareEffectsSuspended) {
+            runCatching { equalizer?.enabled = enabled }
+                .onFailure { err ->
+                    AppErrorLogger.logNonFatal(
+                        component = "AudioEffectManager",
+                        message = "Failed to toggle hardware equalizer enabled state.",
+                        throwable = err,
+                        severity = ErrorSeverity.WARNING
+                    )
+                    _state.value = _state.value.copy(
+                        statusMessage = "Could not toggle equalizer state on this device."
+                    )
+                }
+            runCatching { bassBoost?.enabled = enabled }
+            runCatching { virtualizer?.enabled = enabled && _state.value.virtualizerStrength > 0 }
+        }
         _state.value = _state.value.copy(isEnabled = enabled)
     }
 
@@ -236,7 +309,7 @@ class AudioEffectManager(
         val clamped = strength.coerceIn(0, 1000)
         runCatching {
             virtualizer?.let { virt ->
-                virt.enabled = _state.value.isEnabled && clamped > 0
+                virt.enabled = _state.value.isEnabled && clamped > 0 && !hardwareEffectsSuspended
                 if (virt.strengthSupported) {
                     virt.setStrength(clamped.toShort())
                 }
@@ -257,7 +330,7 @@ class AudioEffectManager(
         normalizationEnabled = enabled
         runCatching {
             loudnessEnhancer?.let { enhancer ->
-                enhancer.enabled = enabled
+                enhancer.enabled = enabled && !hardwareEffectsSuspended
                 if (enabled) {
                     val safeGainDb = currentSuggestedGainDb.takeIf { it.isFinite() }?.coerceIn(-6.0f, 8.0f) ?: 0f
                     enhancer.setTargetGain((safeGainDb * 100f).roundToInt())
@@ -316,12 +389,33 @@ class AudioEffectManager(
         _state.value = _state.value.copy(stereoWidth = clamped)
     }
 
-    fun setActiveOutputRoute(route: AudioOutputRoute) {
-        _state.value = _state.value.copy(activeOutputRoute = route)
+    fun setActiveOutputRoute(
+        route: AudioOutputRoute,
+        deviceLabel: String = route.displayName
+    ) {
+        val cleanLabel = deviceLabel.trim().ifBlank { route.displayName }
+        _state.value = _state.value.copy(
+            activeOutputRoute = route,
+            activeOutputDeviceLabel = cleanLabel
+        )
     }
 
     fun setAutoSwitchByOutput(enabled: Boolean) {
         _state.value = _state.value.copy(autoSwitchByOutput = enabled)
+    }
+
+    fun applyBluetoothBinding(binding: BluetoothDeviceEqBinding) {
+        val label = "Device: ${binding.displayName}"
+        setDspBandLevels(binding.dspBandLevelsMb, presetName = label)
+        setStereoWidth(binding.stereoWidth)
+        setBassBoost(binding.bassBoostStrength)
+        setVirtualizerStrength(binding.virtualizerStrength)
+        _state.value = _state.value.copy(
+            activeOutputRoute = AudioOutputRoute.BLUETOOTH,
+            activeOutputDeviceLabel = binding.displayName,
+            activePreset = label
+        )
+        applyHardwareLevelsFromDsp(binding.dspBandLevelsMb, AudioOutputRoute.BLUETOOTH, label)
     }
 
     fun applyDeviceProfile(profile: DeviceEqProfile) {
@@ -330,27 +424,34 @@ class AudioEffectManager(
         setStereoWidth(profile.stereoWidth)
         setBassBoost(profile.bassBoostStrength)
         setVirtualizerStrength(profile.virtualizerStrength)
+        applyHardwareLevelsFromDsp(profile.dspBandLevelsMb, profile.route, label)
+    }
 
+    private fun applyHardwareLevelsFromDsp(
+        dspLevelsMb: List<Int>,
+        route: AudioOutputRoute,
+        label: String
+    ) {
         val eq = equalizer
         val currentBands = _state.value.bands
         if (eq != null && currentBands.isNotEmpty()) {
             val minMb = _state.value.minLevelMb
             val maxMb = _state.value.maxLevelMb
             val updatedBands = currentBands.mapIndexed { idx, band ->
-                val targetLevel = profile.dspBandLevelsMb.getOrElse(idx * 2) {
-                    profile.dspBandLevelsMb.getOrElse(idx) { 0 }
+                val targetLevel = dspLevelsMb.getOrElse(idx * 2) {
+                    dspLevelsMb.getOrElse(idx) { 0 }
                 }.coerceIn(minMb, maxMb)
                 runCatching { eq.setBandLevel(idx.toShort(), targetLevel.toShort()) }
                 band.copy(levelMb = targetLevel)
             }
             _state.value = _state.value.copy(
                 bands = updatedBands,
-                activeOutputRoute = profile.route,
+                activeOutputRoute = route,
                 activePreset = label
             )
         } else {
             _state.value = _state.value.copy(
-                activeOutputRoute = profile.route,
+                activeOutputRoute = route,
                 activePreset = label
             )
         }
@@ -435,6 +536,66 @@ class AudioEffectManager(
             bands = updatedBands,
             activePreset = presetName
         )
+    }
+
+    fun suspendHardwareEffectsForCrossfade() {
+        hardwareEffectsSuspended = true
+        runCatching { equalizer?.enabled = false }
+        runCatching { bassBoost?.enabled = false }
+        runCatching { virtualizer?.enabled = false }
+        runCatching { loudnessEnhancer?.enabled = false }
+    }
+
+    fun resumeHardwareEffectsAfterCrossfade(audioSessionId: Int) {
+        hardwareEffectsSuspended = false
+        if (audioSessionId > 0 && audioSessionId != currentSessionId) {
+            attachToAudioSession(audioSessionId)
+            return
+        }
+        val eqEnabled = _state.value.isEnabled
+        runCatching { equalizer?.enabled = eqEnabled }.onFailure { err ->
+            AppErrorLogger.logNonFatal(
+                component = "AudioEffectManager",
+                message = "Hardware equalizer resume failed after route/crossfade transition; detaching effect.",
+                throwable = err,
+                severity = ErrorSeverity.WARNING
+            )
+            runCatching { equalizer?.release() }
+            equalizer = null
+            _state.value = _state.value.copy(isAvailable = false)
+        }
+        runCatching { bassBoost?.enabled = eqEnabled }.onFailure { err ->
+            AppErrorLogger.logNonFatal(
+                component = "AudioEffectManager",
+                message = "BassBoost resume failed after route/crossfade transition; detaching effect.",
+                throwable = err,
+                severity = ErrorSeverity.WARNING
+            )
+            runCatching { bassBoost?.release() }
+            bassBoost = null
+        }
+        runCatching { virtualizer?.enabled = eqEnabled && _state.value.virtualizerStrength > 0 }.onFailure { err ->
+            AppErrorLogger.logNonFatal(
+                component = "AudioEffectManager",
+                message = "Virtualizer resume failed after route/crossfade transition; detaching effect.",
+                throwable = err,
+                severity = ErrorSeverity.WARNING
+            )
+            runCatching { virtualizer?.release() }
+            virtualizer = null
+            _state.value = _state.value.copy(virtualizerAvailable = false)
+        }
+        runCatching { loudnessEnhancer?.enabled = normalizationEnabled }.onFailure { err ->
+            AppErrorLogger.logNonFatal(
+                component = "AudioEffectManager",
+                message = "LoudnessEnhancer resume failed after route/crossfade transition; detaching effect.",
+                throwable = err,
+                severity = ErrorSeverity.WARNING
+            )
+            runCatching { loudnessEnhancer?.release() }
+            loudnessEnhancer = null
+            _state.value = _state.value.copy(normalizationAvailable = false)
+        }
     }
 
     fun releaseEffects() {

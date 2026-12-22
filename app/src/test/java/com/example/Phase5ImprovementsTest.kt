@@ -123,7 +123,9 @@ class Phase5ImprovementsTest {
                 SonicBloomDatabase.MIGRATION_4_5,
                 SonicBloomDatabase.MIGRATION_5_6,
                 SonicBloomDatabase.MIGRATION_6_7,
-                SonicBloomDatabase.MIGRATION_7_8
+                SonicBloomDatabase.MIGRATION_7_8,
+                SonicBloomDatabase.MIGRATION_8_9,
+                SonicBloomDatabase.MIGRATION_9_10
             )
             .allowMainThreadQueries()
             .build()

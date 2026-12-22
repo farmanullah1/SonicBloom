@@ -72,7 +72,9 @@ class ErrorLogDiagnosticsTest {
                 SonicBloomDatabase.MIGRATION_4_5,
                 SonicBloomDatabase.MIGRATION_5_6,
                 SonicBloomDatabase.MIGRATION_6_7,
-                SonicBloomDatabase.MIGRATION_7_8
+                SonicBloomDatabase.MIGRATION_7_8,
+                SonicBloomDatabase.MIGRATION_8_9,
+                SonicBloomDatabase.MIGRATION_9_10
             )
             .allowMainThreadQueries()
             .build()
@@ -408,5 +410,42 @@ class ErrorLogDiagnosticsTest {
         composeTestRule.onNodeWithTag("error_log_clear_all_button").performScrollTo().performClick()
         composeTestRule.onNodeWithTag("error_log_clear_confirm_button").performClick()
         assertTrue(clearedAll)
+    }
+
+    @Test
+    fun deviceModel_isCoarsenedAtCaptureAndInExports_andSharedLogsCleanupRemovesStaleFiles() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = createInMemoryDb()
+        val repo = ErrorLogRepository(context, db.sonicBloomDao())
+
+        val capturedModel = com.example.ui.util.ErrorEnvironmentInfo.deviceModel()
+        assertTrue(capturedModel.endsWith("Device"))
+
+        val entry = ErrorLogEntry(
+            id = 42L,
+            timestampMs = 1_750_000_000_000L,
+            appVersion = "1.0 (1)",
+            deviceModel = "Samsung SM-S928B Galaxy S24 Ultra",
+            osVersion = "Android 15 (API 35)",
+            severity = ErrorSeverity.ERROR,
+            likelyCause = ErrorCause.DEVICE,
+            component = "AudioRouter",
+            errorType = "IllegalStateException",
+            message = "Route switch failed",
+            stackTrace = "",
+            contextSummary = ""
+        )
+        val jsonOut = ErrorLogExportCodec.encodeJson(listOf(entry))
+        val textOut = ErrorLogExportCodec.encodePlainText(listOf(entry))
+        assertFalse(jsonOut.contains("SM-S928B"))
+        assertFalse(textOut.contains("SM-S928B"))
+        assertTrue(jsonOut.contains("Device"))
+        assertTrue(textOut.contains("Device models coarsened"))
+
+        val shareDir = File(context.cacheDir, "shared_logs").apply { mkdirs() }
+        val staleFile = File(shareDir, "stale_report.json").apply { writeText("old") }
+        assertTrue(staleFile.exists())
+        repo.cleanupSharedLogsCache()
+        assertFalse(staleFile.exists())
     }
 }

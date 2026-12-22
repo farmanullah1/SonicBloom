@@ -1,9 +1,11 @@
 package com.example
 
+import android.app.SearchManager
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -26,6 +28,7 @@ class MainActivity : ComponentActivity() {
 
     private var incomingAudioUri by mutableStateOf<Uri?>(null)
     private var incomingShortcutAction by mutableStateOf<String?>(null)
+    private var incomingVoiceSearchQuery by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -62,14 +65,20 @@ class MainActivity : ComponentActivity() {
             SonicBloomTheme(
                 darkTheme = isDarkTheme,
                 useMaterialYou = libraryState.useMaterialYou,
-                accentPreset = libraryState.studioAccentPreset
+                accentPreset = libraryState.studioAccentPreset,
+                amoledBlack = libraryState.amoledBlackEnabled,
+                highContrast = libraryState.highContrastEnabled,
+                fontPreset = libraryState.appFontPreset,
+                uiTextScale = libraryState.uiTextScale
             ) {
                 SonicBloomApp(
                     viewModel = vm,
                     incomingAudioUri = incomingAudioUri,
                     onConsumedIncomingUri = { incomingAudioUri = null },
                     incomingShortcutAction = incomingShortcutAction,
-                    onConsumedShortcutAction = { incomingShortcutAction = null }
+                    onConsumedShortcutAction = { incomingShortcutAction = null },
+                    incomingVoiceSearchQuery = incomingVoiceSearchQuery,
+                    onConsumedVoiceSearchQuery = { incomingVoiceSearchQuery = null }
                 )
             }
         }
@@ -87,6 +96,36 @@ class MainActivity : ComponentActivity() {
         val shortcutAction = intent?.getStringExtra(EXTRA_SHORTCUT_ACTION)
         if (!shortcutAction.isNullOrBlank()) {
             incomingShortcutAction = shortcutAction
+            reportDynamicShortcutUsage(shortcutAction)
+        }
+        if (intent?.action == MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) {
+            val query = extractVoiceSearchQuery(intent)
+            incomingVoiceSearchQuery = query
+        }
+    }
+
+    internal fun extractVoiceSearchQuery(intent: Intent): String {
+        val rawQuery = intent.getStringExtra(SearchManager.QUERY)?.trim().orEmpty()
+        if (rawQuery.isNotEmpty()) return rawQuery
+        val title = intent.getStringExtra(MediaStore.EXTRA_MEDIA_TITLE)?.trim().orEmpty()
+        if (title.isNotEmpty()) return title
+        val album = intent.getStringExtra(MediaStore.EXTRA_MEDIA_ALBUM)?.trim().orEmpty()
+        if (album.isNotEmpty()) return album
+        val artist = intent.getStringExtra(MediaStore.EXTRA_MEDIA_ARTIST)?.trim().orEmpty()
+        if (artist.isNotEmpty()) return artist
+        val genre = intent.getStringExtra(MediaStore.EXTRA_MEDIA_GENRE)?.trim().orEmpty()
+        if (genre.isNotEmpty()) return genre
+        return ""
+    }
+
+    internal fun reportDynamicShortcutUsage(shortcutId: String) {
+        if (shortcutId == SHORTCUT_PLAY_FAVORITES ||
+            shortcutId == SHORTCUT_SHUFFLE_ALL ||
+            shortcutId == SHORTCUT_DRIVE_MODE
+        ) {
+            runCatching {
+                ShortcutManagerCompat.reportShortcutUsed(this, shortcutId)
+            }
         }
     }
 
@@ -130,7 +169,7 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
-        const val EXTRA_SHORTCUT_ACTION = "com.example.EXTRA_SHORTCUT_ACTION"
+        const val EXTRA_SHORTCUT_ACTION = "com.sonicbloom.player.EXTRA_SHORTCUT_ACTION"
         const val SHORTCUT_PLAY_FAVORITES = "shortcut_play_favorites"
         const val SHORTCUT_SHUFFLE_ALL = "shortcut_shuffle_all"
         const val SHORTCUT_DRIVE_MODE = "shortcut_drive_mode"

@@ -6,10 +6,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -18,7 +20,7 @@ import com.example.R
 import com.example.data.model.AudioTrack
 import com.example.data.model.CustomSmartPlaylist
 import com.example.data.model.SmartPlaylistType
-import com.example.playback.PlaybackUiState
+import com.example.playback.PlaybackHeaderState
 import com.example.ui.navigation.AlbumDetailRoute
 import com.example.ui.navigation.ArtistDetailRoute
 import com.example.ui.navigation.BrowseRoute
@@ -43,7 +45,7 @@ internal fun SonicBloomNavGraph(
     navController: NavHostController,
     viewModel: SonicBloomViewModel,
     libraryState: LibraryUiState,
-    playbackState: PlaybackUiState,
+    playbackHeaderState: PlaybackHeaderState,
     selectedTrackIds: Set<String>,
     launchers: SonicBloomLaunchers,
     onNavigateTopLevel: (Any) -> Unit,
@@ -77,11 +79,14 @@ internal fun SonicBloomNavGraph(
         modifier = modifier
     ) {
         composable<HomeRoute> {
+            val trackAnnotations by viewModel.trackAnnotations.collectAsStateWithLifecycle()
+            val dynamicColors by viewModel.dynamicColors.collectAsStateWithLifecycle()
             HomeScreen(
                 libraryState = libraryState,
-                currentTrackId = playbackState.currentTrack?.id,
-                isPlaying = playbackState.isPlaying,
-                sleepTimer = playbackState.sleepTimer,
+                trackAnnotations = trackAnnotations,
+                currentTrackId = playbackHeaderState.currentTrack?.id,
+                isPlaying = playbackHeaderState.isPlaying,
+                sleepTimer = playbackHeaderState.sleepTimer,
                 onCycleTheme = viewModel::cycleThemeMode,
                 onOpenSettings = onOpenSettings,
                 onRequestAudioPermission = launchers.launchPermission,
@@ -104,11 +109,11 @@ internal fun SonicBloomNavGraph(
                 onOpenInsights = onOpenInsights,
                 onOpenDriveMode = onOpenDriveMode,
                 onOpenGlobalSearch = onOpenGlobalSearch,
-                currentTrack = playbackState.currentTrack,
-                currentPositionMs = playbackState.positionMs,
+                currentTrack = playbackHeaderState.currentTrack,
+                dynamicColors = dynamicColors,
                 onResumeQuickTrack = { track ->
-                    if (playbackState.currentTrack?.id == track.id) {
-                        if (!playbackState.isPlaying) viewModel.togglePlayPause()
+                    if (playbackHeaderState.currentTrack?.id == track.id) {
+                        if (!playbackHeaderState.isPlaying) viewModel.togglePlayPause()
                         onOpenNowPlaying()
                     } else {
                         viewModel.playTracks(listOf(track), 0)
@@ -116,15 +121,21 @@ internal fun SonicBloomNavGraph(
                 },
                 onOpenCustomizeHome = onOpenCustomizeHome,
                 onImportAudioFolder = launchers.launchImportFolder,
-                bottomOverlayPadding = bottomOverlayPadding
+                onResetMinDuration = { viewModel.setMinTrackDurationSec(0) },
+                onClearExcludedFolders = viewModel::clearExcludedFolders,
+                bottomOverlayPadding = bottomOverlayPadding,
+                quickResumePosition = {
+                    val mini by viewModel.miniPlayerState.collectAsStateWithLifecycle()
+                    mini.positionMs
+                }
             )
         }
 
         composable<TracksRoute> {
             TracksScreen(
                 libraryState = libraryState,
-                currentTrackId = playbackState.currentTrack?.id,
-                isPlaying = playbackState.isPlaying,
+                currentTrackId = playbackHeaderState.currentTrack?.id,
+                isPlaying = playbackHeaderState.isPlaying,
                 onCycleTheme = viewModel::cycleThemeMode,
                 onOpenSettings = onOpenSettings,
                 onSearchQueryChange = viewModel::updateSearchQuery,
@@ -151,6 +162,8 @@ internal fun SonicBloomNavGraph(
                 onOpenGlobalSearch = onOpenGlobalSearch,
                 onBatchEditTags = onOpenBatchTagPool,
                 onImportAudioFolder = launchers.launchImportFolder,
+                onResetMinDuration = { viewModel.setMinTrackDurationSec(0) },
+                onClearExcludedFolders = viewModel::clearExcludedFolders,
                 bottomOverlayPadding = bottomOverlayPadding
             )
         }
@@ -166,8 +179,8 @@ internal fun SonicBloomNavGraph(
                 onOpenArtist = { artistName -> navController.navigate(ArtistDetailRoute(artistName)) },
                 onOpenFolder = { folderName -> navController.navigate(FolderDetailRoute(folderName)) },
                 onOpenGenre = { genreName -> navController.navigate(GenreDetailRoute(genreName)) },
-                currentTrackId = playbackState.currentTrack?.id,
-                isPlaying = playbackState.isPlaying,
+                currentTrackId = playbackHeaderState.currentTrack?.id,
+                isPlaying = playbackHeaderState.isPlaying,
                 onPlayTracks = viewModel::playTracks,
                 onToggleFavorite = viewModel::toggleFavorite,
                 onTrackMoreClick = onOpenTrackSheet,
@@ -184,6 +197,8 @@ internal fun SonicBloomNavGraph(
                 onOpenFolderPath = { name, relPath ->
                     navController.navigate(FolderDetailRoute(folderName = name, relativePath = relPath))
                 },
+                onResetMinDuration = { viewModel.setMinTrackDurationSec(0) },
+                onClearExcludedFolders = viewModel::clearExcludedFolders,
                 bottomOverlayPadding = bottomOverlayPadding
             )
         }
@@ -203,8 +218,8 @@ internal fun SonicBloomNavGraph(
                 onCreatePlaylist = { name -> viewModel.createPlaylist(name) },
                 onRenamePlaylist = viewModel::renamePlaylist,
                 onDeletePlaylist = viewModel::deletePlaylist,
-                currentTrackId = playbackState.currentTrack?.id,
-                isPlaying = playbackState.isPlaying,
+                currentTrackId = playbackHeaderState.currentTrack?.id,
+                isPlaying = playbackHeaderState.isPlaying,
                 onOpenBatchTrackPicker = onOpenBatchPickerPlaylist,
                 onPlayTracks = viewModel::playTracks,
                 onToggleFavorite = viewModel::toggleFavorite,
@@ -245,8 +260,8 @@ internal fun SonicBloomNavGraph(
                 subtitle = album?.artist ?: "Unknown Artist",
                 coverArtUri = album?.albumArtUri,
                 tracks = tracks,
-                currentTrackId = playbackState.currentTrack?.id,
-                isPlaying = playbackState.isPlaying,
+                currentTrackId = playbackHeaderState.currentTrack?.id,
+                isPlaying = playbackHeaderState.isPlaying,
                 onNavigateBack = { navController.popBackStack() },
                 onPlayTracks = viewModel::playTracks,
                 onToggleFavorite = viewModel::toggleFavorite,
@@ -275,8 +290,8 @@ internal fun SonicBloomNavGraph(
                 subtitle = "Artist Collection",
                 coverArtUri = tracks.firstNotNullOfOrNull { it.albumArtUri },
                 tracks = tracks,
-                currentTrackId = playbackState.currentTrack?.id,
-                isPlaying = playbackState.isPlaying,
+                currentTrackId = playbackHeaderState.currentTrack?.id,
+                isPlaying = playbackHeaderState.isPlaying,
                 onNavigateBack = { navController.popBackStack() },
                 onPlayTracks = viewModel::playTracks,
                 onToggleFavorite = viewModel::toggleFavorite,
@@ -303,8 +318,8 @@ internal fun SonicBloomNavGraph(
                 subtitle = route.relativePath.ifBlank { "Device Folder" },
                 coverArtUri = tracks.firstNotNullOfOrNull { it.albumArtUri },
                 tracks = tracks,
-                currentTrackId = playbackState.currentTrack?.id,
-                isPlaying = playbackState.isPlaying,
+                currentTrackId = playbackHeaderState.currentTrack?.id,
+                isPlaying = playbackHeaderState.isPlaying,
                 onNavigateBack = { navController.popBackStack() },
                 onPlayTracks = viewModel::playTracks,
                 onToggleFavorite = viewModel::toggleFavorite,
@@ -331,8 +346,8 @@ internal fun SonicBloomNavGraph(
                 subtitle = "Genre Collection",
                 coverArtUri = tracks.firstNotNullOfOrNull { it.albumArtUri },
                 tracks = tracks,
-                currentTrackId = playbackState.currentTrack?.id,
-                isPlaying = playbackState.isPlaying,
+                currentTrackId = playbackHeaderState.currentTrack?.id,
+                isPlaying = playbackHeaderState.isPlaying,
                 onNavigateBack = { navController.popBackStack() },
                 onPlayTracks = viewModel::playTracks,
                 onToggleFavorite = viewModel::toggleFavorite,
@@ -383,8 +398,8 @@ internal fun SonicBloomNavGraph(
                 subtitle = subtitle,
                 coverArtUri = tracks.firstNotNullOfOrNull { it.albumArtUri },
                 tracks = tracks,
-                currentTrackId = playbackState.currentTrack?.id,
-                isPlaying = playbackState.isPlaying,
+                currentTrackId = playbackHeaderState.currentTrack?.id,
+                isPlaying = playbackHeaderState.isPlaying,
                 playlistContextId = contextPlaylistId,
                 onNavigateBack = { navController.popBackStack() },
                 onOpenBatchTrackPicker = contextPlaylistId?.let { pid ->
@@ -422,8 +437,8 @@ internal fun SonicBloomNavGraph(
                 subtitle = "Custom Smart Mix (${smart?.ruleSet?.rules?.size ?: 0} rules)",
                 coverArtUri = tracks.firstNotNullOfOrNull { it.albumArtUri },
                 tracks = tracks,
-                currentTrackId = playbackState.currentTrack?.id,
-                isPlaying = playbackState.isPlaying,
+                currentTrackId = playbackHeaderState.currentTrack?.id,
+                isPlaying = playbackHeaderState.isPlaying,
                 onNavigateBack = { navController.popBackStack() },
                 onPlayTracks = viewModel::playTracks,
                 onToggleFavorite = viewModel::toggleFavorite,

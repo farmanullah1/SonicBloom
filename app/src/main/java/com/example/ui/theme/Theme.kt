@@ -11,15 +11,19 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.example.data.model.AppFontPreset
+import com.example.data.model.HomeCardDensity
 import com.example.data.model.StudioAccentPreset
 import com.example.data.model.ThemeMode
 
 val LocalReduceMotion = staticCompositionLocalOf { false }
+val LocalHomeCardDensity = staticCompositionLocalOf { HomeCardDensity.BALANCED }
 
 private val SonicBloomDarkScheme = darkColorScheme(
     primary = BloomCoralDark,
@@ -185,24 +189,87 @@ fun resolveIsDarkTheme(themeMode: ThemeMode): Boolean {
     }
 }
 
+internal fun applyAmoledDarkSurfaces(base: ColorScheme): ColorScheme = base.copy(
+    background = Color.Black,
+    surface = Color(0xFF060608),
+    surfaceVariant = Color(0xFF101014),
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = Color(0xFF0B0B0E),
+    surfaceContainer = Color(0xFF111115),
+    surfaceContainerHigh = Color(0xFF18181E),
+    surfaceContainerHighest = Color(0xFF22222A),
+    outline = Color(0xFF3E3E4A),
+    outlineVariant = Color(0xFF1F1F26),
+    onPrimary = Color.Black,
+    onSecondary = Color.Black,
+    onTertiary = Color.Black
+)
+
+internal fun applyHighContrast(base: ColorScheme, darkTheme: Boolean): ColorScheme =
+    if (darkTheme) {
+        base.copy(
+            onBackground = Color.White,
+            onSurface = Color.White,
+            onSurfaceVariant = Color(0xFFD6DCE8),
+            outline = Color(0xFF8C96AA),
+            outlineVariant = Color(0xFF525A6B)
+        )
+    } else {
+        base.copy(
+            onBackground = Color.Black,
+            onSurface = Color.Black,
+            onSurfaceVariant = Color(0xFF262A33),
+            outline = Color(0xFF474C57),
+            outlineVariant = Color(0xFF8A8F9B)
+        )
+    }
+
+internal fun resolveSonicBloomColorScheme(
+    base: ColorScheme,
+    darkTheme: Boolean,
+    accentPreset: StudioAccentPreset,
+    amoledBlack: Boolean,
+    highContrast: Boolean,
+    isMaterialYou: Boolean
+): ColorScheme {
+    val withAccent = if (isMaterialYou) base else applyAccentPreset(base, accentPreset, darkTheme)
+    val withAmoled = if (darkTheme && amoledBlack) applyAmoledDarkSurfaces(withAccent) else withAccent
+    return if (highContrast) applyHighContrast(withAmoled, darkTheme) else withAmoled
+}
+
 @Composable
 fun SonicBloomTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     useMaterialYou: Boolean = false,
     accentPreset: StudioAccentPreset = StudioAccentPreset.CORAL,
+    amoledBlack: Boolean = false,
+    highContrast: Boolean = false,
+    fontPreset: AppFontPreset = AppFontPreset.STUDIO_SYNE,
+    uiTextScale: Float = 1.0f,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
-    val colorScheme = if (useMaterialYou && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    val isMaterialYouActive = useMaterialYou && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val base = if (isMaterialYouActive) {
         if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     } else {
-        val base = if (darkTheme) SonicBloomDarkScheme else SonicBloomLightScheme
-        applyAccentPreset(base, accentPreset, darkTheme)
+        if (darkTheme) SonicBloomDarkScheme else SonicBloomLightScheme
+    }
+    val colorScheme = resolveSonicBloomColorScheme(
+        base = base,
+        darkTheme = darkTheme,
+        accentPreset = accentPreset,
+        amoledBlack = amoledBlack,
+        highContrast = highContrast,
+        isMaterialYou = isMaterialYouActive
+    )
+    val typography = remember(fontPreset, uiTextScale) {
+        buildSonicBloomTypography(preset = fontPreset, scale = uiTextScale)
     }
 
     MaterialTheme(
         colorScheme = colorScheme,
-        typography = SonicBloomTypography,
+        typography = typography,
         shapes = SonicBloomShapes,
         content = content
     )

@@ -89,6 +89,7 @@ import com.example.data.model.AudioTrack
 import com.example.data.model.TrackFilterOption
 import com.example.data.model.TrackSortOption
 import com.example.ui.components.BatchSelectionBar
+import com.example.ui.components.FilterRecoveryChipsRow
 import com.example.ui.components.SonicBloomTopBar
 import com.example.ui.components.StudioEmptyState
 import com.example.ui.components.StudioErrorBanner
@@ -129,6 +130,8 @@ fun TracksScreen(
     onOpenGlobalSearch: (() -> Unit)? = null,
     onBatchEditTags: ((List<AudioTrack>) -> Unit)? = null,
     onImportAudioFolder: () -> Unit = {},
+    onResetMinDuration: () -> Unit = {},
+    onClearExcludedFolders: () -> Unit = {},
     bottomOverlayPadding: Dp = 0.dp
 ) {
     val reduceMotion = LocalReduceMotion.current
@@ -621,6 +624,16 @@ fun TracksScreen(
                     } else null,
                     illustrationContentDescription = if (!libraryState.hasActiveTrackFilters) {
                         stringResource(R.string.cd_empty_library_illustration)
+                    } else null,
+                    recoveryContent = if (libraryState.minTrackDurationSec > 0 || libraryState.excludedFolders.isNotEmpty()) {
+                        {
+                            FilterRecoveryChipsRow(
+                                minTrackDurationSec = libraryState.minTrackDurationSec,
+                                excludedFolderCount = libraryState.excludedFolders.size,
+                                onResetMinDuration = onResetMinDuration,
+                                onClearExcludedFolders = onClearExcludedFolders
+                            )
+                        }
                     } else null,
                     action = {
                         if (libraryState.hasActiveTrackFilters) {

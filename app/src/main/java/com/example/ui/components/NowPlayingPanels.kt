@@ -69,8 +69,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.model.AudioTrack
+import com.example.data.model.CrossfadePreviewState
+import com.example.data.model.LyricsAlignment
+import com.example.data.model.LyricsStylingConfig
+import com.example.data.model.SeekBarStyle
 import com.example.data.model.TrackLyrics
 import com.example.ui.util.LyricsParser
 import com.example.ui.util.formatDurationMs
@@ -89,7 +94,8 @@ fun LyricsPanel(
     onNudgeOffset: (Int) -> Unit = {},
     onResetOffset: () -> Unit = {},
     modifier: Modifier = Modifier,
-    onOpenLyricsStudio: (() -> Unit)? = null
+    onOpenLyricsStudio: (() -> Unit)? = null,
+    lyricsStyling: LyricsStylingConfig = LyricsStylingConfig()
 ) {
     val listState = rememberLazyListState()
     val lines = trackLyrics?.lines.orEmpty()
@@ -342,33 +348,45 @@ fun LyricsPanel(
                     }
                 }
             } else {
+                val safeFontScale = lyricsStyling.fontScale.takeIf { it.isFinite() }?.coerceIn(0.85f, 1.6f) ?: 1.0f
+                val safeSpacingScale = lyricsStyling.lineSpacingScale.takeIf { it.isFinite() }?.coerceIn(1.0f, 1.5f) ?: 1.0f
+                val resolvedAlign = when (lyricsStyling.alignment) {
+                    LyricsAlignment.LEFT -> TextAlign.Start
+                    LyricsAlignment.CENTER -> TextAlign.Center
+                }
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy((10f * safeSpacingScale).dp)
                 ) {
                     itemsIndexed(lines) { index, line ->
                         val isActive = index == activeIdx
+                        val inactiveColor = if (lyricsStyling.fadeInactiveLines) {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.56f)
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
                         val textColor by animateColorAsState(
-                            targetValue = if (isActive) {
-                                accentColor
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
+                            targetValue = if (isActive) accentColor else inactiveColor,
                             animationSpec = tween(220),
                             label = "lyric_line_color"
                         )
                         val seekTarget = LyricsParser.shiftedTimestampMs(line.timestampMs, offsetMs)
+                        val baseStyle = if (isActive) {
+                            MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                        } else {
+                            MaterialTheme.typography.bodyMedium
+                        }
+                        val scaledStyle = baseStyle.copy(
+                            fontSize = (baseStyle.fontSize.value * safeFontScale).sp,
+                            lineHeight = (baseStyle.lineHeight.value * safeFontScale * (0.95f + 0.1f * safeSpacingScale)).sp
+                        )
                         Text(
                             text = line.text,
-                            style = if (isActive) {
-                                MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                            } else {
-                                MaterialTheme.typography.bodyMedium
-                            },
+                            style = scaledStyle,
                             color = textColor,
-                            textAlign = TextAlign.Center,
+                            textAlign = resolvedAlign,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
@@ -516,7 +534,10 @@ fun InteractiveWaveformBar(
     inactiveColor: Color,
     loopColor: Color,
     onScrubStartOrMove: (Float) -> Unit,
-    onScrubEnd: (Float) -> Unit
+    onScrubEnd: (Float) -> Unit,
+    crossfadePreview: CrossfadePreviewState? = null,
+    crossfadeColor: Color = MaterialTheme.colorScheme.secondary,
+    seekBarStyle: SeekBarStyle = SeekBarStyle.WAVEFORM_BARS
 ) {
     val haptic = LocalHapticFeedback.current
     val latestStartOrMove by rememberUpdatedState(onScrubStartOrMove)
@@ -623,37 +644,161 @@ fun InteractiveWaveformBar(
 
         val totalBars = amplitudes.size
         val step = size.width / totalBars
-        val barWidth = (step * 0.56f).coerceAtLeast(2.5f)
-        amplitudes.forEachIndexed { idx, amp ->
-            val fraction = idx.toFloat() / totalBars.toFloat()
-            val safeAmp = if (amp.isFinite()) amp.coerceIn(0.14f, 1.0f) else 0.14f
-            val barHeight = (size.height - 8f) * safeAmp
-            val top = (size.height - barHeight) / 2f
+        val playheadX = (clampedProgress * size.width).coerceIn(2f, (size.width - 2f).coerceAtLeast(2f))
+        val centerY = size.height / 2f
+
+        when (seekBarStyle) {
+            SeekBarStyle.WAVEFORM_BARS -> {
+                val barWidth = (step * 0.56f).coerceAtLeast(2.5f)
+                amplitudes.forEachIndexed { idx, amp ->
+                    val fraction = idx.toFloat() / totalBars.toFloat()
+                    val safeAmp = if (amp.isFinite()) amp.coerceIn(0.14f, 1.0f) else 0.14f
+                    val barHeight = (size.height - 8f) * safeAmp
+                    val top = (size.height - barHeight) / 2f
+                    drawRoundRect(
+                        color = if (fraction <= clampedProgress) activeColor else inactiveColor,
+                        topLeft = Offset(idx * step, top),
+                        size = Size(barWidth, barHeight),
+                        cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+                    )
+                }
+            }
+
+            SeekBarStyle.MIRROR_WAVE -> {
+                val barWidth = (step * 0.54f).coerceAtLeast(2f)
+                val halfMax = (size.height - 10f) / 2f
+                drawLine(
+                    color = inactiveColor.copy(alpha = 0.45f),
+                    start = Offset(0f, centerY),
+                    end = Offset(size.width, centerY),
+                    strokeWidth = 1.5f
+                )
+                amplitudes.forEachIndexed { idx, amp ->
+                    val fraction = idx.toFloat() / totalBars.toFloat()
+                    val safeAmp = if (amp.isFinite()) amp.coerceIn(0.14f, 1.0f) else 0.14f
+                    val h = (halfMax * safeAmp).coerceAtLeast(3f)
+                    val color = if (fraction <= clampedProgress) activeColor else inactiveColor
+                    drawRoundRect(
+                        color = color,
+                        topLeft = Offset(idx * step, centerY - h),
+                        size = Size(barWidth, h - 1.5f),
+                        cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+                    )
+                    drawRoundRect(
+                        color = color.copy(alpha = if (fraction <= clampedProgress) 0.55f else 0.35f),
+                        topLeft = Offset(idx * step, centerY + 1.5f),
+                        size = Size(barWidth, h * 0.65f),
+                        cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+                    )
+                }
+            }
+
+            SeekBarStyle.SMOOTH_PROGRESS -> {
+                val trackH = 10f
+                val top = centerY - trackH / 2f
+                drawRoundRect(
+                    color = inactiveColor.copy(alpha = 0.55f),
+                    topLeft = Offset(0f, top),
+                    size = Size(size.width, trackH),
+                    cornerRadius = CornerRadius(trackH / 2f, trackH / 2f)
+                )
+                drawRoundRect(
+                    color = activeColor,
+                    topLeft = Offset(0f, top),
+                    size = Size(playheadX.coerceAtLeast(trackH), trackH),
+                    cornerRadius = CornerRadius(trackH / 2f, trackH / 2f)
+                )
+                drawCircle(
+                    color = activeColor.copy(alpha = 0.25f),
+                    radius = 14f,
+                    center = Offset(playheadX, centerY)
+                )
+                drawCircle(
+                    color = activeColor,
+                    radius = 7f,
+                    center = Offset(playheadX, centerY)
+                )
+            }
+
+            SeekBarStyle.MINIMAL_LINE -> {
+                val lineH = 3.5f
+                drawRoundRect(
+                    color = inactiveColor.copy(alpha = 0.5f),
+                    topLeft = Offset(0f, centerY - lineH / 2f),
+                    size = Size(size.width, lineH),
+                    cornerRadius = CornerRadius(999f, 999f)
+                )
+                drawRoundRect(
+                    color = activeColor,
+                    topLeft = Offset(0f, centerY - lineH / 2f),
+                    size = Size(playheadX.coerceAtLeast(lineH), lineH),
+                    cornerRadius = CornerRadius(999f, 999f)
+                )
+                drawCircle(
+                    color = activeColor,
+                    radius = 5.5f,
+                    center = Offset(playheadX, centerY)
+                )
+            }
+        }
+
+        val activeCrossfade = crossfadePreview
+        val showCrossfade = activeCrossfade?.isActive == true &&
+            activeCrossfade.progress > 0f &&
+            activeCrossfade.incomingAmplitudes.isNotEmpty()
+        if (showCrossfade) {
+            val fadeProgress = activeCrossfade.progress.coerceIn(0f, 1f)
+            val incomingBars = activeCrossfade.incomingAmplitudes
+            val inStep = size.width / incomingBars.size.coerceAtLeast(1)
+            val inBarWidth = (inStep * 0.48f).coerceAtLeast(2f)
+            val blendX = fadeProgress * size.width
             drawRoundRect(
-                color = if (fraction <= clampedProgress) activeColor else inactiveColor,
-                topLeft = Offset(idx * step, top),
-                size = Size(barWidth, barHeight),
-                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+                color = crossfadeColor.copy(alpha = 0.08f + 0.06f * fadeProgress),
+                topLeft = Offset(0f, 2f),
+                size = Size(blendX.coerceAtLeast(2f), size.height - 4f),
+                cornerRadius = CornerRadius(6f, 6f)
+            )
+            incomingBars.forEachIndexed { idx, amp ->
+                val x = idx * inStep
+                if (x <= blendX) {
+                    val safeAmp = if (amp.isFinite()) amp.coerceIn(0.14f, 1.0f) else 0.14f
+                    val barHeight = (size.height - 14f) * safeAmp
+                    val top = (size.height - barHeight) / 2f
+                    val localFade = ((blendX - x) / (size.width * 0.25f).coerceAtLeast(1f)).coerceIn(0.25f, 1f)
+                    drawRoundRect(
+                        color = crossfadeColor.copy(alpha = 0.55f * fadeProgress * localFade),
+                        topLeft = Offset(x + 1f, top),
+                        size = Size(inBarWidth, barHeight),
+                        cornerRadius = CornerRadius(inBarWidth / 2f, inBarWidth / 2f)
+                    )
+                }
+            }
+            drawLine(
+                color = crossfadeColor.copy(alpha = 0.85f),
+                start = Offset(blendX, 0f),
+                end = Offset(blendX, size.height),
+                strokeWidth = 2.5f
             )
         }
 
-        val playheadX = (clampedProgress * size.width).coerceIn(2f, (size.width - 2f).coerceAtLeast(2f))
-        drawLine(
-            color = activeColor.copy(alpha = 0.35f),
-            start = Offset(playheadX, 2f),
-            end = Offset(playheadX, size.height - 2f),
-            strokeWidth = 6f
-        )
-        drawLine(
-            color = activeColor,
-            start = Offset(playheadX, 2f),
-            end = Offset(playheadX, size.height - 2f),
-            strokeWidth = 2.5f
-        )
-        drawCircle(
-            color = activeColor,
-            radius = 4.5f,
-            center = Offset(playheadX, 4.5f)
-        )
+        if (seekBarStyle == SeekBarStyle.WAVEFORM_BARS || seekBarStyle == SeekBarStyle.MIRROR_WAVE) {
+            drawLine(
+                color = activeColor.copy(alpha = 0.35f),
+                start = Offset(playheadX, 2f),
+                end = Offset(playheadX, size.height - 2f),
+                strokeWidth = 6f
+            )
+            drawLine(
+                color = activeColor,
+                start = Offset(playheadX, 2f),
+                end = Offset(playheadX, size.height - 2f),
+                strokeWidth = 2.5f
+            )
+            drawCircle(
+                color = activeColor,
+                radius = 4.5f,
+                center = Offset(playheadX, 4.5f)
+            )
+        }
     }
 }
