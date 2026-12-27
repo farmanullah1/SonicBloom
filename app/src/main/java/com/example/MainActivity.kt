@@ -13,6 +13,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -45,7 +46,68 @@ class MainActivity : ComponentActivity() {
                 factory = SonicBloomViewModel.provideFactory(container)
             )
             val libraryState by vm.libraryState.collectAsStateWithLifecycle()
-            val isDarkTheme = resolveIsDarkTheme(libraryState.themeMode)
+            val playbackHeader by vm.playbackHeaderState.collectAsStateWithLifecycle()
+            val nightTick by androidx.compose.runtime.produceState(
+                initialValue = System.currentTimeMillis(),
+                key1 = libraryState.nightSchedule
+            ) {
+                while (true) {
+                    value = System.currentTimeMillis()
+                    if (!libraryState.nightSchedule.enabled) break
+                    val delayMs = com.example.ui.util.NightScheduleEvaluator
+                        .millisUntilNextBoundary(libraryState.nightSchedule, value)
+                    kotlinx.coroutines.delay(delayMs.coerceAtMost(60_000L * 15L))
+                }
+            }
+            val nightActive = remember(libraryState.nightSchedule, nightTick) {
+                com.example.ui.util.NightScheduleEvaluator.isActiveNow(libraryState.nightSchedule, nightTick)
+            }
+            val allPresets = remember(libraryState.customThemePresets) {
+                com.example.data.model.ThemePresetBundle.builtInPresets + libraryState.customThemePresets
+            }
+            val activePlaylistContextId by vm.activePlaylistContextId.collectAsStateWithLifecycle()
+            val activeCollectionPreset = remember(
+                libraryState.collectionThemeOverridesEnabled,
+                activePlaylistContextId,
+                playbackHeader.currentTrack?.album,
+                playbackHeader.currentTrack?.artist,
+                libraryState.collectionThemeOverrides,
+                allPresets
+            ) {
+                if (!libraryState.collectionThemeOverridesEnabled) return@remember null
+                val playlistTarget = activePlaylistContextId?.let { pid ->
+                    libraryState.collectionThemeOverrides[
+                        com.example.data.model.collectionThemeKeyForPlaylist(pid)
+                    ]
+                }
+                val albumTarget = playbackHeader.currentTrack?.let { track ->
+                    val key = com.example.data.model.collectionThemeKeyForAlbum(track.album, track.artist)
+                    libraryState.collectionThemeOverrides[key]
+                }
+                val targetName = playlistTarget ?: albumTarget ?: return@remember null
+                allPresets.firstOrNull { it.name.equals(targetName, ignoreCase = true) }
+            }
+            val nightTargetPreset = remember(libraryState.nightSchedule, allPresets) {
+                val cfg = libraryState.nightSchedule
+                if (cfg.target == com.example.data.model.NightScheduleTarget.PRESET && cfg.presetName != null) {
+                    allPresets.firstOrNull { it.name.equals(cfg.presetName, ignoreCase = true) }
+                } else null
+            }
+            val resolvedAppearance = remember(
+                libraryState,
+                activeCollectionPreset,
+                nightActive,
+                nightTargetPreset
+            ) {
+                com.example.ui.util.resolveEffectiveThemeAppearance(
+                    basePreset = libraryState.toThemePresetBundle("Current"),
+                    collectionOverridePreset = activeCollectionPreset,
+                    nightScheduleActive = nightActive,
+                    nightTargetPreset = nightTargetPreset,
+                    nightAmoledOnly = libraryState.nightSchedule.target == com.example.data.model.NightScheduleTarget.AMOLED_ONLY
+                )
+            }
+            val isDarkTheme = resolveIsDarkTheme(resolvedAppearance.themeMode)
 
             LaunchedEffect(isDarkTheme) {
                 enableEdgeToEdge(
@@ -64,12 +126,14 @@ class MainActivity : ComponentActivity() {
 
             SonicBloomTheme(
                 darkTheme = isDarkTheme,
-                useMaterialYou = libraryState.useMaterialYou,
-                accentPreset = libraryState.studioAccentPreset,
-                amoledBlack = libraryState.amoledBlackEnabled,
-                highContrast = libraryState.highContrastEnabled,
-                fontPreset = libraryState.appFontPreset,
-                uiTextScale = libraryState.uiTextScale
+                useMaterialYou = resolvedAppearance.useMaterialYou,
+                accentPreset = resolvedAppearance.studioAccentPreset,
+                customPrimaryHex = resolvedAppearance.customPrimaryHex,
+                customSecondaryHex = resolvedAppearance.customSecondaryHex,
+                amoledBlack = resolvedAppearance.amoledBlackEnabled,
+                highContrast = resolvedAppearance.highContrastEnabled,
+                fontPreset = resolvedAppearance.appFontPreset,
+                uiTextScale = resolvedAppearance.uiTextScale
             ) {
                 SonicBloomApp(
                     viewModel = vm,

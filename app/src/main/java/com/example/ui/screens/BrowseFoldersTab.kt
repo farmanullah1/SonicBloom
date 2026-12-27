@@ -44,6 +44,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.AudioTrack
+import com.example.ui.components.CategoryArtType
+import com.example.ui.components.CategoryArtwork
 import com.example.ui.components.FilterRecoveryChipsRow
 import com.example.ui.components.StudioEmptyState
 import com.example.ui.components.TrackRowItem
@@ -272,20 +274,13 @@ internal fun BrowseFoldersTab(
                                 modifier = Modifier.padding(14.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.FolderOpen,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.secondary,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
+                                CategoryArtwork(
+                                    artUri = null,
+                                    categoryType = CategoryArtType.FOLDER,
+                                    name = child.name,
+                                    size = 46.dp,
+                                    shape = RoundedCornerShape(12.dp)
+                                )
                                 Spacer(modifier = Modifier.width(14.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
@@ -398,20 +393,13 @@ internal fun BrowseFoldersTab(
                         modifier = Modifier.padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.FolderOpen,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
+                        CategoryArtwork(
+                            artUri = null,
+                            categoryType = CategoryArtType.FOLDER,
+                            name = folder.name,
+                            size = 46.dp,
+                            shape = RoundedCornerShape(12.dp)
+                        )
                         Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(

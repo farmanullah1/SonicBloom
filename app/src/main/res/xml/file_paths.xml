@@ -3,4 +3,22 @@
     <cache-path
         name="shared_logs"
         path="shared_logs/" />
+    <cache-path
+        name="shared_presets"
+        path="shared_presets/" />
+    <cache-path
+        name="shared_cues"
+        path="shared_cues/" />
+    <cache-path
+        name="shared_recaps"
+        path="shared_recaps/" />
+    <cache-path
+        name="shared_quotes"
+        path="shared_quotes/" />
+    <cache-path
+        name="shared_eq_presets"
+        path="shared_eq_presets/" />
+    <cache-path
+        name="shared_playlists"
+        path="shared_playlists/" />
 </paths>

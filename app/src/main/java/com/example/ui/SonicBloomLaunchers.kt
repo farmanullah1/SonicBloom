@@ -48,7 +48,9 @@ internal class SonicBloomLaunchers(
     val launchMediaStoreWrite: (IntentSender, PendingMediaStoreWriteAction) -> Unit = { _, _ -> },
     val launchSidecarLrcFolderPicker: (AudioTrack, String) -> Unit = { _, _ -> },
     val launchThemePresetExport: () -> Unit = {},
-    val launchThemePresetImport: () -> Unit = {}
+    val launchThemePresetImport: () -> Unit = {},
+    val launchCueImport: () -> Unit = {},
+    val launchEqPresetJsonImport: () -> Unit = {}
 )
 
 @Composable
@@ -265,6 +267,24 @@ internal fun rememberSonicBloomLaunchers(
         }
     )
 
+    val cueImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = { uri ->
+            if (uri != null) {
+                viewModel.importCueChaptersForCurrentTrack(uri)
+            }
+        }
+    )
+
+    val eqPresetJsonImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = { uri ->
+            if (uri != null) {
+                viewModel.importEqPresetJson(uri)
+            }
+        }
+    )
+
     return remember(context, viewModel, audioPermission) {
         SonicBloomLaunchers(
             audioPermission = audioPermission,
@@ -419,6 +439,18 @@ internal fun rememberSonicBloomLaunchers(
                 runCatching { themePresetImportLauncher.launch(arrayOf("application/json", "*/*")) }
                     .onFailure {
                         viewModel.reportUiMessage("Could not open theme preset file picker.", isError = true)
+                    }
+            },
+            launchCueImport = {
+                runCatching { cueImportLauncher.launch(arrayOf("text/plain", "*/*")) }
+                    .onFailure {
+                        viewModel.reportUiMessage("No file picker available to import .cue chapters.", isError = true)
+                    }
+            },
+            launchEqPresetJsonImport = {
+                runCatching { eqPresetJsonImportLauncher.launch(arrayOf("application/json", "*/*")) }
+                    .onFailure {
+                        viewModel.reportUiMessage("No file picker available to import EQ JSON presets.", isError = true)
                     }
             }
         )

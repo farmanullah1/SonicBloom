@@ -19,7 +19,8 @@ internal class PlaybackCommandsDelegate(
     private val isPlaylistNameDuplicate: (String) -> Boolean,
     private val selectedTrackIdsFlow: MutableStateFlow<Set<String>>,
     private val emitEvent: suspend (UiEvent) -> Unit,
-    private val tryEmitEvent: (UiEvent) -> Unit
+    private val tryEmitEvent: (UiEvent) -> Unit,
+    private val onSaveBookmarkNote: (suspend (trackId: String, positionMs: Long, note: String?) -> Unit)? = null
 ) {
     fun playTracks(tracks: List<AudioTrack>, startIndex: Int = 0) {
         if (tracks.isEmpty()) {
@@ -306,6 +307,36 @@ internal class PlaybackCommandsDelegate(
         scope.launch {
             runCatching { libraryRepository.deleteTrackBookmark(bookmarkId) }
                 .onSuccess { emitEvent(UiEvent.ShowMessage("Removed bookmark.")) }
+        }
+    }
+
+    fun importCueChaptersForCurrentTrack(context: android.content.Context, uri: android.net.Uri) {
+        val track = playbackStateProvider().currentTrack ?: return
+        scope.launch {
+            runCatching {
+                val rawText = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                        ?: error("Could not open .cue file.")
+                }
+                val chapters = com.example.ui.util.CueSheetParser.parse(rawText)
+                require(chapters.isNotEmpty()) { "No TRACK / INDEX 01 chapters found in .cue file." }
+                chapters.forEach { chapter ->
+                    val clampedPos = if (track.durationMs > 0L) {
+                        chapter.positionMs.coerceIn(0L, track.durationMs)
+                    } else {
+                        chapter.positionMs.coerceAtLeast(0L)
+                    }
+                    libraryRepository.addTrackBookmark(track.id, clampedPos, chapter.displayLabel)
+                    if (!chapter.note.isNullOrBlank()) {
+                        onSaveBookmarkNote?.invoke(track.id, clampedPos, chapter.note)
+                    }
+                }
+                chapters.size
+            }.onSuccess { count ->
+                emitEvent(UiEvent.ShowMessage("Imported $count chapter marker(s) for \"${track.title}\"."))
+            }.onFailure { err ->
+                emitEvent(UiEvent.ShowMessage(err.localizedMessage ?: "Failed to import .cue sheet.", isError = true))
+            }
         }
     }
 

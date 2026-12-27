@@ -134,6 +134,24 @@ class PlaybackController(
         updateState = ::updateUiState
     )
 
+    private val transportDelegate = PlaybackTransportDelegate(
+        scope = scope,
+        preferencesRepository = preferencesRepository,
+        stereoBalanceAudioProcessor = stereoBalanceAudioProcessor,
+        activePlayerProvider = ::activeConnectedController,
+        rawControllerProvider = { controller },
+        stateProvider = { _uiState.value },
+        updateState = ::updateUiState,
+        allLibraryTracksProvider = { allLibraryTracks },
+        startPositionTicker = { sessionSyncDelegate.startPositionTicker() },
+        persistSessionSnapshot = { force -> sessionSyncDelegate.persistSessionSnapshot(force) },
+        appendInfiniteRadio = { autoPlayNext -> queueCoordinator.appendInfiniteRadioMixIfNeeded(autoPlayNext) },
+        onRequestConnectWithToggle = {
+            pendingToggleAfterConnect = true
+            connect()
+        }
+    )
+
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (!isPlaying) {
@@ -228,26 +246,18 @@ class PlaybackController(
         }
     }
 
+    private fun mergeTrackArt(old: AudioTrack): AudioTrack {
+        val merged = trackLookupById[old.id] ?: old
+        val resolved = sessionSyncDelegate.getResolvedArt(merged.id)
+        return if (merged.albumArtUri == null && resolved != null) merged.copy(albumArtUri = resolved) else merged
+    }
+
     init {
         scope.launch {
             libraryRepository.allTracks.collect { tracks ->
                 allLibraryTracks = tracks
                 trackLookupById = tracks.associateBy { it.id }
-                updateUiState { state ->
-                    val updatedQueue = state.queue.map { old ->
-                        val merged = trackLookupById[old.id] ?: old
-                        if (merged.albumArtUri == null && sessionSyncDelegate.getResolvedArt(merged.id) != null) {
-                            merged.copy(albumArtUri = sessionSyncDelegate.getResolvedArt(merged.id))
-                        } else merged
-                    }
-                    val current = state.currentTrack?.let { cur ->
-                        val merged = trackLookupById[cur.id] ?: cur
-                        if (merged.albumArtUri == null && sessionSyncDelegate.getResolvedArt(merged.id) != null) {
-                            merged.copy(albumArtUri = sessionSyncDelegate.getResolvedArt(merged.id))
-                        } else merged
-                    }
-                    state.copy(queue = updatedQueue, currentTrack = current)
-                }
+                updateUiState { st -> st.copy(queue = st.queue.map(::mergeTrackArt), currentTrack = st.currentTrack?.let(::mergeTrackArt)) }
                 if (tracks.isNotEmpty() && _uiState.value.queue.isEmpty() && !sessionSyncDelegate.hasAttemptedSessionRestore) {
                     sessionSyncDelegate.restoreSavedSessionIfIdle()
                 }
@@ -318,8 +328,12 @@ class PlaybackController(
                     stereoBalanceAudioProcessor.setDspEqEnabled(prefs.eqEnabled)
                     stereoBalanceAudioProcessor.setDspBandLevelsMb(prefs.dspBandLevelsMb)
                     stereoBalanceAudioProcessor.setStereoWidth(prefs.stereoWidth)
+                    stereoBalanceAudioProcessor.setCrossfeed(prefs.crossfeedEnabled, prefs.crossfeedStrength)
+                    stereoBalanceAudioProcessor.setNightCompressorEnabled(prefs.nightCompressorEnabled)
                     audioEffectManager?.setDspBandLevels(prefs.dspBandLevelsMb)
                     audioEffectManager?.setStereoWidth(prefs.stereoWidth)
+                    audioEffectManager?.setCrossfeed(prefs.crossfeedEnabled, prefs.crossfeedStrength)
+                    audioEffectManager?.setNightCompressorEnabled(prefs.nightCompressorEnabled)
                     audioEffectManager?.setAutoSwitchByOutput(prefs.autoSwitchDeviceEq)
                     routeDelegate.refreshActiveAudioRoute(allowAutoSwitch = prefs.autoSwitchDeviceEq)
                     updateUiState { current ->
@@ -373,23 +387,11 @@ class PlaybackController(
 
     fun clearError() = updateUiState { it.copy(errorMessage = null) }
 
-    fun onAbLoopClick(): String? {
-        val state = _uiState.value
-        val curPos = controller?.currentPosition?.coerceAtLeast(0L) ?: state.positionMs
-        val dur = state.durationMs.takeIf { it > 0L } ?: state.currentTrack?.durationMs ?: 0L
-        if (dur <= AbLoopCoordinator.MIN_SPAN_MS) return null
-        val wasWaitingB = state.loopStartMs != null && state.loopEndMs == null
-        val (nextA, nextB) = AbLoopCoordinator.nextLoopBounds(state.loopStartMs, state.loopEndMs, curPos, dur)
-        if (wasWaitingB && nextB == null) return "Move at least 0.5s away from point A before setting point B."
-        updateUiState { it.copy(loopStartMs = nextA, loopEndMs = nextB) }
-        if (nextA != null && nextB != null) {
-            seekTo(nextA)
-            if (controller?.isPlaying == true) sessionSyncDelegate.startPositionTicker()
-        }
-        return null
-    }
-
-    fun clearAbLoop() = updateUiState { it.copy(loopStartMs = null, loopEndMs = null) }
+    fun onAbLoopClick(): String? = transportDelegate.onAbLoopClick()
+    fun clearAbLoop() = transportDelegate.clearAbLoop()
+    fun setAbLoopRange(startMs: Long, endMs: Long) = transportDelegate.setAbLoopRange(startMs, endMs)
+    fun nudgeAbLoopStart(deltaMs: Long) = transportDelegate.nudgeAbLoopStart(deltaMs)
+    fun nudgeAbLoopEnd(deltaMs: Long) = transportDelegate.nudgeAbLoopEnd(deltaMs)
 
     fun playShuffled(tracks: List<AudioTrack>) {
         if (tracks.isEmpty()) return
@@ -458,123 +460,20 @@ class PlaybackController(
     fun jumpToHistoryTrack(track: AudioTrack) = queueCoordinator.jumpToHistoryTrack(track)
     fun clearQueueHistory() = queueCoordinator.clearQueueHistory()
 
-    fun togglePlayPause() {
-        val player = activeConnectedController() ?: run {
-            pendingToggleAfterConnect = true
-            connect()
-            return
-        }
-        updateUiState { it.copy(errorMessage = null) }
-        if (player.isPlaying) {
-            player.pause()
-        } else {
-            if (player.playbackState == Player.STATE_IDLE && player.mediaItemCount > 0) player.prepare()
-            player.play()
-        }
-    }
-
-    fun seekTo(positionMs: Long) {
-        val player = activeConnectedController() ?: return
-        val maxDur = _uiState.value.durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE
-        val clamped = positionMs.coerceIn(0L, maxDur)
-        player.seekTo(clamped)
-        updateUiState { it.copy(positionMs = clamped, pendingResumePromptTrackId = null) }
-        sessionSyncDelegate.persistSessionSnapshot(force = true)
-    }
-
-    fun seekRelative(deltaMs: Long) = seekTo((activeConnectedController()?.currentPosition ?: _uiState.value.positionMs) + deltaMs)
-
-    fun skipNext() {
-        val player = activeConnectedController() ?: return
-        updateUiState { it.copy(errorMessage = null, loopStartMs = null, loopEndMs = null) }
-        if (player.hasNextMediaItem()) {
-            player.seekToNextMediaItem(); player.prepare(); player.play()
-        } else if (_uiState.value.infiniteRadioEnabled && allLibraryTracks.isNotEmpty()) {
-            queueCoordinator.appendInfiniteRadioMixIfNeeded(autoPlayNext = true)
-        } else if (player.mediaItemCount > 0) {
-            player.seekTo(0, 0L); player.prepare(); player.play()
-        }
-    }
-
-    fun skipPrevious() {
-        val player = activeConnectedController() ?: return
-        updateUiState { it.copy(errorMessage = null) }
-        if (player.currentPosition > 4000L) {
-            player.seekTo(0L)
-        } else if (player.hasPreviousMediaItem()) {
-            updateUiState { it.copy(loopStartMs = null, loopEndMs = null) }
-            player.seekToPreviousMediaItem()
-        } else {
-            player.seekTo(0L)
-        }
-        player.prepare(); player.play()
-    }
-
-    fun toggleShuffle() {
-        val next = !_uiState.value.shuffleEnabled
-        activeConnectedController()?.shuffleModeEnabled = next
-        updateUiState { it.copy(shuffleEnabled = next) }
-        scope.launch { preferencesRepository.setShuffleEnabled(next) }
-    }
-
-    fun cycleRepeatMode() {
-        val next = when (_uiState.value.repeatMode) {
-            RepeatModeOption.OFF -> RepeatModeOption.ALL
-            RepeatModeOption.ALL -> RepeatModeOption.ONE
-            RepeatModeOption.ONE -> RepeatModeOption.OFF
-        }
-        activeConnectedController()?.repeatMode = when (next) {
-            RepeatModeOption.ALL -> Player.REPEAT_MODE_ALL
-            RepeatModeOption.ONE -> Player.REPEAT_MODE_ONE
-            RepeatModeOption.OFF -> Player.REPEAT_MODE_OFF
-        }
-        updateUiState { it.copy(repeatMode = next) }
-        scope.launch { preferencesRepository.setRepeatMode(next) }
-    }
-
-    fun setPlaybackSpeed(speed: Float) {
-        val clamped = speed.takeIf { it.isFinite() }?.coerceIn(0.5f, 2.0f) ?: 1.0f
-        activeConnectedController()?.playbackParameters = PlaybackParameters(clamped, _uiState.value.playbackPitch)
-        updateUiState { it.copy(playbackSpeed = clamped) }
-        scope.launch { preferencesRepository.setPlaybackSpeed(clamped) }
-    }
-
-    fun setPlaybackPitch(pitch: Float) {
-        val clamped = pitch.takeIf { it.isFinite() }?.coerceIn(0.5f, 2.0f) ?: 1.0f
-        activeConnectedController()?.playbackParameters = PlaybackParameters(_uiState.value.playbackSpeed, clamped)
-        updateUiState { it.copy(playbackPitch = clamped) }
-        scope.launch { preferencesRepository.setPlaybackPitch(clamped) }
-    }
-
-    fun setSkipSilenceEnabled(enabled: Boolean) {
-        updateUiState { it.copy(skipSilenceEnabled = enabled) }
-        scope.launch { preferencesRepository.setSkipSilenceEnabled(enabled) }
-    }
-
-    fun setStereoBalance(balance: Float) {
-        val clamped = balance.takeIf { it.isFinite() }?.coerceIn(-1.0f, 1.0f) ?: 0.0f
-        stereoBalanceAudioProcessor.setBalance(clamped)
-        updateUiState { it.copy(stereoBalance = clamped) }
-        scope.launch { preferencesRepository.setStereoBalance(clamped) }
-    }
-
-    fun setPreampGainDb(gainDb: Float) {
-        val clamped = gainDb.takeIf { it.isFinite() }?.coerceIn(-12.0f, 12.0f) ?: 0.0f
-        stereoBalanceAudioProcessor.setPreampDb(clamped)
-        updateUiState { it.copy(preampGainDb = clamped) }
-        scope.launch { preferencesRepository.setPreampGainDb(clamped) }
-    }
-
-    fun setMonoDownmixEnabled(enabled: Boolean) {
-        stereoBalanceAudioProcessor.setMonoDownmix(enabled)
-        updateUiState { it.copy(monoDownmixEnabled = enabled) }
-        scope.launch { preferencesRepository.setMonoDownmixEnabled(enabled) }
-    }
-
-    fun setInfiniteRadioEnabled(enabled: Boolean) {
-        updateUiState { it.copy(infiniteRadioEnabled = enabled) }
-        scope.launch { preferencesRepository.setInfiniteRadioEnabled(enabled) }
-    }
+    fun togglePlayPause() = transportDelegate.togglePlayPause()
+    fun seekTo(positionMs: Long) = transportDelegate.seekTo(positionMs)
+    fun seekRelative(deltaMs: Long) = transportDelegate.seekRelative(deltaMs)
+    fun skipNext() = transportDelegate.skipNext()
+    fun skipPrevious() = transportDelegate.skipPrevious()
+    fun toggleShuffle() = transportDelegate.toggleShuffle()
+    fun cycleRepeatMode() = transportDelegate.cycleRepeatMode()
+    fun setPlaybackSpeed(speed: Float) = transportDelegate.setPlaybackSpeed(speed)
+    fun setPlaybackPitch(pitch: Float) = transportDelegate.setPlaybackPitch(pitch)
+    fun setSkipSilenceEnabled(enabled: Boolean) = transportDelegate.setSkipSilenceEnabled(enabled)
+    fun setStereoBalance(balance: Float) = transportDelegate.setStereoBalance(balance)
+    fun setPreampGainDb(gainDb: Float) = transportDelegate.setPreampGainDb(gainDb)
+    fun setMonoDownmixEnabled(enabled: Boolean) = transportDelegate.setMonoDownmixEnabled(enabled)
+    fun setInfiniteRadioEnabled(enabled: Boolean) = transportDelegate.setInfiniteRadioEnabled(enabled)
 
     fun playNext(track: AudioTrack) = queueCoordinator.playNext(track)
     fun playNextBatch(tracks: List<AudioTrack>) = queueCoordinator.playNextBatch(tracks)

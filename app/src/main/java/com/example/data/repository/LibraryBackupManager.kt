@@ -33,7 +33,22 @@ internal class LibraryBackupManager(
     private val playlistsProvider: () -> Flow<List<PlaylistInfo>>,
     private val allTracksProvider: () -> Flow<List<AudioTrack>>,
     private val createPlaylist: suspend (String) -> Long,
-    private val addTracksToPlaylist: suspend (Long, List<String>) -> Unit
+    private val addTracksToPlaylist: suspend (Long, List<String>) -> Unit,
+    private val studioPreferencesSnapshotProvider: (suspend () -> com.example.data.local.PlayerPreferences)? = null,
+    private val restoreStudioPreferences: (suspend (
+        customThemePresets: List<com.example.data.model.ThemePresetBundle>,
+        genreEqBindings: Map<String, String>,
+        perTrackAudioMemory: Map<String, com.example.data.model.TrackAudioMemory>,
+        collectionThemeOverrides: Map<String, String>,
+        savedAbLoops: Map<String, List<com.example.data.model.SavedAbLoop>>,
+        bookmarkNotes: Map<String, String>
+    ) -> Unit)? = null,
+    private val restorePhase18Preferences: (suspend (
+        playlistOverrides: Map<Long, com.example.data.model.PlaylistPlaybackOverride>,
+        trackLinerNotes: Map<String, String>,
+        pinnedPlaylistIds: Set<Long>
+    ) -> Unit)? = null,
+    private val onBackupExported: (suspend (Long) -> Unit)? = null
 ) {
     suspend fun exportPlaylistToM3u(
         targetUri: Uri,
@@ -106,6 +121,7 @@ internal class LibraryBackupManager(
             val dailyStats = dao.getAllDailyListeningStatsSnapshot()
             val deviceProfiles = dao.getAllDeviceEqProfilesSnapshot()
 
+            val studioPrefs = studioPreferencesSnapshotProvider?.invoke()
             val snapshot = LibraryBackupCodec.buildSnapshot(
                 favorites = favs,
                 playlists = playlistPairs,
@@ -117,13 +133,26 @@ internal class LibraryBackupManager(
                 annotations = annotations,
                 smartPlaylists = smartPlaylists,
                 dailyStats = dailyStats,
-                deviceProfiles = deviceProfiles
+                deviceProfiles = deviceProfiles,
+                customThemePresets = studioPrefs?.customThemePresets.orEmpty(),
+                genreEqBindings = studioPrefs?.genreEqBindings.orEmpty(),
+                perTrackAudioMemory = studioPrefs?.perTrackAudioMemory.orEmpty(),
+                collectionThemeOverrides = studioPrefs?.collectionThemeOverrides.orEmpty(),
+                savedAbLoops = studioPrefs?.savedAbLoops.orEmpty(),
+                bookmarkNotes = studioPrefs?.bookmarkNotes.orEmpty(),
+                playlistOverrides = studioPrefs?.playlistOverrides.orEmpty(),
+                trackLinerNotes = studioPrefs?.trackLinerNotes.orEmpty(),
+                pinnedPlaylistIds = studioPrefs?.pinnedPlaylistIds.orEmpty()
             )
             val encoded = LibraryBackupCodec.encode(snapshot)
             context.contentResolver.openOutputStream(targetUri)?.bufferedWriter()?.use { writer ->
                 writer.write(encoded)
             } ?: error("Unable to open backup destination.")
-            playlistPairs.size + favs.size + bookmarks.size + overrides.size + annotations.size + smartPlaylists.size
+            onBackupExported?.invoke(System.currentTimeMillis())
+            playlistPairs.size + favs.size + bookmarks.size + overrides.size + annotations.size +
+                smartPlaylists.size + (studioPrefs?.customThemePresets?.size ?: 0) +
+                (studioPrefs?.perTrackAudioMemory?.size ?: 0) + (studioPrefs?.genreEqBindings?.size ?: 0) +
+                (studioPrefs?.playlistOverrides?.size ?: 0) + (studioPrefs?.trackLinerNotes?.size ?: 0)
         }
     }
 
@@ -272,6 +301,20 @@ internal class LibraryBackupManager(
                     )
                 }
 
+                restoreStudioPreferences?.invoke(
+                    backup.customThemePresets,
+                    backup.genreEqBindings,
+                    backup.perTrackAudioMemory,
+                    backup.collectionThemeOverrides,
+                    backup.savedAbLoops,
+                    backup.bookmarkNotes
+                )
+                restorePhase18Preferences?.invoke(
+                    backup.playlistOverrides,
+                    backup.trackLinerNotes,
+                    backup.pinnedPlaylistIds
+                )
+
                 BackupRestoreSummary(
                     favoriteCount = backup.favoriteTrackIds.size,
                     playlistCount = importedPlaylists,
@@ -279,7 +322,10 @@ internal class LibraryBackupManager(
                     overrideCount = backup.metadataOverrides.size,
                     lyricsCount = backup.lyrics.size,
                     annotationCount = backup.trackAnnotations.size,
-                    smartPlaylistCount = importedSmartPlaylists
+                    smartPlaylistCount = importedSmartPlaylists,
+                    themePresetCount = backup.customThemePresets.size,
+                    audioMemoryCount = backup.perTrackAudioMemory.size,
+                    genreBindingCount = backup.genreEqBindings.size
                 )
             }
         }

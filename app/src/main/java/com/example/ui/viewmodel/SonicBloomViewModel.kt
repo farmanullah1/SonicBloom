@@ -7,87 +7,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
-import com.example.data.local.DailyListeningStatEntity
-import com.example.data.local.PlayerPreferences
-import com.example.data.local.PreferencesRepository
-import com.example.data.local.SonicBloomDatabase
-import com.example.data.model.ArtworkStageMode
-import com.example.data.model.AudioMeterSnapshot
-import com.example.data.model.AudioOutputRoute
-import com.example.data.model.AudioTrack
-import com.example.data.model.BrowseTab
-import com.example.data.model.CrossfadePreviewState
-import com.example.data.model.CustomSmartPlaylist
-import com.example.data.model.DeviceEqProfile
-import com.example.data.model.DuplicateGroup
-import com.example.data.model.DynamicTrackColors
-import com.example.data.model.EqualizerState
-import com.example.data.model.ErrorCause
-import com.example.data.model.ErrorLogEntry
-import com.example.data.model.ErrorLogExportFormat
-import com.example.data.model.ErrorLogFilter
-import com.example.data.model.ErrorSeverity
-import com.example.data.model.ErrorStatus
-import com.example.data.model.GlobalSearchResults
-import com.example.data.model.HomeSectionConfig
-import com.example.data.model.PlaylistInfo
-import com.example.data.model.QueueSnapshotSummary
-import com.example.data.model.ReplayGainScanState
-import com.example.data.model.SmartPlaylistRuleSet
-import com.example.data.model.SmartPlaylistType
-import com.example.data.model.StudioAccentPreset
-import com.example.data.model.ThemeMode
-import com.example.data.model.TrackAnnotation
-import com.example.data.model.TrackBookmark
-import com.example.data.model.TrackFilterOption
-import com.example.data.model.TrackLyrics
-import com.example.data.model.TrackSortOption
-import com.example.data.model.AppFontPreset
-import com.example.data.model.BottomNavLabelMode
-import com.example.data.model.BottomNavTabConfig
-import com.example.data.model.HomeCardDensity
-import com.example.data.model.LyricsAlignment
-import com.example.data.model.MiniPlayerStyle
-import com.example.data.model.MiniPlayerSwipeAction
-import com.example.data.model.SeekBarStyle
-import com.example.data.model.ThemePresetBundle
-import com.example.data.model.VisualizerStyle
-import com.example.data.model.WaveformData
-import com.example.data.model.defaultHomeLayout
+import com.example.data.local.*
+import com.example.data.model.*
 import com.example.data.repository.ErrorLogRepository
 import com.example.data.repository.MusicLibraryRepository
 import com.example.diagnostics.AppErrorLogger
-import com.example.playback.AudioEffectManager
-import com.example.playback.MiniPlayerState
-import com.example.playback.PlaybackController
-import com.example.playback.PlaybackHeaderState
-import com.example.playback.PlaybackUiState
-import com.example.playback.SonicBloomPlaybackService
-import com.example.ui.util.ArtworkColorExtractor
-import com.example.ui.util.DuplicateTrackFinder
-import com.example.ui.util.PendingMediaStoreWriteAction
-import com.example.ui.util.WaveformExtractor
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
+import com.example.playback.*
+import com.example.ui.util.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class SonicBloomViewModel(
@@ -125,11 +53,11 @@ class SonicBloomViewModel(
     private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<UiEvent> = _events.asSharedFlow()
 
-    private val diagnosticsDelegate = ErrorLogDiagnosticsDelegate(
-        scope = viewModelScope,
-        errorLogRepository = errorLogRepository,
-        emitEvent = { event -> _events.emit(event) }
-    )
+    private val diagnosticsDelegate = ErrorLogDiagnosticsDelegate(viewModelScope, errorLogRepository) { _events.emit(it) }
+    private val libraryPrefsDelegate = LibraryPreferencesDelegate(
+        viewModelScope, preferencesRepository, audioEffectManager, searchQueryFlow, browseSearchQueryFlow,
+        filterOptionFlow, sortOptionFlow, sortAscendingFlow, browseTabFlow, themeModeFlow, isSystemDarkFlow
+    ) { msg -> _events.tryEmit(UiEvent.ShowMessage(msg)) }
 
     val errorLogFilter: StateFlow<ErrorLogFilter> = diagnosticsDelegate.errorLogFilter
     val errorLogs: StateFlow<List<ErrorLogEntry>> = diagnosticsDelegate.errorLogs
@@ -147,118 +75,33 @@ class SonicBloomViewModel(
         .map { state ->
             if (state.isActive && state.incomingTrackId != null && state.incomingAmplitudes.isEmpty()) {
                 state.copy(incomingAmplitudes = WaveformExtractor.fallbackAmplitudes(state.incomingTrackId))
-            } else {
-                state
-            }
+            } else state
         }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = CrossfadePreviewState()
-        )
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), CrossfadePreviewState())
     val queueSnapshots: StateFlow<List<QueueSnapshotSummary>> = libraryRepository.queueSnapshots
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = emptyList()
-        )
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
-    val dynamicColors: StateFlow<DynamicTrackColors> = combine(
-        playbackHeaderState.map { it.currentTrack?.albumArtUri }.distinctUntilChanged(),
-        themeModeFlow,
-        isSystemDarkFlow
-    ) { artUri, mode, systemDark ->
-        val isDark = when (mode) {
-            ThemeMode.SYSTEM -> systemDark
-            ThemeMode.DARK -> true
-            ThemeMode.LIGHT -> false
-        }
-        artUri to isDark
-    }.flatMapLatest { (artUri, isDark) ->
-        flow {
-            emit(ArtworkColorExtractor.extractDynamicColors(appContext, artUri, isDark))
-        }
-    }
-        .flowOn(Dispatchers.IO)
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = DynamicTrackColors()
-        )
+    val dynamicColors: StateFlow<DynamicTrackColors> = buildDynamicColorsFlow(
+        appContext, viewModelScope, playbackHeaderState, themeModeFlow, isSystemDarkFlow
+    )
 
     val currentWaveform: StateFlow<WaveformData> = combine(
         playbackHeaderState.map { it.currentTrack }
             .distinctUntilChanged { a, b -> a?.id == b?.id && a?.sizeBytes == b?.sizeBytes },
         preferencesRepository.preferences.map { it.replayGainAlbumMode }.distinctUntilChanged()
-    ) { track, albumMode ->
-        track to albumMode
-    }.flatMapLatest { (track, albumMode) ->
-        if (track == null) {
-            flowOf(WaveformData())
-        } else {
-            flow {
-                emit(
-                    WaveformData(
-                        trackId = track.id,
-                        amplitudes = WaveformExtractor.fallbackAmplitudes(track.id),
-                        isRealPcm = false
-                    )
-                )
-                isForegroundDecoding = true
-                try {
-                    val realWaveform = libraryRepository.getOrExtractWaveform(track)
-                    val peerGains = if (albumMode && realWaveform.albumReplayGainDb == null && track.album.isNotBlank()) {
-                        val albumTrackIds = libraryState.value.allTracks
-                            .filter { it.album == track.album && it.artist == track.artist }
-                            .map { it.id }
-                        libraryRepository.getCachedGainsForAlbumTracks(albumTrackIds)
-                    } else {
-                        emptyList()
-                    }
-                    val effectiveGain = WaveformExtractor.resolveAlbumOrTrackGainDb(
-                        trackGainDb = realWaveform.replayGainDb,
-                        albumGainDb = realWaveform.albumReplayGainDb,
-                        rmsSuggestedGainDb = realWaveform.suggestedGainDb,
-                        peerAlbumGainsDb = peerGains,
-                        albumMode = albumMode
-                    )
-                    audioEffectManager.updateTrackNormalizationGain(effectiveGain)
-                    emit(realWaveform.copy(suggestedGainDb = effectiveGain))
-                } finally {
-                    isForegroundDecoding = false
-                }
-            }
+    ) { track, albumMode -> track to albumMode }.flatMapLatest { (track, albumMode) ->
+        if (track == null) flowOf(WaveformData()) else flow {
+            emit(WaveformData(trackId = track.id, amplitudes = WaveformExtractor.fallbackAmplitudes(track.id), isRealPcm = false))
+            isForegroundDecoding = true
+            try {
+                emit(extractTrackWaveformWithReplayGain(track, albumMode, libraryState.value.allTracks, libraryRepository, audioEffectManager))
+            } finally { isForegroundDecoding = false }
         }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = WaveformData()
-    )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), WaveformData())
 
-    val currentTrackLyrics: StateFlow<TrackLyrics?> = playbackHeaderState
-        .map { it.currentTrack }
-        .distinctUntilChanged { a, b -> a?.id == b?.id && a?.contentUri == b?.contentUri }
-        .flatMapLatest { track ->
-            if (track == null) {
-                flowOf(null)
-            } else {
-                libraryRepository.observeTrackLyrics(track.id).flatMapLatest { stored ->
-                    if (stored != null) {
-                        flowOf<TrackLyrics?>(stored)
-                    } else {
-                        flow {
-                            emit(libraryRepository.loadEmbeddedLyricsIfAvailable(track))
-                        }
-                    }
-                }
-            }
-        }
-        .flowOn(Dispatchers.IO)
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = null
-        )
+    val currentTrackLyrics: StateFlow<TrackLyrics?> = buildTrackLyricsFlow(
+        viewModelScope, playbackHeaderState, libraryRepository
+    )
 
     private val queryOptionsFlow = combine(
         searchQueryFlow.debounce { if (it.isBlank()) 0L else 180L },
@@ -266,299 +109,124 @@ class SonicBloomViewModel(
         filterOptionFlow,
         sortOptionFlow,
         sortAscendingFlow
-    ) { query, browseQuery, filter, sort, asc ->
-        QueryOptions(query, browseQuery, filter, sort, asc)
-    }
+    ) { q, bq, f, s, asc -> QueryOptions(q, bq, f, s, asc) }
 
     private val statusOptionsFlow = combine(
-        browseTabFlow,
-        hasPermissionFlow,
-        libraryErrorFlow,
-        themeModeFlow,
-        libraryRepository.artCacheSizeBytes
-    ) { tab, perm, err, theme, cacheSize ->
-        StatusOptions(tab, perm, err, theme, cacheSize)
-    }
+        browseTabFlow, hasPermissionFlow, libraryErrorFlow, themeModeFlow, libraryRepository.artCacheSizeBytes
+    ) { tab, perm, err, theme, cache -> StatusOptions(tab, perm, err, theme, cache) }
 
     private val v7LibraryExtrasFlow = combine(
-        libraryRepository.customSmartPlaylists,
-        libraryRepository.dailyListeningStats,
-        hasCompletedInitialScanFlow
-    ) { smartPlaylists, dailyStats, initialScanDone ->
-        Triple(smartPlaylists, dailyStats, initialScanDone)
-    }
+        libraryRepository.customSmartPlaylists, libraryRepository.dailyListeningStats, hasCompletedInitialScanFlow
+    ) { smart, stats, scanDone -> Triple(smart, stats, scanDone) }
 
     private val equalizerDelegate = EqualizerPreferencesDelegate(
-        appContext = appContext,
-        scope = viewModelScope,
-        libraryRepository = libraryRepository,
-        preferencesRepository = preferencesRepository,
-        playbackController = playbackController,
-        audioEffectManager = audioEffectManager,
-        isAutoSwitchDeviceEq = { libraryState.value.autoSwitchDeviceEq },
-        isBtAutoSwitchToastEnabled = { libraryState.value.btAutoSwitchToastEnabled },
-        playbackStateProvider = { playbackState.value },
-        emitEvent = { event -> _events.emit(event) },
-        tryEmitEvent = { event -> _events.tryEmit(event) }
+        appContext, viewModelScope, libraryRepository, preferencesRepository, playbackController, audioEffectManager,
+        { libraryState.value.autoSwitchDeviceEq }, { playbackState.value },
+        { _events.emit(it) }, { _events.tryEmit(it) }, { libraryState.value.btAutoSwitchToastEnabled }
     )
-
     private val libraryProjectionCache = LibraryProjectionCache()
-
     val deviceEqProfiles: StateFlow<Map<AudioOutputRoute, DeviceEqProfile>> = equalizerDelegate.deviceEqProfiles
-
-    val libraryState: StateFlow<LibraryUiState> = combine(
-        libraryRepository.allTracks,
-        libraryRepository.playlists,
-        libraryRepository.isScanning,
-        isPreIndexingWaveformsFlow,
-        preferencesRepository.preferences,
-        queryOptionsFlow,
-        statusOptionsFlow,
-        v7LibraryExtrasFlow
-    ) { values ->
-        @Suppress("UNCHECKED_CAST")
-        val rawTracks = values[0] as List<AudioTrack>
-        @Suppress("UNCHECKED_CAST")
-        val playlists = values[1] as List<PlaylistInfo>
-        val isScanning = values[2] as Boolean
-        val isPreIndexing = values[3] as Boolean
-        val prefs = values[4] as PlayerPreferences
-        val qOpts = values[5] as QueryOptions
-        val sOpts = values[6] as StatusOptions
-        @Suppress("UNCHECKED_CAST")
-        val v7Extras = values[7] as Triple<List<CustomSmartPlaylist>, List<DailyListeningStatEntity>, Boolean>
-
-        computeLibraryUiState(
-            rawTracks = rawTracks,
-            playlists = playlists,
-            isScanning = isScanning,
-            isPreIndexingWaveforms = isPreIndexing,
-            query = qOpts.searchQuery,
-            browseQuery = qOpts.browseSearchQuery,
-            filterOption = qOpts.filterOption,
-            sortOption = qOpts.sortOption,
-            sortAscending = qOpts.sortAscending,
-            browseTab = sOpts.browseTab,
-            hasPerm = sOpts.hasPermission,
-            hasCompletedInitialScan = v7Extras.third,
-            libError = sOpts.libraryError,
-            themeMode = sOpts.themeMode,
-            artCacheSizeBytes = sOpts.artCacheSizeBytes,
-            prefs = prefs,
-            customSmartPlaylists = v7Extras.first,
-            dailyStats = v7Extras.second,
-            projectionCache = libraryProjectionCache
-        )
-    }
-        .flowOn(Dispatchers.Default)
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = LibraryUiState()
-        )
-
+    val libraryState: StateFlow<LibraryUiState> = buildLibraryUiStateFlow(
+        viewModelScope, libraryRepository, isPreIndexingWaveformsFlow, preferencesRepository,
+        queryOptionsFlow, statusOptionsFlow, v7LibraryExtrasFlow, libraryProjectionCache
+    )
     private val libraryCatalogDelegate = LibraryCatalogDelegate(
-        appContext = appContext,
-        scope = viewModelScope,
-        libraryRepository = libraryRepository,
-        preferencesRepository = preferencesRepository,
-        playbackController = playbackController,
-        libraryStateProvider = { libraryState.value },
-        selectedTrackIdsFlow = _selectedTrackIds,
-        hasPermissionFlow = hasPermissionFlow,
-        hasCompletedInitialScanFlow = hasCompletedInitialScanFlow,
-        libraryErrorFlow = libraryErrorFlow,
-        isPreIndexingWaveformsFlow = isPreIndexingWaveformsFlow,
-        isForegroundDecoding = { isForegroundDecoding },
-        currentTrackProvider = { playbackHeaderState.value.currentTrack },
-        currentLyricsProvider = { currentTrackLyrics.value },
-        emitEvent = { event -> _events.emit(event) },
-        tryEmitEvent = { event -> _events.tryEmit(event) }
+        appContext, viewModelScope, libraryRepository, preferencesRepository, playbackController,
+        { libraryState.value }, _selectedTrackIds, hasPermissionFlow, hasCompletedInitialScanFlow,
+        libraryErrorFlow, isPreIndexingWaveformsFlow, { isForegroundDecoding },
+        { playbackHeaderState.value.currentTrack }, { currentTrackLyrics.value },
+        { _events.emit(it) }, { _events.tryEmit(it) }
     )
-
     val replayGainScanState: StateFlow<ReplayGainScanState> = libraryCatalogDelegate.replayGainScanState
-
+    val sidecarBatchState: StateFlow<SidecarBatchExportState> = libraryCatalogDelegate.sidecarBatchState
     private val playbackCommandsDelegate = PlaybackCommandsDelegate(
-        scope = viewModelScope,
-        libraryRepository = libraryRepository,
-        playbackController = playbackController,
-        playbackStateProvider = { playbackState.value },
-        libraryTracksProvider = { libraryState.value.allTracks },
-        isPlaylistNameDuplicate = { name -> libraryCatalogDelegate.isPlaylistNameDuplicate(name) },
-        selectedTrackIdsFlow = _selectedTrackIds,
-        emitEvent = { event -> _events.emit(event) },
-        tryEmitEvent = { event -> _events.tryEmit(event) }
+        viewModelScope, libraryRepository, playbackController, { playbackState.value },
+        { libraryState.value.allTracks }, { libraryCatalogDelegate.isPlaylistNameDuplicate(it) },
+        _selectedTrackIds, { _events.emit(it) }, { _events.tryEmit(it) },
+        { trackId, posMs, note -> preferencesRepository.setBookmarkNote(trackId, posMs, note) }
     )
-
+    private val phase15Delegate = Phase15FeaturesDelegate(
+        appContext, viewModelScope, libraryRepository, preferencesRepository, playbackController,
+        audioEffectManager, { _events.tryEmit(UiEvent.ShowMessage(it)) }
+    )
+    private val phase16Delegate = Phase16FeaturesDelegate(
+        appContext, viewModelScope, libraryRepository, preferencesRepository, playbackController,
+        audioEffectManager, { libraryState.value }, { _events.tryEmit(UiEvent.ShowMessage(it)) }
+    )
+    private val phase17Delegate = Phase17FeaturesDelegate(
+        appContext, viewModelScope, libraryRepository, preferencesRepository, playbackController,
+        audioEffectManager, { libraryState.value }, { playbackState.value.preampGainDb },
+        { _events.tryEmit(UiEvent.ShowMessage(it)) }
+    )
+    private val audioMemoryDelegate = AudioMemoryAndGenreEqDelegate(
+        viewModelScope, preferencesRepository, playbackController, { libraryState.value },
+        { playbackHeaderState.value.currentTrack }, { playbackState.value.playbackSpeed },
+        { playbackState.value.playbackPitch }, { playbackState.value.preampGainDb },
+        { equalizerDelegate.applyEqPreset(it) }, { _events.emit(it) }
+    )
+    val activePlaylistContextId: StateFlow<Long?> = audioMemoryDelegate.activePlaylistContextId
     val currentTrackBookmarks: StateFlow<List<TrackBookmark>> = playbackHeaderState
-        .map { it.currentTrack?.id }
-        .distinctUntilChanged()
-        .flatMapLatest { trackId ->
-            if (trackId == null) flowOf(emptyList())
-            else libraryRepository.observeBookmarksForTrack(trackId)
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = emptyList()
-        )
-
+        .map { it.currentTrack?.id }.distinctUntilChanged()
+        .flatMapLatest { id -> if (id == null) flowOf(emptyList()) else libraryRepository.observeBookmarksForTrack(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
     val globalSearchResults: StateFlow<GlobalSearchResults> = combine(
-        globalSearchQueryFlow.debounce { if (it.isBlank()) 0L else 180L },
-        libraryState
-    ) { query, state ->
-        computeGlobalSearchResults(query, state)
-    }
-        .flowOn(Dispatchers.Default)
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = GlobalSearchResults()
-        )
-
+        globalSearchQueryFlow.debounce { if (it.isBlank()) 0L else 180L }, libraryState
+    ) { query, state -> computeGlobalSearchResults(query, state) }
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), GlobalSearchResults())
     val duplicateGroups: StateFlow<List<DuplicateGroup>> = libraryState
-        .map { it.allTracks }
-        .distinctUntilChanged()
-        .map { DuplicateTrackFinder.findDuplicates(it) }
-        .flowOn(Dispatchers.Default)
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = emptyList()
-        )
+        .map { it.allTracks }.distinctUntilChanged().map { DuplicateTrackFinder.findDuplicates(it) }
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+    private val themePresetDelegate: ThemePresetDelegate by lazy {
+        ThemePresetDelegate(appContext, preferencesRepository, libraryState, _events, viewModelScope)
+    }
 
     init {
-        playbackController.connect()
-        playbackController.onAutoEqAutoSwitched = { deviceLabel, profileName ->
-            if (libraryState.value.btAutoSwitchToastEnabled) {
-                _events.tryEmit(UiEvent.ShowMessage("AutoEq switched to \"$profileName\" ($deviceLabel)"))
-            }
-        }
-        viewModelScope.launch {
-            libraryRepository.customEqPresets.collect { custom ->
-                audioEffectManager.updateCustomPresets(custom)
-            }
-        }
-        viewModelScope.launch {
-            libraryRepository.autoEqProfiles.collect { profiles ->
-                audioEffectManager.updateAutoEqProfiles(profiles)
-            }
-        }
-        viewModelScope.launch {
-            libraryRepository.deviceEqProfiles.collect { profiles ->
-                val bindings = profiles.mapNotNull { (route, profile) ->
-                    val name = profile.autoEqProfileName?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                    route to name
-                }.toMap()
-                audioEffectManager.updateRouteAutoEqBindings(bindings)
-            }
-        }
-        viewModelScope.launch {
-            libraryRepository.bluetoothEqBindings.collect { bindings ->
-                audioEffectManager.updateBluetoothEqBindings(bindings)
-            }
-        }
-        viewModelScope.launch {
-            val prefs = preferencesRepository.preferences.first()
-            themeModeFlow.value = prefs.themeMode
-            sortOptionFlow.value = prefs.sortOption
-            sortAscendingFlow.value = prefs.sortAscending
-            audioEffectManager.setEnabled(prefs.eqEnabled)
-            audioEffectManager.setBassBoost(prefs.bassBoostStrength)
-            audioEffectManager.setVirtualizerStrength(prefs.virtualizerStrength)
-            audioEffectManager.setNormalizationEnabled(prefs.volumeNormalizationEnabled)
-            audioEffectManager.applyPreset(prefs.eqPresetName)
-            if (prefs.eqPresetName == "Custom" || prefs.dspBandLevelsMb.any { it != 0 }) {
-                audioEffectManager.setDspBandLevels(prefs.dspBandLevelsMb, prefs.eqPresetName)
-            }
-            audioEffectManager.setStereoWidth(prefs.stereoWidth)
-            audioEffectManager.setAutoSwitchByOutput(prefs.autoSwitchDeviceEq)
-            prefs.selectedAutoEqProfileName?.let { profileName ->
-                libraryRepository.getAutoEqProfile(profileName)?.let { loaded ->
-                    audioEffectManager.applyAutoEqProfile(loaded)
-                }
-            }
-        }
-    }
-
-    fun onPermissionUpdated(granted: Boolean, userInitiated: Boolean = false) =
-        libraryCatalogDelegate.onPermissionUpdated(granted, userInitiated)
-
-    fun rescanLibrary(showFeedback: Boolean = true) =
-        libraryCatalogDelegate.rescanLibrary(showFeedback)
-
-    fun dismissLibraryError() {
-        libraryErrorFlow.value = null
-    }
-
-    fun importAudioFiles(uris: List<Uri>, playImmediately: Boolean = false) =
-        libraryCatalogDelegate.importAudioFiles(uris, playImmediately)
-
-    fun importAudioFolder(treeUri: Uri, playImmediately: Boolean = false) =
-        libraryCatalogDelegate.importAudioFolder(treeUri, playImmediately)
-
-    fun updateSystemDarkTheme(isSystemDark: Boolean) {
-        isSystemDarkFlow.value = isSystemDark
-    }
-
-    fun setThemeMode(mode: ThemeMode) {
-        themeModeFlow.value = mode
-        viewModelScope.launch { preferencesRepository.setThemeMode(mode) }
-    }
-
-    fun cycleThemeMode() {
-        val next = when (themeModeFlow.value) {
-            ThemeMode.SYSTEM -> ThemeMode.LIGHT
-            ThemeMode.LIGHT -> ThemeMode.DARK
-            ThemeMode.DARK -> ThemeMode.SYSTEM
-        }
-        setThemeMode(next)
-        val label = when (next) {
-            ThemeMode.SYSTEM -> "Theme: System Auto"
-            ThemeMode.LIGHT -> "Theme: Light Mode"
-            ThemeMode.DARK -> "Theme: Dark Mode"
-        }
-        _events.tryEmit(UiEvent.ShowMessage(label))
-    }
-
-    fun setCrossfadeSeconds(seconds: Int) {
-        viewModelScope.launch { preferencesRepository.setCrossfadeSeconds(seconds) }
-    }
-
-    fun setVolumeNormalizationEnabled(enabled: Boolean) {
-        audioEffectManager.setNormalizationEnabled(enabled)
-        viewModelScope.launch { preferencesRepository.setVolumeNormalizationEnabled(enabled) }
-    }
-
-    fun setReplayGainAlbumMode(enabled: Boolean) {
-        viewModelScope.launch { preferencesRepository.setReplayGainAlbumMode(enabled) }
-    }
-
-    fun setAutoSyncSidecarLrc(enabled: Boolean) {
-        viewModelScope.launch { preferencesRepository.setAutoSyncSidecarLrc(enabled) }
-    }
-
-    fun setAmbientGlowIntensity(intensity: Float) {
-        viewModelScope.launch { preferencesRepository.setAmbientGlowIntensity(intensity) }
-    }
-
-    fun setBtAutoSwitchToastEnabled(enabled: Boolean) {
-        viewModelScope.launch { preferencesRepository.setBtAutoSwitchToastEnabled(enabled) }
-    }
-
-    fun setAudioSetupTourCompleted(completed: Boolean) {
-        viewModelScope.launch { preferencesRepository.setAudioSetupTourCompleted(completed) }
-    }
-
-    private val themePresetDelegate: ThemePresetDelegate by lazy {
-        ThemePresetDelegate(
-            context = appContext,
-            preferencesRepository = preferencesRepository,
-            libraryState = libraryState,
-            events = _events,
-            scope = viewModelScope
+        bindSonicBloomObservers(
+            viewModelScope, libraryRepository, preferencesRepository, playbackController, audioEffectManager,
+            playbackHeaderState, playbackState, equalizerState, themeModeFlow, sortOptionFlow, sortAscendingFlow,
+            { libraryState.value }, audioMemoryDelegate, phase16Delegate, _events
         )
     }
+
+    fun onPermissionUpdated(granted: Boolean, userInitiated: Boolean = false) = libraryCatalogDelegate.onPermissionUpdated(granted, userInitiated)
+    fun rescanLibrary(showFeedback: Boolean = true) = libraryCatalogDelegate.rescanLibrary(showFeedback)
+    fun dismissLibraryError() { libraryErrorFlow.value = null }
+    fun importAudioFiles(uris: List<Uri>, playImmediately: Boolean = false) = libraryCatalogDelegate.importAudioFiles(uris, playImmediately)
+    fun importAudioFolder(treeUri: Uri, playImmediately: Boolean = false) = libraryCatalogDelegate.importAudioFolder(treeUri, playImmediately)
+
+    fun updateSystemDarkTheme(isSystemDark: Boolean) = libraryPrefsDelegate.updateSystemDarkTheme(isSystemDark)
+    fun setThemeMode(mode: ThemeMode) = libraryPrefsDelegate.setThemeMode(mode)
+    fun cycleThemeMode() = libraryPrefsDelegate.cycleThemeMode()
+    fun setCrossfadeSeconds(seconds: Int) = libraryPrefsDelegate.setCrossfadeSeconds(seconds)
+    fun setVolumeNormalizationEnabled(enabled: Boolean) = libraryPrefsDelegate.setVolumeNormalizationEnabled(enabled)
+    fun setReplayGainAlbumMode(enabled: Boolean) = libraryPrefsDelegate.setReplayGainAlbumMode(enabled)
+    fun setAutoSyncSidecarLrc(enabled: Boolean) = libraryPrefsDelegate.setAutoSyncSidecarLrc(enabled)
+    fun setAmbientGlowIntensity(intensity: Float) = libraryPrefsDelegate.setAmbientGlowIntensity(intensity)
+    fun setBtAutoSwitchToastEnabled(enabled: Boolean) = libraryPrefsDelegate.setBtAutoSwitchToastEnabled(enabled)
+    fun setAudioSetupTourCompleted(completed: Boolean) = libraryPrefsDelegate.setAudioSetupTourCompleted(completed)
+    fun setMinTrackDurationSec(seconds: Int) = libraryPrefsDelegate.setMinTrackDurationSec(seconds)
+    fun clearExcludedFolders() = libraryPrefsDelegate.clearExcludedFolders()
+    fun setUseMaterialYou(enabled: Boolean) = libraryPrefsDelegate.setUseMaterialYou(enabled)
+    fun setStudioAccentPreset(preset: StudioAccentPreset) = libraryPrefsDelegate.setStudioAccentPreset(preset)
+    fun setBluetoothAutoPlayEnabled(enabled: Boolean) = libraryPrefsDelegate.setBluetoothAutoPlayEnabled(enabled)
+    fun setKeepScreenOnNowPlaying(enabled: Boolean) = libraryPrefsDelegate.setKeepScreenOnNowPlaying(enabled)
+    fun setArtworkStageMode(mode: ArtworkStageMode) = libraryPrefsDelegate.setArtworkStageMode(mode)
+    fun setShakeToSkipEnabled(enabled: Boolean) = libraryPrefsDelegate.setShakeToSkipEnabled(enabled)
+    fun commitRecentSearch(query: String) = libraryPrefsDelegate.commitRecentSearch(query)
+    fun clearRecentSearches() = libraryPrefsDelegate.clearRecentSearches()
+    fun updateSearchQuery(query: String) = libraryPrefsDelegate.updateSearchQuery(query)
+    fun updateBrowseSearchQuery(query: String) = libraryPrefsDelegate.updateBrowseSearchQuery(query)
+    fun updateFilterOption(option: TrackFilterOption) = libraryPrefsDelegate.updateFilterOption(option)
+    fun updateSortOption(option: TrackSortOption) = libraryPrefsDelegate.updateSortOption(option)
+    fun toggleSortDirection() = libraryPrefsDelegate.toggleSortDirection()
+    fun clearTrackFilters() = libraryPrefsDelegate.clearTrackFilters()
+    fun updateBrowseTab(tab: BrowseTab) = libraryPrefsDelegate.updateBrowseTab(tab)
+    fun setZeroGapAlbumMode(enabled: Boolean) = libraryPrefsDelegate.setZeroGapAlbumMode(enabled)
+    fun setSoftResumeFadeIn(enabled: Boolean) = libraryPrefsDelegate.setSoftResumeFadeIn(enabled)
+    fun setReduceMotionEnabled(enabled: Boolean) = libraryPrefsDelegate.setReduceMotionEnabled(enabled)
+    fun updateHomeLayout(layout: List<HomeSectionConfig>) = libraryPrefsDelegate.updateHomeLayout(layout)
+    fun resetHomeLayout() = libraryPrefsDelegate.resetHomeLayout()
+    fun updateGlobalSearchQuery(query: String) { globalSearchQueryFlow.value = query }
 
     fun setAmoledBlackEnabled(enabled: Boolean) = themePresetDelegate.setAmoledBlackEnabled(enabled)
     fun setHighContrastEnabled(enabled: Boolean) = themePresetDelegate.setHighContrastEnabled(enabled)
@@ -585,70 +253,28 @@ class SonicBloomViewModel(
     fun saveCurrentThemePreset(name: String) = themePresetDelegate.saveCurrentThemePreset(name)
     fun deleteCustomThemePreset(name: String) = themePresetDelegate.deleteCustomThemePreset(name)
     fun resetCustomizationsToDefaults() = themePresetDelegate.resetCustomizationsToDefaults()
-    fun exportThemePresetJson(targetUri: Uri, name: String = "SonicBloom Theme") =
-        themePresetDelegate.exportThemePresetJson(targetUri, name)
+    fun exportThemePresetJson(targetUri: Uri, name: String = "SonicBloom Theme") = themePresetDelegate.exportThemePresetJson(targetUri, name)
     fun importThemePresetJson(sourceUri: Uri) = themePresetDelegate.importThemePresetJson(sourceUri)
+    fun setCustomAccentColors(primaryHex: String?, secondaryHex: String?) = themePresetDelegate.setCustomAccentColors(primaryHex, secondaryHex)
+    fun setNightSchedule(config: NightScheduleConfig) = themePresetDelegate.setNightSchedule(config)
+    fun setCollectionThemeOverride(collectionKey: String, presetName: String?) = themePresetDelegate.setCollectionThemeOverride(collectionKey, presetName)
+    fun shareThemePresetJson(bundle: ThemePresetBundle) = themePresetDelegate.shareThemePresetJson(bundle)
 
-    fun startReplayGainScan(tracks: List<AudioTrack>, embedTags: Boolean) =
-        libraryCatalogDelegate.startReplayGainScan(tracks, embedTags)
-
-    fun scanSingleTrackReplayGain(track: AudioTrack, embedTag: Boolean = true) =
-        libraryCatalogDelegate.scanSingleTrackReplayGain(track, embedTag)
-
+    fun startReplayGainScan(tracks: List<AudioTrack>, embedTags: Boolean) = libraryCatalogDelegate.startReplayGainScan(tracks, embedTags)
+    fun scanSingleTrackReplayGain(track: AudioTrack, embedTag: Boolean = true) = libraryCatalogDelegate.scanSingleTrackReplayGain(track, embedTag)
     fun cancelReplayGainScan() = libraryCatalogDelegate.cancelReplayGainScan()
-
-    fun handleVoiceSearchQuery(query: String, onMatched: () -> Unit = {}) {
-        val clean = query.trim()
-        val tracks = libraryState.value.allTracks
-        if (clean.isEmpty()) {
-            if (tracks.isNotEmpty()) {
-                shuffleAll()
-                onMatched()
-            } else {
-                _events.tryEmit(UiEvent.ShowMessage("No tracks in library to play.", isError = true))
-            }
-            return
-        }
-        val q = clean.lowercase()
-        val exactOrContains = tracks.filter {
-            it.title.lowercase().contains(q) ||
-                it.artist.lowercase().contains(q) ||
-                it.album.lowercase().contains(q) ||
-                it.genre.lowercase().contains(q)
-        }
-        if (exactOrContains.isNotEmpty()) {
-            playbackController.playTracks(exactOrContains, 0)
-            _events.tryEmit(UiEvent.ShowMessage("Playing \"${exactOrContains.first().title}\" for \"$clean\""))
-            onMatched()
-        } else {
-            _events.tryEmit(UiEvent.ShowMessage("No tracks matched voice search \"$clean\".", isError = true))
-        }
-    }
-
-    fun setMinTrackDurationSec(seconds: Int) {
-        viewModelScope.launch { preferencesRepository.setMinTrackDurationSec(seconds) }
-    }
-
-    fun toggleExcludedFolder(folderName: String) =
-        libraryCatalogDelegate.toggleExcludedFolder(folderName)
-
-    fun excludeFoldersBatch(folders: Set<String>) =
-        libraryCatalogDelegate.excludeFoldersBatch(folders)
-
-    fun deleteDuplicateTracks(
-        tracks: List<AudioTrack>,
-        onLaunchMediaStoreDelete: (PendingIntent) -> Unit
-    ) = libraryCatalogDelegate.deleteDuplicateTracks(tracks, onLaunchMediaStoreDelete)
-
+    fun previewBatchSidecarExport() = libraryCatalogDelegate.previewBatchSidecarExport()
+    fun startBatchSidecarExport() = libraryCatalogDelegate.startBatchSidecarExport()
+    fun cancelBatchSidecarExport() = libraryCatalogDelegate.cancelBatchSidecarExport()
+    fun dismissBatchSidecarReport() = libraryCatalogDelegate.dismissBatchSidecarReport()
+    fun toggleExcludedFolder(folderName: String) = libraryCatalogDelegate.toggleExcludedFolder(folderName)
+    fun excludeFoldersBatch(folders: Set<String>) = libraryCatalogDelegate.excludeFoldersBatch(folders)
+    fun deleteDuplicateTracks(tracks: List<AudioTrack>, onLaunchMediaStoreDelete: (PendingIntent) -> Unit) =
+        libraryCatalogDelegate.deleteDuplicateTracks(tracks, onLaunchMediaStoreDelete)
     fun onMediaStoreDuplicatesDeleted(deletedCount: Int) {
         rescanLibrary(showFeedback = false)
         _events.tryEmit(UiEvent.ShowMessage("Deleted $deletedCount duplicate file(s)."))
     }
-
-    fun clearExcludedFolders() {
-        viewModelScope.launch { preferencesRepository.setExcludedFolders(emptySet()) }
-    }
-
     fun clearArtworkCache() {
         viewModelScope.launch {
             libraryRepository.clearArtworkCache()
@@ -656,85 +282,20 @@ class SonicBloomViewModel(
         }
     }
 
-    fun setUseMaterialYou(enabled: Boolean) {
-        viewModelScope.launch { preferencesRepository.setUseMaterialYou(enabled) }
-    }
+    fun handleVoiceSearchQuery(query: String, onMatched: () -> Unit = {}) = resolveVoiceSearchAndPlay(
+        query, libraryState.value.allTracks, playbackController, ::shuffleAll, onMatched
+    ) { msg, err -> _events.tryEmit(UiEvent.ShowMessage(msg, isError = err)) }
 
-    fun setStudioAccentPreset(preset: StudioAccentPreset) {
-        viewModelScope.launch { preferencesRepository.setStudioAccentPreset(preset) }
-    }
-
-    fun setBluetoothAutoPlayEnabled(enabled: Boolean) {
-        viewModelScope.launch { preferencesRepository.setBluetoothAutoPlayEnabled(enabled) }
-    }
-
-    fun setKeepScreenOnNowPlaying(enabled: Boolean) {
-        viewModelScope.launch { preferencesRepository.setKeepScreenOnNowPlaying(enabled) }
-    }
-
-    fun setArtworkStageMode(mode: ArtworkStageMode) {
-        viewModelScope.launch { preferencesRepository.setArtworkStageMode(mode) }
-    }
-
-    fun setShakeToSkipEnabled(enabled: Boolean) {
-        viewModelScope.launch { preferencesRepository.setShakeToSkipEnabled(enabled) }
-    }
-
-    fun updateGlobalSearchQuery(query: String) {
-        globalSearchQueryFlow.value = query
-    }
-
-    fun commitRecentSearch(query: String) {
-        if (query.isBlank()) return
-        viewModelScope.launch { preferencesRepository.addRecentSearchQuery(query) }
-    }
-
-    fun clearRecentSearches() {
-        viewModelScope.launch { preferencesRepository.clearRecentSearchQueries() }
-    }
-
-    fun updateSearchQuery(query: String) {
-        searchQueryFlow.value = query
-    }
-
-    fun updateBrowseSearchQuery(query: String) {
-        browseSearchQueryFlow.value = query
-    }
-
-    fun updateFilterOption(option: TrackFilterOption) {
-        filterOptionFlow.value = option
-    }
-
-    fun updateSortOption(option: TrackSortOption) {
-        if (sortOptionFlow.value == option) {
-            toggleSortDirection()
-            return
-        }
-        sortOptionFlow.value = option
-        val defaultAsc = option == TrackSortOption.TITLE || option == TrackSortOption.ARTIST
-        sortAscendingFlow.value = defaultAsc
-        viewModelScope.launch { preferencesRepository.setSortSettings(option, defaultAsc) }
-    }
-
-    fun toggleSortDirection() {
-        val nextAsc = !sortAscendingFlow.value
-        sortAscendingFlow.value = nextAsc
-        viewModelScope.launch { preferencesRepository.setSortSettings(sortOptionFlow.value, nextAsc) }
-    }
-
-    fun clearTrackFilters() {
-        searchQueryFlow.value = ""
-        filterOptionFlow.value = TrackFilterOption.ALL
-    }
-
-    fun updateBrowseTab(tab: BrowseTab) {
-        browseTabFlow.value = tab
-    }
-
-    fun playTracks(tracks: List<AudioTrack>, startIndex: Int = 0) =
+    fun playTracks(tracks: List<AudioTrack>, startIndex: Int = 0) {
+        audioMemoryDelegate.setActivePlaylistContext(null)
         playbackCommandsDelegate.playTracks(tracks, startIndex)
-
-    fun shuffleAll() = playbackCommandsDelegate.shuffleAll()
+    }
+    fun playTracksFromPlaylist(playlistId: Long, tracks: List<AudioTrack>, startIndex: Int = 0) {
+        audioMemoryDelegate.setActivePlaylistContext(playlistId)
+        phase17Delegate.applyPlaylistOverrideOnPlay(playlistId)
+        playbackCommandsDelegate.playTracks(tracks, startIndex)
+    }
+    fun shuffleAll() { audioMemoryDelegate.setActivePlaylistContext(null); playbackCommandsDelegate.shuffleAll() }
     fun togglePlayPause() = playbackController.togglePlayPause()
     fun seekTo(ms: Long) = playbackController.seekTo(ms)
     fun seekRelative(deltaMs: Long) = playbackController.seekRelative(deltaMs)
@@ -742,40 +303,37 @@ class SonicBloomViewModel(
     fun skipPrevious() = playbackController.skipPrevious()
     fun toggleShuffle() = playbackController.toggleShuffle()
     fun cycleRepeatMode() = playbackController.cycleRepeatMode()
-    fun setPlaybackSpeed(speed: Float) = playbackController.setPlaybackSpeed(speed)
-    fun setPlaybackPitch(pitch: Float) = playbackController.setPlaybackPitch(pitch)
+    fun setPlaybackSpeed(speed: Float) { playbackController.setPlaybackSpeed(speed); audioMemoryDelegate.recordSpeedChange(speed) }
+    fun setPlaybackPitch(pitch: Float) { playbackController.setPlaybackPitch(pitch); audioMemoryDelegate.recordPitchChange(pitch) }
     fun setSkipSilenceEnabled(enabled: Boolean) = playbackController.setSkipSilenceEnabled(enabled)
     fun setStereoBalance(balance: Float) = playbackController.setStereoBalance(balance)
-
     fun setPreampGainDb(gainDb: Float) {
         playbackController.setPreampGainDb(gainDb)
+        audioMemoryDelegate.recordPreampChange(gainDb)
         if (libraryState.value.autoSwitchDeviceEq) {
-            viewModelScope.launch {
-                equalizerDelegate.persistCurrentAsRouteProfile(audioEffectManager.state.value.activeOutputRoute)
-            }
+            viewModelScope.launch { equalizerDelegate.persistCurrentAsRouteProfile(audioEffectManager.state.value.activeOutputRoute) }
         }
     }
-
     fun setMonoDownmixEnabled(enabled: Boolean) {
         playbackController.setMonoDownmixEnabled(enabled)
         if (libraryState.value.autoSwitchDeviceEq) {
-            viewModelScope.launch {
-                equalizerDelegate.persistCurrentAsRouteProfile(audioEffectManager.state.value.activeOutputRoute)
-            }
+            viewModelScope.launch { equalizerDelegate.persistCurrentAsRouteProfile(audioEffectManager.state.value.activeOutputRoute) }
         }
     }
-
+    fun setCollectionThemeOverridesEnabled(enabled: Boolean) = audioMemoryDelegate.setCollectionThemeOverridesEnabled(enabled)
+    fun setPerTrackAudioMemoryEnabled(enabled: Boolean) = audioMemoryDelegate.setPerTrackAudioMemoryEnabled(enabled)
+    fun clearMemoryForCurrentTrack() = audioMemoryDelegate.clearMemoryForCurrentTrack()
+    fun setAutoSwitchGenreEqEnabled(enabled: Boolean) = audioMemoryDelegate.setAutoSwitchGenreEqEnabled(enabled)
+    fun setGenreEqBinding(genre: String, presetName: String?) = audioMemoryDelegate.setGenreEqBinding(genre, presetName)
     fun setInfiniteRadioEnabled(enabled: Boolean) = playbackController.setInfiniteRadioEnabled(enabled)
     fun setSleepTimerFadeOut(enabled: Boolean) = playbackController.setSleepTimerFadeOut(enabled)
     fun setSleepTimerAutoBookmark(enabled: Boolean) = playbackController.setSleepTimerAutoBookmark(enabled)
     fun clearPlaybackError() = playbackController.clearError()
-
-    fun reportUiMessage(message: String, isError: Boolean = false) {
-        _events.tryEmit(UiEvent.ShowMessage(message = message, isError = isError))
-    }
-
+    fun reportUiMessage(message: String, isError: Boolean = false) { _events.tryEmit(UiEvent.ShowMessage(message = message, isError = isError)) }
     fun onAbLoopClick() = playbackCommandsDelegate.onAbLoopClick()
     fun clearAbLoop() = playbackController.clearAbLoop()
+    fun nudgeAbLoopStart(deltaMs: Long) = phase16Delegate.nudgeAbLoopStart(deltaMs)
+    fun nudgeAbLoopEnd(deltaMs: Long) = phase16Delegate.nudgeAbLoopEnd(deltaMs)
     fun playNext(track: AudioTrack) = playbackCommandsDelegate.playNext(track)
     fun addToQueue(track: AudioTrack) = playbackCommandsDelegate.addToQueue(track)
     fun jumpToQueueIndex(index: Int) = playbackController.jumpToQueueIndex(index)
@@ -795,109 +353,95 @@ class SonicBloomViewModel(
     fun cancelSleepTimer() = playbackCommandsDelegate.cancelSleepTimer()
     fun addBookmarkForCurrentTrack(label: String) = playbackCommandsDelegate.addBookmarkForCurrentTrack(label)
     fun deleteBookmark(bookmarkId: Long) = playbackCommandsDelegate.deleteBookmark(bookmarkId)
+    fun importCueChaptersForCurrentTrack(uri: Uri) = playbackCommandsDelegate.importCueChaptersForCurrentTrack(appContext, uri)
+    fun restartTrackFromBeginning() = playbackController.restartTrackFromBeginning()
+    fun dismissResumePrompt() = playbackController.dismissResumePrompt()
+    fun jumpToHistoryTrack(track: AudioTrack) = playbackController.jumpToHistoryTrack(track)
+    fun clearQueueHistory() = playbackController.clearQueueHistory()
+
+    fun setCrossfeedEnabled(enabled: Boolean) {
+        val strength = libraryState.value.crossfeedStrength
+        phase15Delegate.setCrossfeedEnabled(enabled, strength)
+        phase16Delegate.saveErgonomicsForActiveRoute(enabled, strength, libraryState.value.nightCompressorEnabled)
+    }
+    fun setCrossfeedStrength(strength: Float) {
+        phase15Delegate.setCrossfeedStrength(strength)
+        phase16Delegate.saveErgonomicsForActiveRoute(true, strength, libraryState.value.nightCompressorEnabled)
+    }
+    fun setNightCompressorEnabled(enabled: Boolean) {
+        phase15Delegate.setNightCompressorEnabled(enabled)
+        phase16Delegate.saveErgonomicsForActiveRoute(libraryState.value.crossfeedEnabled, libraryState.value.crossfeedStrength, enabled)
+    }
+    fun setAlbumTrim(albumKey: String, config: AlbumTrimConfig) = phase16Delegate.setAlbumTrim(albumKey, config)
+    fun applyFilenameTagSuggestions(suggestions: List<FilenameTagSuggestion>) = phase16Delegate.applyFilenameTagSuggestions(suggestions)
+    fun applyCasingGroups(groups: List<TagCasingGroup>) = phase16Delegate.applyCasingGroups(groups)
+    fun deduplicatePlaylist(playlistId: Long, tracks: List<AudioTrack>) = phase16Delegate.deduplicatePlaylist(playlistId, tracks)
+    fun smartSortPlaylist(playlistId: Long, tracks: List<AudioTrack>, mode: PlaylistSmartSortMode) = phase16Delegate.smartSortPlaylist(playlistId, tracks, mode)
+    fun shareLyricQuoteCard(quoteText: String, trackTitle: String, artistName: String, accentColorInt: Int) =
+        phase16Delegate.shareLyricQuoteCard(quoteText, trackTitle, artistName, accentColorInt)
+    fun saveActiveAbLoop(label: String) {
+        val state = playbackState.value
+        val track = state.currentTrack ?: return
+        phase15Delegate.saveActiveAbLoop(track.id, label, state.loopStartMs ?: return, state.loopEndMs ?: return)
+    }
+    fun applySavedAbLoop(loop: SavedAbLoop) = phase15Delegate.applySavedAbLoop(loop)
+    fun deleteSavedAbLoop(trackId: String, loopId: String) = phase15Delegate.deleteSavedAbLoop(trackId, loopId)
+    fun saveBookmarkNote(trackId: String, positionMs: Long, note: String?) = phase15Delegate.saveBookmarkNote(trackId, positionMs, note)
+    fun exportCueSheetForCurrentTrack() {
+        val track = playbackHeaderState.value.currentTrack ?: return
+        phase15Delegate.exportCueSheetForTrack(track.title, currentTrackBookmarks.value, libraryState.value.bookmarkNotes)
+    }
+    fun applyMatchedCoverGroups(groups: List<MissingCoverGroup>) = phase15Delegate.applyMatchedCoverGroups(groups)
+    fun shareListeningRecapCard() {
+        val state = libraryState.value
+        phase15Delegate.shareListeningRecapCard(state.insights, state.allTracks, trackAnnotations.value)
+    }
+
+    fun setPlaylistOverride(playlistId: Long, override: PlaylistPlaybackOverride) = phase17Delegate.setPlaylistOverride(playlistId, override)
+    fun setTrackLinerNote(trackId: String, note: String) = phase17Delegate.setTrackLinerNote(trackId, note)
+    fun applyTitleCleanups(suggestions: List<TitleCleanupSuggestion>) = phase17Delegate.applyTitleCleanups(suggestions)
+    fun createSmartMixFromTemplate(template: SmartMixTemplate) = phase17Delegate.createSmartMixFromTemplate(template)
+    fun exportAllPlaylistsZip() = phase17Delegate.exportAllPlaylistsZip(libraryState.value.playlists, ::getTracksForPlaylist)
+    fun shareCurrentEqPresetJson() = phase17Delegate.shareCurrentEqPresetJson()
+    fun importEqPresetJson(uri: Uri) = phase17Delegate.importEqPresetJson(uri)
+    fun autoTrimPreampForClipping() = phase17Delegate.autoTrimPreampForClipping()
+    fun togglePinnedPlaylist(playlistId: Long) = phase17Delegate.togglePinnedPlaylist(playlistId)
 
     fun toggleFavorite(track: AudioTrack) = libraryCatalogDelegate.toggleFavorite(track)
-    fun isPlaylistNameDuplicate(name: String, excludeId: Long? = null): Boolean =
-        libraryCatalogDelegate.isPlaylistNameDuplicate(name, excludeId)
-    fun createPlaylist(name: String, initialTrackId: String? = null) =
-        libraryCatalogDelegate.createPlaylist(name, initialTrackId)
-    fun renamePlaylist(playlistId: Long, newName: String) =
-        libraryCatalogDelegate.renamePlaylist(playlistId, newName)
+    fun isPlaylistNameDuplicate(name: String, excludeId: Long? = null): Boolean = libraryCatalogDelegate.isPlaylistNameDuplicate(name, excludeId)
+    fun createPlaylist(name: String, initialTrackId: String? = null) = libraryCatalogDelegate.createPlaylist(name, initialTrackId)
+    fun renamePlaylist(playlistId: Long, newName: String) = libraryCatalogDelegate.renamePlaylist(playlistId, newName)
     fun deletePlaylist(playlistId: Long) = libraryCatalogDelegate.deletePlaylist(playlistId)
-    fun addTrackToPlaylist(playlistId: Long, trackId: String) =
-        libraryCatalogDelegate.addTrackToPlaylist(playlistId, trackId)
-    fun addTracksToPlaylist(playlistId: Long, trackIds: List<String>) =
-        libraryCatalogDelegate.addTracksToPlaylist(playlistId, trackIds)
-    fun removeTrackFromPlaylist(playlistId: Long, trackId: String) =
-        libraryCatalogDelegate.removeTrackFromPlaylist(playlistId, trackId)
-    fun reorderPlaylistTracks(playlistId: Long, fromIndex: Int, toIndex: Int) =
-        libraryCatalogDelegate.reorderPlaylistTracks(playlistId, fromIndex, toIndex)
-    fun exportTracksM3u(playlistName: String, tracks: List<AudioTrack>, targetUri: Uri) =
-        libraryCatalogDelegate.exportTracksM3u(playlistName, tracks, targetUri)
-    fun importPlaylistM3u(sourceUri: Uri, fallbackName: String) =
-        libraryCatalogDelegate.importPlaylistM3u(sourceUri, fallbackName)
-    fun saveTrackMetadataOverride(
-        trackId: String,
-        title: String,
-        artist: String,
-        album: String,
-        genre: String = "",
-        year: Int = 0
-    ) = libraryCatalogDelegate.saveTrackMetadataOverride(trackId, title, artist, album, genre, year)
-    fun saveBatchMetadataOverrides(
-        pool: List<AudioTrack>,
-        artist: String?,
-        album: String?,
-        genre: String?,
-        year: Int?
-    ) = libraryCatalogDelegate.saveBatchMetadataOverrides(pool, artist, album, genre, year)
-    fun applyCustomArtworkForTracks(tracks: List<AudioTrack>, sourceUri: Uri) =
-        libraryCatalogDelegate.applyCustomArtworkForTracks(tracks, sourceUri)
+    fun addTrackToPlaylist(playlistId: Long, trackId: String) = libraryCatalogDelegate.addTrackToPlaylist(playlistId, trackId)
+    fun addTracksToPlaylist(playlistId: Long, trackIds: List<String>) = libraryCatalogDelegate.addTracksToPlaylist(playlistId, trackIds)
+    fun removeTrackFromPlaylist(playlistId: Long, trackId: String) = libraryCatalogDelegate.removeTrackFromPlaylist(playlistId, trackId)
+    fun reorderPlaylistTracks(playlistId: Long, fromIndex: Int, toIndex: Int) = libraryCatalogDelegate.reorderPlaylistTracks(playlistId, fromIndex, toIndex)
+    fun exportTracksM3u(playlistName: String, tracks: List<AudioTrack>, targetUri: Uri) = libraryCatalogDelegate.exportTracksM3u(playlistName, tracks, targetUri)
+    fun importPlaylistM3u(sourceUri: Uri, fallbackName: String) = libraryCatalogDelegate.importPlaylistM3u(sourceUri, fallbackName)
+    fun saveTrackMetadataOverride(trackId: String, title: String, artist: String, album: String, genre: String = "", year: Int = 0) =
+        libraryCatalogDelegate.saveTrackMetadataOverride(trackId, title, artist, album, genre, year)
+    fun saveBatchMetadataOverrides(pool: List<AudioTrack>, artist: String?, album: String?, genre: String?, year: Int?) =
+        libraryCatalogDelegate.saveBatchMetadataOverrides(pool, artist, album, genre, year)
+    fun applyCustomArtworkForTracks(tracks: List<AudioTrack>, sourceUri: Uri) = libraryCatalogDelegate.applyCustomArtworkForTracks(tracks, sourceUri)
     fun clearCustomArtwork(trackId: String) = libraryCatalogDelegate.clearCustomArtwork(trackId)
     fun clearTrackMetadataOverride(trackId: String) = libraryCatalogDelegate.clearTrackMetadataOverride(trackId)
     fun writeTrackTagsToAudioFile(
-        track: AudioTrack,
-        title: String,
-        artist: String,
-        album: String,
-        genre: String,
-        year: Int,
-        embedCustomArt: Boolean = false,
-        onLaunchWriteRequest: (PendingIntent, PendingMediaStoreWriteAction) -> Unit
-    ) = libraryCatalogDelegate.writeTrackTagsToAudioFile(
-        track = track,
-        title = title,
-        artist = artist,
-        album = album,
-        genre = genre,
-        year = year,
-        embedCustomArt = embedCustomArt,
-        onLaunchWriteRequest = onLaunchWriteRequest
-    )
+        track: AudioTrack, title: String, artist: String, album: String, genre: String, year: Int,
+        embedCustomArt: Boolean = false, onLaunchWriteRequest: (PendingIntent, PendingMediaStoreWriteAction) -> Unit
+    ) = libraryCatalogDelegate.writeTrackTagsToAudioFile(track, title, artist, album, genre, year, embedCustomArt, onLaunchWriteRequest)
     fun writeBatchTagsToAudioFiles(
-        pool: List<AudioTrack>,
-        artist: String?,
-        album: String?,
-        genre: String?,
-        year: Int?,
+        pool: List<AudioTrack>, artist: String?, album: String?, genre: String?, year: Int?,
         onLaunchWriteRequest: (PendingIntent, PendingMediaStoreWriteAction) -> Unit
-    ) = libraryCatalogDelegate.writeBatchTagsToAudioFiles(
-        pool = pool,
-        artist = artist,
-        album = album,
-        genre = genre,
-        year = year,
-        onLaunchWriteRequest = onLaunchWriteRequest
-    )
+    ) = libraryCatalogDelegate.writeBatchTagsToAudioFiles(pool, artist, album, genre, year, onLaunchWriteRequest)
     fun embedLyricsInAudioFile(
-        track: AudioTrack,
-        rawLrc: String,
-        isSynced: Boolean,
+        track: AudioTrack, rawLrc: String, isSynced: Boolean,
         onLaunchWriteRequest: (PendingIntent, PendingMediaStoreWriteAction) -> Unit
-    ) = libraryCatalogDelegate.embedLyricsInAudioFile(
-        track = track,
-        rawLrc = rawLrc,
-        isSynced = isSynced,
-        onLaunchWriteRequest = onLaunchWriteRequest
-    )
-    fun saveSidecarLrcForTrack(
-        track: AudioTrack,
-        rawLrc: String,
-        isSynced: Boolean,
-        onNeedsFolderPicker: () -> Unit
-    ) = libraryCatalogDelegate.saveSidecarLrcForTrack(
-        track = track,
-        rawLrc = rawLrc,
-        isSynced = isSynced,
-        onNeedsFolderPicker = onNeedsFolderPicker
-    )
-    fun saveSidecarLrcIntoFolder(
-        treeUri: Uri,
-        track: AudioTrack,
-        rawLrc: String
-    ) = libraryCatalogDelegate.saveSidecarLrcIntoFolder(treeUri, track, rawLrc)
-    fun executePendingMediaStoreWrite(action: PendingMediaStoreWriteAction) =
-        libraryCatalogDelegate.executePendingMediaStoreWrite(action)
+    ) = libraryCatalogDelegate.embedLyricsInAudioFile(track, rawLrc, isSynced, onLaunchWriteRequest)
+    fun saveSidecarLrcForTrack(track: AudioTrack, rawLrc: String, isSynced: Boolean, onNeedsFolderPicker: () -> Unit) =
+        libraryCatalogDelegate.saveSidecarLrcForTrack(track, rawLrc, isSynced, onNeedsFolderPicker)
+    fun saveSidecarLrcIntoFolder(treeUri: Uri, track: AudioTrack, rawLrc: String) =
+        libraryCatalogDelegate.saveSidecarLrcIntoFolder(treeUri, track, rawLrc)
+    fun executePendingMediaStoreWrite(action: PendingMediaStoreWriteAction) = libraryCatalogDelegate.executePendingMediaStoreWrite(action)
     fun exportLibraryBackupJson(targetUri: Uri) = libraryCatalogDelegate.exportLibraryBackupJson(targetUri)
     fun importLibraryBackupJson(sourceUri: Uri) = libraryCatalogDelegate.importLibraryBackupJson(sourceUri)
 
@@ -905,15 +449,8 @@ class SonicBloomViewModel(
         val current = _selectedTrackIds.value
         _selectedTrackIds.value = if (current.contains(trackId)) current - trackId else current + trackId
     }
-
-    fun selectAllTracks(tracks: List<AudioTrack>) {
-        _selectedTrackIds.value = tracks.map { it.id }.toSet()
-    }
-
-    fun clearTrackSelection() {
-        _selectedTrackIds.value = emptySet()
-    }
-
+    fun selectAllTracks(tracks: List<AudioTrack>) { _selectedTrackIds.value = tracks.map { it.id }.toSet() }
+    fun clearTrackSelection() { _selectedTrackIds.value = emptySet() }
     fun batchPlayNext(pool: List<AudioTrack>) = playbackCommandsDelegate.batchPlayNext(pool)
     fun batchAddToQueue(pool: List<AudioTrack>) = playbackCommandsDelegate.batchAddToQueue(pool)
     fun batchAddToPlaylist(playlistId: Long) = libraryCatalogDelegate.batchAddToPlaylist(playlistId)
@@ -941,50 +478,18 @@ class SonicBloomViewModel(
     fun importAutoEqProfile(uri: Uri) = equalizerDelegate.importAutoEqProfile(uri)
     fun selectAutoEqProfile(name: String?) = equalizerDelegate.selectAutoEqProfile(name)
     fun deleteAutoEqProfile(name: String) = equalizerDelegate.deleteAutoEqProfile(name)
-    fun bindAutoEqProfileToRoute(route: AudioOutputRoute, profileName: String?) =
-        equalizerDelegate.bindAutoEqProfileToRoute(route, profileName)
-    fun bindAutoEqProfileToBluetoothDevice(deviceLabel: String, profileName: String?) =
-        equalizerDelegate.bindAutoEqProfileToBluetoothDevice(deviceLabel, profileName)
-    fun removeBluetoothDeviceBinding(deviceKey: String, displayName: String) =
-        equalizerDelegate.removeBluetoothDeviceBinding(deviceKey, displayName)
-
-    fun setZeroGapAlbumMode(enabled: Boolean) {
-        viewModelScope.launch { preferencesRepository.setZeroGapAlbumMode(enabled) }
-    }
-
-    fun setSoftResumeFadeIn(enabled: Boolean) {
-        viewModelScope.launch { preferencesRepository.setSoftResumeFadeIn(enabled) }
-    }
-
-    fun setReduceMotionEnabled(enabled: Boolean) {
-        viewModelScope.launch { preferencesRepository.setReduceMotionEnabled(enabled) }
-    }
-
-    fun updateHomeLayout(layout: List<HomeSectionConfig>) {
-        viewModelScope.launch { preferencesRepository.setHomeLayoutConfig(layout) }
-    }
-
-    fun resetHomeLayout() = updateHomeLayout(defaultHomeLayout())
-
-    fun restartTrackFromBeginning() = playbackController.restartTrackFromBeginning()
-    fun dismissResumePrompt() = playbackController.dismissResumePrompt()
-    fun jumpToHistoryTrack(track: AudioTrack) = playbackController.jumpToHistoryTrack(track)
-    fun clearQueueHistory() = playbackController.clearQueueHistory()
+    fun bindAutoEqProfileToRoute(route: AudioOutputRoute, profileName: String?) = equalizerDelegate.bindAutoEqProfileToRoute(route, profileName)
+    fun bindAutoEqProfileToBluetoothDevice(deviceLabel: String, profileName: String?) = equalizerDelegate.bindAutoEqProfileToBluetoothDevice(deviceLabel, profileName)
+    fun removeBluetoothDeviceBinding(deviceKey: String, displayName: String) = equalizerDelegate.removeBluetoothDeviceBinding(deviceKey, displayName)
 
     fun setTrackRating(trackId: String, rating: Int) = libraryCatalogDelegate.setTrackRating(trackId, rating)
     fun setTrackMoodTags(trackId: String, tags: List<String>) = libraryCatalogDelegate.setTrackMoodTags(trackId, tags)
-    fun saveCustomSmartPlaylist(id: Long = 0L, name: String, ruleSet: SmartPlaylistRuleSet) =
-        libraryCatalogDelegate.saveCustomSmartPlaylist(id, name, ruleSet)
+    fun saveCustomSmartPlaylist(id: Long = 0L, name: String, ruleSet: SmartPlaylistRuleSet) = libraryCatalogDelegate.saveCustomSmartPlaylist(id, name, ruleSet)
     fun deleteCustomSmartPlaylist(id: Long) = libraryCatalogDelegate.deleteCustomSmartPlaylist(id)
-    fun saveEditedLyrics(trackId: String, rawLrcText: String, isSynced: Boolean) =
-        libraryCatalogDelegate.saveEditedLyrics(trackId, rawLrcText, isSynced)
-    fun exportLyricsToUri(rawLrcText: String, targetUri: Uri) =
-        libraryCatalogDelegate.exportLyricsToUri(rawLrcText, targetUri)
+    fun saveEditedLyrics(trackId: String, rawLrcText: String, isSynced: Boolean) = libraryCatalogDelegate.saveEditedLyrics(trackId, rawLrcText, isSynced)
+    fun exportLyricsToUri(rawLrcText: String, targetUri: Uri) = libraryCatalogDelegate.exportLyricsToUri(rawLrcText, targetUri)
 
-    fun recordBreadcrumb(action: String) {
-        AppErrorLogger.recordBreadcrumb(action)
-    }
-
+    fun recordBreadcrumb(action: String) { AppErrorLogger.recordBreadcrumb(action) }
     fun updateErrorLogSearchQuery(query: String) = diagnosticsDelegate.updateSearchQuery(query)
     fun setErrorLogSeverityFilter(severity: ErrorSeverity?) = diagnosticsDelegate.toggleSeverityFilter(severity)
     fun setErrorLogStatusFilter(status: ErrorStatus?) = diagnosticsDelegate.toggleStatusFilter(status)
@@ -994,51 +499,32 @@ class SonicBloomViewModel(
     fun deleteErrorLog(id: Long) = diagnosticsDelegate.deleteEntry(id)
     fun clearResolvedErrorLogs() = diagnosticsDelegate.clearResolved()
     fun clearAllErrorLogs() = diagnosticsDelegate.clearAll()
-    fun formatErrorLogsForClipboard(entries: List<ErrorLogEntry>): String =
-        diagnosticsDelegate.formatForClipboard(entries)
-    fun exportErrorLogsToUri(
-        entries: List<ErrorLogEntry>,
-        format: ErrorLogExportFormat,
-        targetUri: Uri
-    ) = diagnosticsDelegate.exportToUri(entries, format, targetUri)
-    fun prepareShareErrorLogUri(
-        entries: List<ErrorLogEntry>,
-        format: ErrorLogExportFormat,
-        onReady: (Uri, ErrorLogExportFormat) -> Unit
-    ) = diagnosticsDelegate.prepareShareUri(entries, format, onReady)
+    fun formatErrorLogsForClipboard(entries: List<ErrorLogEntry>): String = diagnosticsDelegate.formatForClipboard(entries)
+    fun exportErrorLogsToUri(entries: List<ErrorLogEntry>, format: ErrorLogExportFormat, targetUri: Uri) = diagnosticsDelegate.exportToUri(entries, format, targetUri)
+    fun prepareShareErrorLogUri(entries: List<ErrorLogEntry>, format: ErrorLogExportFormat, onReady: (Uri, ErrorLogExportFormat) -> Unit) =
+        diagnosticsDelegate.prepareShareUri(entries, format, onReady)
 
-    fun getTracksForAlbum(albumKey: String): List<AudioTrack> =
-        libraryCatalogDelegate.getTracksForAlbum(albumKey)
-    fun getTracksForArtist(artistName: String): List<AudioTrack> =
-        libraryCatalogDelegate.getTracksForArtist(artistName)
-    fun getTracksForFolder(folderName: String): List<AudioTrack> =
-        libraryCatalogDelegate.getTracksForFolder(folderName)
+    fun getTracksForAlbum(albumKey: String): List<AudioTrack> = libraryCatalogDelegate.getTracksForAlbum(albumKey)
+    fun getTracksForArtist(artistName: String): List<AudioTrack> = libraryCatalogDelegate.getTracksForArtist(artistName)
+    fun getTracksForFolder(folderName: String): List<AudioTrack> = libraryCatalogDelegate.getTracksForFolder(folderName)
     fun getTracksForFolderPath(relativePath: String, fallbackFolderName: String = ""): List<AudioTrack> =
         libraryCatalogDelegate.getTracksForFolderPath(relativePath, fallbackFolderName)
-    fun getTracksForGenre(genreName: String): List<AudioTrack> =
-        libraryCatalogDelegate.getTracksForGenre(genreName)
-    fun getTracksForPlaylist(playlistId: Long): List<AudioTrack> =
-        libraryCatalogDelegate.getTracksForPlaylist(playlistId)
-    fun getTracksForCustomSmartPlaylist(id: Long): List<AudioTrack> =
-        libraryCatalogDelegate.getTracksForCustomSmartPlaylist(id)
-    fun getTracksForSmartPlaylist(type: SmartPlaylistType): List<AudioTrack> =
-        libraryCatalogDelegate.getTracksForSmartPlaylist(type)
+    fun getTracksForGenre(genreName: String): List<AudioTrack> = libraryCatalogDelegate.getTracksForGenre(genreName)
+    fun getTracksForPlaylist(playlistId: Long): List<AudioTrack> = libraryCatalogDelegate.getTracksForPlaylist(playlistId)
+    fun getTracksForCustomSmartPlaylist(id: Long): List<AudioTrack> = libraryCatalogDelegate.getTracksForCustomSmartPlaylist(id)
+    fun getTracksForSmartPlaylist(type: SmartPlaylistType): List<AudioTrack> = libraryCatalogDelegate.getTracksForSmartPlaylist(type)
 
     companion object {
-        fun provideFactory(container: AppContainer): ViewModelProvider.Factory {
-            return object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return SonicBloomViewModel(
-                        appContext = container.appContext,
-                        libraryRepository = container.musicLibraryRepository,
-                        preferencesRepository = container.preferencesRepository,
-                        playbackController = container.playbackController,
-                        audioEffectManager = container.audioEffectManager,
-                        errorLogRepository = container.errorLogRepository
-                    ) as T
-                }
-            }
+        fun provideFactory(container: AppContainer): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = SonicBloomViewModel(
+                appContext = container.appContext,
+                libraryRepository = container.musicLibraryRepository,
+                preferencesRepository = container.preferencesRepository,
+                playbackController = container.playbackController,
+                audioEffectManager = container.audioEffectManager,
+                errorLogRepository = container.errorLogRepository
+            ) as T
         }
     }
 }

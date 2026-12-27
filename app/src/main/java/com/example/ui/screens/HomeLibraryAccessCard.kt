@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CreateNewFolder
@@ -29,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -37,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.components.FilterRecoveryChipsRow
 import com.example.ui.components.StudioEmptyState
+import com.example.ui.components.liquidGlassSurface
 
 @Composable
 internal fun QuickStudioChip(
@@ -46,19 +49,29 @@ internal fun QuickStudioChip(
     testTag: String,
     onClick: () -> Unit
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     Surface(
-        color = MaterialTheme.colorScheme.surface,
+        color = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = RoundedCornerShape(14.dp),
+        shape = CircleShape,
+        shadowElevation = if (isDark) 3.dp else 1.dp,
         modifier = Modifier
             .height(48.dp)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
-            .clip(RoundedCornerShape(14.dp))
+            .liquidGlassSurface(
+                shape = CircleShape,
+                isDark = isDark,
+                baseColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                surfaceAlpha = if (isDark) 0.78f else 0.88f,
+                accentColor = accentColor,
+                accentRimAlpha = if (isDark) 0.14f else 0.08f,
+                strokeWidth = 0.75.dp
+            )
+            .clip(CircleShape)
             .clickable(onClick = onClick)
             .testTag(testTag)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp),
+            modifier = Modifier.padding(horizontal = 15.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -92,14 +105,24 @@ internal fun LibraryAccessCard(
     onClearExcludedFolders: () -> Unit = {}
 ) {
     val hasActiveFilterHidingLibrary = hasPermission && (minTrackDurationSec > 0 || excludedFolderCount > 0)
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val cardShape = RoundedCornerShape(24.dp)
     Surface(
-        color = MaterialTheme.colorScheme.surface,
+        color = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = RoundedCornerShape(20.dp),
+        shape = cardShape,
+        shadowElevation = if (isDark) 4.dp else 2.dp,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+            .liquidGlassSurface(
+                shape = cardShape,
+                isDark = isDark,
+                baseColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                surfaceAlpha = if (isDark) 0.80f else 0.90f,
+                accentColor = MaterialTheme.colorScheme.primary,
+                accentRimAlpha = if (isDark) 0.14f else 0.10f
+            )
     ) {
         Column(
             modifier = Modifier.padding(18.dp),

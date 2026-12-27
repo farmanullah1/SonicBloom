@@ -12,6 +12,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -63,11 +65,13 @@ import com.example.data.model.CrossfadePreviewState
 import com.example.data.model.DynamicTrackColors
 import com.example.data.model.LyricsStylingConfig
 import com.example.data.model.SeekBarStyle
+import com.example.data.model.TrackBookmark
 import com.example.data.model.TrackLyrics
 import com.example.data.model.VisualizerStyle
 import com.example.data.model.WaveformData
 import com.example.playback.PlaybackUiState
 import com.example.ui.components.ArtworkStageSwitcher
+import com.example.ui.components.BlurredArtworkBackdrop
 import com.example.ui.components.NowPlayingVisualizerStrip
 import com.example.ui.components.StereoVuMeterStrip
 import com.example.ui.theme.LocalReduceMotion
@@ -122,7 +126,16 @@ fun NowPlayingScreen(
     seekBackSeconds: Int = 10,
     seekForwardSeconds: Int = 10,
     artworkSwipeEnabled: Boolean = true,
-    doubleTapSeekEnabled: Boolean = true
+    doubleTapSeekEnabled: Boolean = true,
+    bookmarks: List<TrackBookmark> = emptyList(),
+    activeThemeOverrideLabel: String? = null,
+    savedLoopCount: Int = 0,
+    onOpenSavedAbLoops: (() -> Unit)? = null,
+    onShareLyricQuote: ((String) -> Unit)? = null,
+    onOpenSignalChain: (() -> Unit)? = null,
+    onOpenBedsideClock: (() -> Unit)? = null,
+    preampGainDb: Float = 0f,
+    onAutoTrimPreamp: (() -> Unit)? = null
 ) {
     var isFullBleedStage by remember { mutableStateOf(false) }
 
@@ -260,7 +273,10 @@ fun NowPlayingScreen(
             onToggleLyrics = { showLyrics = !showLyrics },
             onMoreOptions = onMoreOptions,
             onClearError = onClearError,
-            onSkipNext = onSkipNext
+            onSkipNext = onSkipNext,
+            activeThemeOverrideLabel = activeThemeOverrideLabel,
+            liveMeter = liveAudioMeter,
+            onOpenBedsideClock = onOpenBedsideClock
         )
     }
 
@@ -297,7 +313,8 @@ fun NowPlayingScreen(
             doubleTapSeekEnabled = doubleTapSeekEnabled,
             seekBackSeconds = seekBackSeconds,
             seekForwardSeconds = seekForwardSeconds,
-            onSeekRelative = onSeekRelative
+            onSeekRelative = onSeekRelative,
+            onShareLyricQuote = onShareLyricQuote
         )
     }
 
@@ -346,7 +363,11 @@ fun NowPlayingScreen(
             crossfadePreview = crossfadePreview,
             seekBarStyle = seekBarStyle,
             seekBackSeconds = seekBackSeconds,
-            seekForwardSeconds = seekForwardSeconds
+            seekForwardSeconds = seekForwardSeconds,
+            bookmarks = bookmarks,
+            onSeekTo = onSeekTo,
+            savedLoopCount = savedLoopCount,
+            onOpenSavedAbLoops = onOpenSavedAbLoops
         )
     }
 
@@ -382,44 +403,52 @@ fun NowPlayingScreen(
                 )
                 Spacer(modifier = Modifier.height(if (isCompactHeight) 2.dp else 4.dp))
             }
-            StereoVuMeterStrip(
-                meter = liveAudioMeter,
-                accentColor = animatedAccent,
-                secondaryColor = secondaryColor,
+            if (onAutoTrimPreamp != null) {
+                com.example.ui.components.ClippingAlertBanner(
+                    meter = liveAudioMeter,
+                    currentPreampDb = preampGainDb,
+                    onAutoTrimPreamp = onAutoTrimPreamp,
+                    modifier = Modifier.fillMaxWidth(0.92f)
+                )
+            }
+            Row(
                 modifier = Modifier.fillMaxWidth(0.92f),
-                reduceMotion = reduceMotion
-            )
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                StereoVuMeterStrip(
+                    meter = liveAudioMeter,
+                    accentColor = animatedAccent,
+                    secondaryColor = secondaryColor,
+                    modifier = Modifier.weight(1f),
+                    reduceMotion = reduceMotion
+                )
+                if (onOpenSignalChain != null) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clickable(
+                                onClickLabel = "Inspect audio signal chain",
+                                onClick = onOpenSignalChain
+                            )
+                            .testTag("np_signal_chain_badge_button")
+                    ) {
+                        com.example.ui.components.LivePeakHeadroomBadge(meter = liveAudioMeter)
+                    }
+                } else {
+                    com.example.ui.components.LivePeakHeadroomBadge(meter = liveAudioMeter)
+                }
+            }
             Spacer(modifier = Modifier.height(if (isCompactHeight) 2.dp else 8.dp))
             renderTransport(isCompactHeight, isNarrowWidth)
         }
     }
 
-    BoxWithConstraints(
+    val isAmoledBlack = MaterialTheme.colorScheme.background == Color.Black
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        topBackdropColor,
-                        MaterialTheme.colorScheme.background,
-                        MaterialTheme.colorScheme.surface
-                    )
-                )
-            )
-            .drawBehind {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            animatedAccent.copy(alpha = ambientGlowStrength),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.5f, size.height * 0.30f),
-                        radius = size.maxDimension * 0.56f
-                    ),
-                    radius = size.maxDimension * 0.56f,
-                    center = Offset(size.width * 0.5f, size.height * 0.30f)
-                )
-            }
             .graphicsLayer {
                 if (!reduceMotion && animatedHeaderOffsetY > 0f) {
                     translationY = animatedHeaderOffsetY
@@ -429,8 +458,20 @@ fun NowPlayingScreen(
                     alpha = 1f - (dismissDragFraction * 0.14f)
                 }
             }
-            .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
+        BlurredArtworkBackdrop(
+            albumArtUri = track.albumArtUri,
+            surfaceTint = topBackdropColor,
+            accentColor = animatedAccent,
+            ambientGlowStrength = ambientGlowStrength,
+            isAmoledBlack = isAmoledBlack,
+            reduceMotion = reduceMotion
+        )
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+        ) {
         val useTwoPane = maxWidth >= 840.dp
         val useCompactLandscape = maxWidth >= 560.dp && maxHeight < 560.dp && !useTwoPane
         val isCompactHeight = maxHeight < 580.dp
@@ -462,7 +503,8 @@ fun NowPlayingScreen(
                         onResetLyricsOffset = onResetLyricsOffset, onOpenLyricsStudio = onOpenLyricsStudio,
                         onJumpToQueueIndex = onJumpToQueueIndex, onOpenQueue = onOpenQueue,
                         modifier = Modifier.weight(0.46f),
-                        lyricsStyling = lyricsStyling
+                        lyricsStyling = lyricsStyling,
+                        onShareLyricQuote = onShareLyricQuote
                     )
                 }
             }
@@ -502,5 +544,7 @@ fun NowPlayingScreen(
                 }
             }
         }
+        }
     }
 }
+

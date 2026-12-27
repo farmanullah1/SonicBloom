@@ -247,6 +247,7 @@ internal fun SettingsAudioEngineCard(
     onZeroGapAlbumModeChange: (Boolean) -> Unit,
     onSoftResumeFadeInChange: (Boolean) -> Unit,
     onBtAutoSwitchToastChange: (Boolean) -> Unit = {},
+    onPerTrackAudioMemoryChange: (Boolean) -> Unit = {},
     replayGainScanState: ReplayGainScanState = ReplayGainScanState(),
     onStartReplayGainScan: (Boolean) -> Unit = {},
     onCancelReplayGainScan: () -> Unit = {}
@@ -360,6 +361,14 @@ internal fun SettingsAudioEngineCard(
                 checked = libraryState.btAutoSwitchToastEnabled,
                 onCheckedChange = onBtAutoSwitchToastChange,
                 testTag = "bt_autoswitch_toast_switch"
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            SettingsToggleRow(
+                title = "Remember Speed, Pitch & Preamp per Track",
+                subtitle = "Automatically restore saved playback settings when returning to a track (up to 250 tracks)",
+                checked = libraryState.perTrackAudioMemoryEnabled,
+                onCheckedChange = onPerTrackAudioMemoryChange,
+                testTag = "settings_per_track_memory_switch"
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             ReplayGainScannerSection(

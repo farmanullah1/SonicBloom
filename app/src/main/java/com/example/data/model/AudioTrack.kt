@@ -246,7 +246,9 @@ data class TrackBookmark(
 data class AudioMeterSnapshot(
     val leftLevel: Float = 0f,
     val rightLevel: Float = 0f,
-    val spectrumBands: List<Float> = List(16) { 0f }
+    val spectrumBands: List<Float> = List(16) { 0f },
+    val peakDb: Float = -60f,
+    val isClipping: Boolean = false
 )
 
 @Immutable

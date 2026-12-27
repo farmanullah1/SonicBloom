@@ -39,6 +39,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -48,7 +50,12 @@ import com.example.R
 import com.example.data.model.AudioTrack
 import com.example.data.model.FolderSummary
 import com.example.data.model.SmartPlaylistType
+import com.example.ui.components.CategoryArtType
+import com.example.ui.components.CategoryArtwork
+import com.example.ui.components.PlayingWaveformIndicator
+import com.example.ui.components.SmartMixCoverTile
 import com.example.ui.components.TrackArtwork
+import com.example.ui.components.liquidGlassSurface
 import com.example.ui.util.formatDurationMs
 import com.example.ui.viewmodel.LibraryUiState
 
@@ -127,6 +134,7 @@ internal fun SmartMixesSection(
                     count = libraryState.losslessVaultTracks.size,
                     icon = Icons.Filled.HighQuality,
                     accentColor = MaterialTheme.colorScheme.secondary,
+                    smartType = SmartPlaylistType.LOSSLESS_VAULT,
                     testTag = "home_mix_lossless",
                     onClick = { onOpenSmartPlaylist(SmartPlaylistType.LOSSLESS_VAULT) },
                     modifier = Modifier.weight(1f)
@@ -136,6 +144,7 @@ internal fun SmartMixesSection(
                     count = libraryState.unplayedGemsTracks.size,
                     icon = Icons.Filled.AutoAwesome,
                     accentColor = MaterialTheme.colorScheme.tertiary,
+                    smartType = SmartPlaylistType.UNPLAYED_GEMS,
                     testTag = "home_mix_unplayed",
                     onClick = { onOpenSmartPlaylist(SmartPlaylistType.UNPLAYED_GEMS) },
                     modifier = Modifier.weight(1f)
@@ -150,6 +159,7 @@ internal fun SmartMixesSection(
                     count = libraryState.mostPlayedTracks.size,
                     icon = Icons.AutoMirrored.Filled.TrendingUp,
                     accentColor = MaterialTheme.colorScheme.primary,
+                    smartType = SmartPlaylistType.MOST_PLAYED,
                     testTag = "home_mix_most_played",
                     onClick = { onOpenSmartPlaylist(SmartPlaylistType.MOST_PLAYED) },
                     modifier = Modifier.weight(1f)
@@ -159,6 +169,7 @@ internal fun SmartMixesSection(
                     count = libraryState.recentlyAddedTracks.size,
                     icon = Icons.Filled.History,
                     accentColor = MaterialTheme.colorScheme.secondary,
+                    smartType = SmartPlaylistType.RECENTLY_ADDED,
                     testTag = "home_mix_recent",
                     onClick = { onOpenSmartPlaylist(SmartPlaylistType.RECENTLY_ADDED) },
                     modifier = Modifier.weight(1f)
@@ -176,6 +187,7 @@ internal fun SmartMixesSection(
                     count = libraryState.losslessVaultTracks.size,
                     icon = Icons.Filled.HighQuality,
                     accentColor = MaterialTheme.colorScheme.secondary,
+                    smartType = SmartPlaylistType.LOSSLESS_VAULT,
                     testTag = "home_mix_lossless",
                     onClick = { onOpenSmartPlaylist(SmartPlaylistType.LOSSLESS_VAULT) }
                 )
@@ -186,6 +198,7 @@ internal fun SmartMixesSection(
                     count = libraryState.unplayedGemsTracks.size,
                     icon = Icons.Filled.AutoAwesome,
                     accentColor = MaterialTheme.colorScheme.tertiary,
+                    smartType = SmartPlaylistType.UNPLAYED_GEMS,
                     testTag = "home_mix_unplayed",
                     onClick = { onOpenSmartPlaylist(SmartPlaylistType.UNPLAYED_GEMS) }
                 )
@@ -196,6 +209,7 @@ internal fun SmartMixesSection(
                     count = libraryState.mostPlayedTracks.size,
                     icon = Icons.AutoMirrored.Filled.TrendingUp,
                     accentColor = MaterialTheme.colorScheme.primary,
+                    smartType = SmartPlaylistType.MOST_PLAYED,
                     testTag = "home_mix_most_played",
                     onClick = { onOpenSmartPlaylist(SmartPlaylistType.MOST_PLAYED) }
                 )
@@ -206,6 +220,7 @@ internal fun SmartMixesSection(
                     count = libraryState.recentlyAddedTracks.size,
                     icon = Icons.Filled.History,
                     accentColor = MaterialTheme.colorScheme.secondary,
+                    smartType = SmartPlaylistType.RECENTLY_ADDED,
                     testTag = "home_mix_recent",
                     onClick = { onOpenSmartPlaylist(SmartPlaylistType.RECENTLY_ADDED) }
                 )
@@ -222,21 +237,28 @@ internal fun HomeMixCard(
     accentColor: Color,
     testTag: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    smartType: SmartPlaylistType? = null
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val cardShape = RoundedCornerShape(22.dp)
     Surface(
-        color = MaterialTheme.colorScheme.surface,
+        color = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = RoundedCornerShape(18.dp),
+        shape = cardShape,
+        shadowElevation = if (isDark) 3.dp else 1.dp,
         modifier = modifier
             .widthIn(min = 160.dp)
             .then(if (modifier == Modifier) Modifier.width(172.dp) else Modifier)
-            .border(
-                1.dp,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                RoundedCornerShape(18.dp)
+            .liquidGlassSurface(
+                shape = cardShape,
+                isDark = isDark,
+                baseColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                surfaceAlpha = if (isDark) 0.78f else 0.90f,
+                accentColor = accentColor,
+                accentRimAlpha = if (isDark) 0.16f else 0.10f
             )
-            .clip(RoundedCornerShape(18.dp))
+            .clip(cardShape)
             .clickable(onClick = onClick)
             .testTag(testTag)
     ) {
@@ -256,19 +278,30 @@ internal fun HomeMixCard(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(accentColor.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = accentColor,
-                    modifier = Modifier.size(20.dp)
+            if (smartType != null) {
+                SmartMixCoverTile(
+                    type = smartType,
+                    size = 38.dp,
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    secondaryColor = MaterialTheme.colorScheme.secondary,
+                    tertiaryColor = MaterialTheme.colorScheme.tertiary,
+                    shape = RoundedCornerShape(10.dp)
                 )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(accentColor.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
             Text(
                 text = title,
@@ -297,19 +330,55 @@ internal fun RecentTrackCard(
         com.example.data.model.HomeCardDensity.BALANCED -> 128.dp
         com.example.data.model.HomeCardDensity.COMPACT -> 108.dp
     }
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     Column(
         modifier = Modifier
             .width(cardSize)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
             .testTag("recent_card_${track.id}"),
         verticalArrangement = Arrangement.spacedBy(if (cardSize <= 112.dp) 4.dp else 6.dp)
     ) {
-        TrackArtwork(
-            albumArtUri = track.albumArtUri,
-            size = cardSize,
-            shape = RoundedCornerShape(16.dp)
-        )
+        Box {
+            TrackArtwork(
+                albumArtUri = track.albumArtUri,
+                size = cardSize,
+                shape = RoundedCornerShape(18.dp)
+            )
+            if (isCurrent) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(8.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    PlayingWaveformIndicator(
+                        isPlaying = true,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+            if (track.isLossless || track.codecShortName == "MP3") {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(7.dp)
+                        .clip(CircleShape)
+                        .background(
+                            (if (isDark) Color.Black else Color.White).copy(alpha = if (isDark) 0.62f else 0.84f)
+                        )
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = track.codecShortName,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (track.isLossless) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
         Text(
             text = track.title,
             style = MaterialTheme.typography.titleSmall,
@@ -332,6 +401,8 @@ internal fun FoldersOverviewSection(
     folders: List<FolderSummary>,
     onOpenFolder: (String) -> Unit
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val folderShape = RoundedCornerShape(22.dp)
     SectionHeader(title = stringResource(R.string.home_folders_overview))
     Spacer(modifier = Modifier.height(10.dp))
     LazyRow(
@@ -340,17 +411,21 @@ internal fun FoldersOverviewSection(
     ) {
         items(folders, key = { "folder_${it.name}" }) { folder ->
             Surface(
-                color = MaterialTheme.colorScheme.surface,
+                color = Color.Transparent,
                 contentColor = MaterialTheme.colorScheme.onSurface,
-                shape = RoundedCornerShape(18.dp),
+                shape = folderShape,
+                shadowElevation = if (isDark) 3.dp else 1.dp,
                 modifier = Modifier
-                    .width(170.dp)
-                    .border(
-                        1.dp,
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                        RoundedCornerShape(18.dp)
+                    .width(172.dp)
+                    .liquidGlassSurface(
+                        shape = folderShape,
+                        isDark = isDark,
+                        baseColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        surfaceAlpha = if (isDark) 0.78f else 0.90f,
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        accentRimAlpha = if (isDark) 0.14f else 0.08f
                     )
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(folderShape)
                     .clickable { onOpenFolder(folder.name) }
                     .testTag("home_folder_${folder.name}")
             ) {
@@ -358,10 +433,12 @@ internal fun FoldersOverviewSection(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.FolderOpen,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.secondary
+                    CategoryArtwork(
+                        artUri = null,
+                        categoryType = CategoryArtType.FOLDER,
+                        name = folder.name,
+                        size = 44.dp,
+                        shape = RoundedCornerShape(12.dp)
                     )
                     Text(
                         text = folder.name,

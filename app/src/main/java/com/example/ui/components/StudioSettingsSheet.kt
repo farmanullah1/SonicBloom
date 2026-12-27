@@ -104,7 +104,15 @@ fun StudioSettingsSheet(
     onDeleteCustomThemePreset: (String) -> Unit = {},
     onExportThemePresetJson: () -> Unit = {},
     onImportThemePresetJson: () -> Unit = {},
-    onResetCustomizations: () -> Unit = {}
+    onResetCustomizations: () -> Unit = {},
+    onCustomAccentColorsChange: (String?, String?) -> Unit = { _, _ -> },
+    onNightScheduleChange: (com.example.data.model.NightScheduleConfig) -> Unit = {},
+    onShareThemePresetJson: (ThemePresetBundle) -> Unit = {},
+    onBatchExportSidecarLrc: () -> Unit = {},
+    onCollectionThemeOverridesChange: (Boolean) -> Unit = {},
+    onPerTrackAudioMemoryChange: (Boolean) -> Unit = {},
+    onOpenMissingCovers: () -> Unit = {},
+    onOpenLibraryHealth: () -> Unit = {}
 ) {
     var showExcludedFoldersDialog by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -143,7 +151,8 @@ fun StudioSettingsSheet(
                     onDismiss()
                     onImportThemePresetJson()
                 },
-                onResetDefaults = onResetCustomizations
+                onResetDefaults = onResetCustomizations,
+                onSharePresetJson = onShareThemePresetJson
             )
 
             SettingsAppearanceCard(
@@ -155,6 +164,21 @@ fun StudioSettingsSheet(
                 onAmbientGlowIntensityChange = onAmbientGlowIntensityChange,
                 onAmoledBlackChange = onAmoledBlackChange,
                 onHighContrastChange = onHighContrastChange
+            )
+
+            SettingsCustomAccentHexCard(
+                libraryState = libraryState,
+                onCustomAccentColorsChange = onCustomAccentColorsChange
+            )
+
+            SettingsNightScheduleCard(
+                libraryState = libraryState,
+                onNightScheduleChange = onNightScheduleChange
+            )
+
+            SettingsCollectionOverridesCard(
+                libraryState = libraryState,
+                onCollectionThemeOverridesChange = onCollectionThemeOverridesChange
             )
 
             SettingsTypographyAndLyricsCard(
@@ -208,6 +232,7 @@ fun StudioSettingsSheet(
                 onZeroGapAlbumModeChange = onZeroGapAlbumModeChange,
                 onSoftResumeFadeInChange = onSoftResumeFadeInChange,
                 onBtAutoSwitchToastChange = onBtAutoSwitchToastChange,
+                onPerTrackAudioMemoryChange = onPerTrackAudioMemoryChange,
                 replayGainScanState = replayGainScanState,
                 onStartReplayGainScan = onStartReplayGainScan,
                 onCancelReplayGainScan = onCancelReplayGainScan
@@ -217,7 +242,19 @@ fun StudioSettingsSheet(
                 libraryState = libraryState,
                 onMinDurationChange = onMinDurationChange,
                 onOpenExcludedFolders = { showExcludedFoldersDialog = true },
-                onAutoSyncSidecarLrcChange = onAutoSyncSidecarLrcChange
+                onAutoSyncSidecarLrcChange = onAutoSyncSidecarLrcChange,
+                onBatchExportSidecarLrc = {
+                    onDismiss()
+                    onBatchExportSidecarLrc()
+                },
+                onOpenMissingCovers = {
+                    onDismiss()
+                    onOpenMissingCovers()
+                },
+                onOpenLibraryHealth = {
+                    onDismiss()
+                    onOpenLibraryHealth()
+                }
             )
 
             SettingsLibraryFootprintCard(

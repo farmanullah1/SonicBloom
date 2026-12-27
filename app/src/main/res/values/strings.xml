@@ -153,8 +153,6 @@
     <string name="cd_play_pause">Play or pause</string>
     <string name="cd_previous_track">Previous track</string>
     <string name="cd_next_track">Next track</string>
-    <string name="cd_rewind_10">Rewind 10 seconds</string>
-    <string name="cd_forward_10">Forward 10 seconds</string>
     <string name="cd_shuffle">Toggle shuffle</string>
     <string name="cd_repeat">Cycle repeat mode</string>
     <string name="cd_favorite">Toggle favorite</string>
@@ -337,7 +335,10 @@
     <string name="queue_workspace_name_hint">Workspace name (e.g. Workout, Late Night)</string>
     <string name="queue_workspace_delete_cd">Delete workspace</string>
     <string name="recovery_reset_min_duration">Show tracks under %1$ds</string>
-    <string name="recovery_restore_folders">Restore %1$d hidden folder(s)</string>
+    <plurals name="recovery_restore_folders">
+        <item quantity="one">Restore %1$d hidden folder</item>
+        <item quantity="other">Restore %1$d hidden folders</item>
+    </plurals>
     <string name="home_ambient_filtered_subtitle">Library filters (%1$s) are currently hiding your local audio files.</string>
     <string name="settings_ambient_glow">Home Ambient Glow</string>
     <string name="settings_bt_autoswitch_toast">Bluetooth AutoEq Switch Banner</string>
@@ -397,4 +398,8 @@
     <string name="settings_mini_swipe_action">Mini-Player Swipe</string>
     <string name="settings_np_artwork_swipe">Artwork Horizontal Swipe</string>
     <string name="settings_np_double_tap_seek">Artwork Double-Tap Seek</string>
+    <string name="cd_widget_play_favorites">Play Favorites in SonicBloom</string>
+    <string name="cd_widget_drive_mode">Open Drive Mode in SonicBloom</string>
+    <string name="widget_favorites_label">Favorites</string>
+    <string name="widget_drive_label">Drive Mode</string>
 </resources>

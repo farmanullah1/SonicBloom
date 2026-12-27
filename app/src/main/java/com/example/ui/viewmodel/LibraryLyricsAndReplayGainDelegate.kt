@@ -14,8 +14,10 @@ import com.example.ui.util.FileTagPayload
 import com.example.ui.util.LyricsSyncCodec
 import com.example.ui.util.ReplayGainMeasurement
 import com.example.ui.util.ReplayGainScanner
+import com.example.ui.util.SidecarBatchExportState
 import com.example.ui.util.SidecarLrcWriteResult
 import com.example.ui.util.SidecarLrcWriter
+import com.example.ui.util.SidecarMatchStatus
 import com.example.ui.util.SyncStudioLine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -42,6 +44,10 @@ internal class LibraryLyricsAndReplayGainDelegate(
     private var replayGainScanJob: Job? = null
     private val _replayGainScanState = MutableStateFlow(ReplayGainScanState())
     val replayGainScanState: StateFlow<ReplayGainScanState> = _replayGainScanState.asStateFlow()
+
+    private var sidecarBatchJob: Job? = null
+    private val _sidecarBatchState = MutableStateFlow(SidecarBatchExportState())
+    val sidecarBatchState: StateFlow<SidecarBatchExportState> = _sidecarBatchState.asStateFlow()
 
     fun importLyricsForCurrentTrack(uri: Uri) {
         val track = currentTrackProvider() ?: return
@@ -277,5 +283,114 @@ internal class LibraryLyricsAndReplayGainDelegate(
     fun cancelReplayGainScan() {
         replayGainScanJob?.cancel()
         replayGainScanJob = null
+    }
+
+    fun previewBatchSidecarExport() {
+        sidecarBatchJob?.cancel()
+        sidecarBatchJob = scope.launch {
+            _sidecarBatchState.value = SidecarBatchExportState(isPreviewing = true)
+            val allLyrics = libraryRepository.getAllLyricsSnapshot()
+            val tracksById = libraryStateProvider().allTracks.associateBy { it.id }
+            val items = withContext(Dispatchers.IO) {
+                allLyrics.mapNotNull { entity ->
+                    val track = tracksById[entity.trackId] ?: return@mapNotNull null
+                    val raw = if (entity.offsetMs != 0 && !entity.rawLyrics.contains("[offset:", ignoreCase = true)) {
+                        "[offset:${entity.offsetMs}]\n${entity.rawLyrics}"
+                    } else {
+                        entity.rawLyrics
+                    }
+                    SidecarLrcWriter.diagnoseTrackMatch(appContext, track, raw)
+                }
+            }
+            _sidecarBatchState.value = SidecarBatchExportState(
+                isPreviewing = false,
+                previewItems = items,
+                totalToExport = items.count {
+                    it.status == SidecarMatchStatus.MATCHED || it.status == SidecarMatchStatus.MATCHED_OPAQUE
+                }
+            )
+        }
+    }
+
+    fun startBatchSidecarExport() {
+        val currentItems = _sidecarBatchState.value.previewItems
+        val matched = currentItems.filter {
+            (it.status == SidecarMatchStatus.MATCHED || it.status == SidecarMatchStatus.MATCHED_OPAQUE) &&
+                it.matchedTreeUri != null &&
+                it.matchedDirDocId != null
+        }
+        val skipped = currentItems.size - matched.size
+        if (matched.isEmpty()) {
+            tryEmitEvent(UiEvent.ShowMessage("No matched lyrics files ready to export."))
+            return
+        }
+        sidecarBatchJob?.cancel()
+        sidecarBatchJob = scope.launch {
+            var exported = 0
+            var failed = 0
+            _sidecarBatchState.value = _sidecarBatchState.value.copy(
+                isExporting = true,
+                exportedCount = 0,
+                skippedCount = skipped,
+                failedCount = 0,
+                totalToExport = matched.size,
+                currentTrackTitle = matched.first().track.title,
+                lastSummary = null
+            )
+            try {
+                matched.forEach { item ->
+                    _sidecarBatchState.value = _sidecarBatchState.value.copy(
+                        currentTrackTitle = item.track.title
+                    )
+                    val result = withContext(Dispatchers.IO) {
+                        SidecarLrcWriter.writeIntoResolvedDir(
+                            context = appContext,
+                            treeUri = item.matchedTreeUri!!,
+                            targetDirDocId = item.matchedDirDocId!!,
+                            track = item.track,
+                            rawLrc = item.rawLrc
+                        )
+                    }
+                    if (result is SidecarLrcWriteResult.Written) {
+                        exported++
+                    } else {
+                        failed++
+                    }
+                    _sidecarBatchState.value = _sidecarBatchState.value.copy(
+                        exportedCount = exported,
+                        failedCount = failed
+                    )
+                }
+                val summary = buildString {
+                    append("Exported $exported/${matched.size} .lrc file(s)")
+                    if (skipped > 0) append(" • $skipped skipped")
+                    if (failed > 0) append(" • $failed failed")
+                }
+                _sidecarBatchState.value = _sidecarBatchState.value.copy(
+                    isExporting = false,
+                    currentTrackTitle = "",
+                    lastSummary = summary
+                )
+                emitEvent(UiEvent.ShowMessage(summary))
+            } catch (_: CancellationException) {
+                val summary = "Export cancelled after $exported/${matched.size} file(s)."
+                _sidecarBatchState.value = _sidecarBatchState.value.copy(
+                    isExporting = false,
+                    currentTrackTitle = "",
+                    lastSummary = summary
+                )
+                emitEvent(UiEvent.ShowMessage(summary))
+            }
+        }
+    }
+
+    fun cancelBatchSidecarExport() {
+        sidecarBatchJob?.cancel()
+        sidecarBatchJob = null
+    }
+
+    fun dismissBatchSidecarReport() {
+        sidecarBatchJob?.cancel()
+        _sidecarBatchState.value = SidecarBatchExportState()
     }
 }

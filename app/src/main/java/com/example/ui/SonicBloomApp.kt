@@ -19,43 +19,18 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.automirrored.outlined.QueueMusic
-import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.outlined.Album
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.MusicNote
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,49 +38,25 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.NavDestination.Companion.hasRoute
-import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.example.MainActivity
 import com.example.R
 import com.example.data.model.AudioTrack
-import com.example.data.model.BottomNavLabelMode
 import com.example.data.model.BottomNavTabKey
 import com.example.data.model.CustomSmartPlaylist
-import com.example.data.model.DynamicTrackColors
 import com.example.data.model.normalizeBottomNavTabs
 import com.example.ui.components.AudioSetupTourDialog
-import com.example.ui.components.MiniPlayerBar
-import com.example.ui.navigation.BrowseRoute
-import com.example.ui.navigation.HomeRoute
-import com.example.ui.navigation.PlaylistsRoute
-import com.example.ui.navigation.TracksRoute
-import com.example.ui.screens.DriveModeScreen
-import com.example.ui.screens.NowPlayingScreen
+import com.example.ui.screens.BedsideClockScreen
 import com.example.ui.theme.LocalHomeCardDensity
 import com.example.ui.theme.LocalReduceMotion
-import com.example.ui.viewmodel.LibraryUiState
 import com.example.ui.viewmodel.SonicBloomViewModel
-import com.example.ui.viewmodel.UiEvent
 import kotlinx.coroutines.launch
 
-private data class TopNavItem<T : Any>(
-    val key: BottomNavTabKey,
-    val route: T,
-    val labelRes: Int,
-    val selectedIcon: ImageVector,
-    val unselectedIcon: ImageVector,
-    val testTag: String
-)
 
 @Composable
 fun SonicBloomApp(
@@ -149,6 +100,12 @@ fun SonicBloomApp(
     var showLyricsStudio by remember { mutableStateOf(false) }
     var showErrorLogSheet by remember { mutableStateOf(false) }
     var showReplayAudioTour by remember { mutableStateOf(false) }
+    var showMissingCovers by remember { mutableStateOf(false) }
+    var showSavedAbLoops by remember { mutableStateOf(false) }
+    var showSignalChainSheet by remember { mutableStateOf(false) }
+    var signalChainTrack by remember { mutableStateOf<AudioTrack?>(null) }
+    var showLibraryHealthSheet by remember { mutableStateOf(false) }
+    var showBedsideClock by remember { mutableStateOf(false) }
 
     var sheetTrack by remember { mutableStateOf<AudioTrack?>(null) }
     var sheetPlaylistId by remember { mutableStateOf<Long?>(null) }
@@ -164,149 +121,9 @@ fun SonicBloomApp(
         hasCurrentTrack = { viewModel.playbackHeaderState.value.currentTrack != null }
     )
 
-    LaunchedEffect(systemDark) {
-        viewModel.updateSystemDarkTheme(systemDark)
-    }
+    // Side effects are hosted after topLevelItems and currentDestination are initialized below.
 
-    LaunchedEffect(Unit) {
-        viewModel.onPermissionUpdated(launchers.hasAudioPermission(), userInitiated = false)
-    }
-
-    LaunchedEffect(incomingAudioUri) {
-        if (incomingAudioUri != null) {
-            viewModel.importAudioFiles(listOf(incomingAudioUri), playImmediately = true)
-            showNowPlaying = true
-            onConsumedIncomingUri()
-        }
-    }
-
-    LaunchedEffect(
-        incomingShortcutAction,
-        libraryState.allTracks,
-        libraryState.isScanning,
-        libraryState.hasCompletedInitialScan
-    ) {
-        when (incomingShortcutAction) {
-            MainActivity.SHORTCUT_DRIVE_MODE -> {
-                showDriveMode = true
-                onConsumedShortcutAction()
-            }
-            MainActivity.SHORTCUT_PLAY_FAVORITES -> {
-                val settled = libraryState.hasCompletedInitialScan || libraryState.allTracks.isNotEmpty()
-                if (settled && !libraryState.isScanning) {
-                    val favs = libraryState.favoriteTracks
-                    if (favs.isNotEmpty()) {
-                        viewModel.playTracks(favs, 0)
-                        showNowPlaying = true
-                    } else if (libraryState.allTracks.isNotEmpty()) {
-                        viewModel.playTracks(libraryState.allTracks, 0)
-                        showNowPlaying = true
-                    }
-                    onConsumedShortcutAction()
-                }
-            }
-            MainActivity.SHORTCUT_SHUFFLE_ALL -> {
-                val settled = libraryState.hasCompletedInitialScan || libraryState.allTracks.isNotEmpty()
-                if (settled && !libraryState.isScanning) {
-                    if (libraryState.allTracks.isNotEmpty()) {
-                        viewModel.shuffleAll()
-                        showNowPlaying = true
-                    }
-                    onConsumedShortcutAction()
-                }
-            }
-            else -> Unit
-        }
-    }
-
-    LaunchedEffect(
-        incomingVoiceSearchQuery,
-        libraryState.allTracks,
-        libraryState.isScanning,
-        libraryState.hasCompletedInitialScan
-    ) {
-        val query = incomingVoiceSearchQuery ?: return@LaunchedEffect
-        val settled = libraryState.hasCompletedInitialScan || libraryState.allTracks.isNotEmpty()
-        if (settled && !libraryState.isScanning) {
-            viewModel.handleVoiceSearchQuery(query) {
-                showNowPlaying = true
-            }
-            onConsumedVoiceSearchQuery()
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        viewModel.events.collect { event ->
-            when (event) {
-                is UiEvent.ShowMessage -> {
-                    snackbarHostState.currentSnackbarData?.dismiss()
-                    val result = snackbarHostState.showSnackbar(
-                        message = event.message,
-                        actionLabel = event.actionLabel,
-                        duration = if (event.onAction != null) SnackbarDuration.Long else SnackbarDuration.Short
-                    )
-                    if (result == SnackbarResult.ActionPerformed) {
-                        event.onAction?.invoke()
-                    }
-                }
-            }
-        }
-    }
-
-    LaunchedEffect(playbackHeaderState.errorMessage) {
-        val err = playbackHeaderState.errorMessage
-        if (err != null && !showNowPlaying) {
-            snackbarHostState.currentSnackbarData?.dismiss()
-            snackbarHostState.showSnackbar(
-                message = err,
-                duration = SnackbarDuration.Short
-            )
-            viewModel.clearPlaybackError()
-        }
-    }
-
-    LaunchedEffect(playbackHeaderState.currentTrack == null) {
-        if (playbackHeaderState.currentTrack == null) {
-            showNowPlaying = false
-        }
-    }
-
-    val allTopLevelItems = remember {
-        mapOf(
-            BottomNavTabKey.HOME to TopNavItem(
-                key = BottomNavTabKey.HOME,
-                route = HomeRoute,
-                labelRes = R.string.nav_home,
-                selectedIcon = Icons.Filled.Home,
-                unselectedIcon = Icons.Outlined.Home,
-                testTag = "nav_home"
-            ),
-            BottomNavTabKey.TRACKS to TopNavItem(
-                key = BottomNavTabKey.TRACKS,
-                route = TracksRoute,
-                labelRes = R.string.nav_tracks,
-                selectedIcon = Icons.Filled.MusicNote,
-                unselectedIcon = Icons.Outlined.MusicNote,
-                testTag = "nav_tracks"
-            ),
-            BottomNavTabKey.BROWSE to TopNavItem(
-                key = BottomNavTabKey.BROWSE,
-                route = BrowseRoute,
-                labelRes = R.string.nav_browse,
-                selectedIcon = Icons.Filled.Album,
-                unselectedIcon = Icons.Outlined.Album,
-                testTag = "nav_browse"
-            ),
-            BottomNavTabKey.PLAYLISTS to TopNavItem(
-                key = BottomNavTabKey.PLAYLISTS,
-                route = PlaylistsRoute,
-                labelRes = R.string.nav_playlists,
-                selectedIcon = Icons.AutoMirrored.Filled.QueueMusic,
-                unselectedIcon = Icons.AutoMirrored.Outlined.QueueMusic,
-                testTag = "nav_playlists"
-            )
-        )
-    }
+    val allTopLevelItems = rememberAllTopLevelNavItems()
 
     val topLevelItems = remember(libraryState.bottomNavTabsConfig, allTopLevelItems) {
         normalizeBottomNavTabs(libraryState.bottomNavTabsConfig)
@@ -319,32 +136,31 @@ fun SonicBloomApp(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
 
-    LaunchedEffect(currentDestination, topLevelItems) {
-        if (currentDestination != null) {
-            val isOnKnownHiddenTab = allTopLevelItems.values.any { item ->
-                currentDestination.hierarchy.any { it.hasRoute(item.route::class) } &&
-                    topLevelItems.none { visible -> visible.key == item.key }
-            }
-            if (isOnKnownHiddenTab) {
-                navController.navigate(HomeRoute) {
-                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                    launchSingleTop = true
-                    restoreState = true
-                }
-            }
-        }
-    }
-
-    LaunchedEffect(currentDestination?.route) {
-        viewModel.clearTrackSelection()
-        val routeName = currentDestination?.route
-            ?.substringAfterLast('.')
-            ?.substringBefore('/')
-            ?.substringBefore('?')
-        if (!routeName.isNullOrBlank()) {
-            viewModel.recordBreadcrumb("Navigated to $routeName")
-        }
-    }
+    SonicBloomEffectsHost(
+        viewModel = viewModel,
+        navController = navController,
+        currentDestination = currentDestination,
+        allTopLevelItems = allTopLevelItems,
+        topLevelItems = topLevelItems,
+        snackbarHostState = snackbarHostState,
+        systemDark = systemDark,
+        hasAudioPermission = launchers.hasAudioPermission,
+        libraryState = libraryState,
+        playbackHeaderState = playbackHeaderState,
+        showNowPlaying = showNowPlaying,
+        incomingAudioUri = incomingAudioUri,
+        onConsumedIncomingUri = onConsumedIncomingUri,
+        incomingShortcutAction = incomingShortcutAction,
+        onConsumedShortcutAction = onConsumedShortcutAction,
+        incomingVoiceSearchQuery = incomingVoiceSearchQuery,
+        onConsumedVoiceSearchQuery = onConsumedVoiceSearchQuery,
+        onShowNowPlaying = { showNowPlaying = true },
+        onHideNowPlayingAndBedside = {
+            showNowPlaying = false
+            showBedsideClock = false
+        },
+        onShowDriveMode = { showDriveMode = true }
+    )
 
     fun navigateTopLevel(route: Any) {
         navController.navigate(route) {
@@ -407,66 +223,20 @@ fun SonicBloomApp(
                 },
                 bottomBar = {
                     if (!useRail) {
-                        Column {
-                            AnimatedVisibility(
-                                visible = playbackHeaderState.currentTrack != null && !showNowPlaying,
-                                enter = sheetSlideEnter,
-                                exit = sheetSlideExit
-                            ) {
-                                MiniPlayerHost(
-                                    viewModel = viewModel,
-                                    libraryState = libraryState,
-                                    dynamicColors = dynamicColors,
-                                    reduceMotion = effectiveReduceMotion,
-                                    onOpenNowPlaying = { showNowPlaying = true }
-                                )
-                            }
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-                                thickness = 1.dp
-                            )
-                            NavigationBar(
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                windowInsets = WindowInsets.navigationBars,
-                                tonalElevation = 0.dp
-                            ) {
-                                topLevelItems.forEach { item ->
-                                    val selected = currentDestination?.hierarchy?.any {
-                                        it.hasRoute(item.route::class)
-                                    } == true
-                                    val showLabel = navLabelMode != BottomNavLabelMode.HIDDEN
-                                    NavigationBarItem(
-                                        selected = selected,
-                                        onClick = { navigateTopLevel(item.route) },
-                                        alwaysShowLabel = navLabelMode == BottomNavLabelMode.ALWAYS,
-                                        icon = {
-                                            Icon(
-                                                imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                                contentDescription = stringResource(item.labelRes)
-                                            )
-                                        },
-                                        label = if (showLabel) {
-                                            {
-                                                Text(
-                                                    text = stringResource(item.labelRes),
-                                                    maxLines = 1,
-                                                    softWrap = false
-                                                )
-                                            }
-                                        } else null,
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                                        ),
-                                        modifier = Modifier.testTag(item.testTag)
-                                    )
-                                }
-                            }
-                        }
+                        SonicBloomBottomBar(
+                            viewModel = viewModel,
+                            libraryState = libraryState,
+                            dynamicColors = dynamicColors,
+                            topLevelItems = topLevelItems,
+                            currentDestination = currentDestination,
+                            navLabelMode = navLabelMode,
+                            showMiniPlayer = playbackHeaderState.currentTrack != null && !showNowPlaying,
+                            reduceMotion = effectiveReduceMotion,
+                            sheetSlideEnter = sheetSlideEnter,
+                            sheetSlideExit = sheetSlideExit,
+                            onOpenNowPlaying = { showNowPlaying = true },
+                            onNavigateTopLevel = ::navigateTopLevel
+                        )
                     }
                 }
             ) { innerPadding ->
@@ -476,46 +246,12 @@ fun SonicBloomApp(
                         .padding(innerPadding)
                 ) {
                     if (useRail) {
-                        NavigationRail(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.fillMaxHeight()
-                        ) {
-                            topLevelItems.forEach { item ->
-                                val selected = currentDestination?.hierarchy?.any {
-                                    it.hasRoute(item.route::class)
-                                } == true
-                                val showLabel = navLabelMode != BottomNavLabelMode.HIDDEN
-                                NavigationRailItem(
-                                    selected = selected,
-                                    onClick = { navigateTopLevel(item.route) },
-                                    alwaysShowLabel = navLabelMode == BottomNavLabelMode.ALWAYS,
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                            contentDescription = stringResource(item.labelRes)
-                                        )
-                                    },
-                                    label = if (showLabel) {
-                                        {
-                                            Text(
-                                                text = stringResource(item.labelRes),
-                                                maxLines = 1,
-                                                softWrap = false
-                                            )
-                                        }
-                                    } else null,
-                                    colors = NavigationRailItemDefaults.colors(
-                                        selectedIconColor = MaterialTheme.colorScheme.primary,
-                                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                                    ),
-                                    modifier = Modifier.testTag(item.testTag)
-                                )
-                            }
-                        }
+                        SonicBloomNavRail(
+                            topLevelItems = topLevelItems,
+                            currentDestination = currentDestination,
+                            navLabelMode = navLabelMode,
+                            onNavigateTopLevel = ::navigateTopLevel
+                        )
                     }
 
                     val bottomOverlayPadding: Dp = if (useRail && playbackHeaderState.currentTrack != null && !showNowPlaying) {
@@ -558,6 +294,10 @@ fun SonicBloomApp(
                             },
                             reduceMotion = effectiveReduceMotion,
                             bottomOverlayPadding = bottomOverlayPadding,
+                            onInspectSignalChain = { track ->
+                                signalChainTrack = track
+                                showSignalChainSheet = true
+                            },
                             modifier = Modifier.fillMaxSize()
                         )
 
@@ -606,7 +346,13 @@ fun SonicBloomApp(
                     onImportLyricsFile = launchers.launchLyricsImport,
                     onOpenDriveMode = { showDriveMode = true },
                     onOpenBookmarks = { showBookmarksSheet = true },
-                    onOpenLyricsStudio = { showLyricsStudio = true }
+                    onOpenLyricsStudio = { showLyricsStudio = true },
+                    onOpenSavedAbLoops = { showSavedAbLoops = true },
+                    onOpenSignalChain = {
+                        signalChainTrack = playbackHeaderState.currentTrack
+                        showSignalChainSheet = true
+                    },
+                    onOpenBedsideClock = { showBedsideClock = true }
                 )
             }
 
@@ -618,6 +364,22 @@ fun SonicBloomApp(
                 DriveModeHost(
                     viewModel = viewModel,
                     onClose = { showDriveMode = false }
+                )
+            }
+
+            AnimatedVisibility(
+                visible = showBedsideClock && playbackHeaderState.currentTrack != null,
+                enter = if (effectiveReduceMotion) EnterTransition.None else fadeIn(tween(220)),
+                exit = if (effectiveReduceMotion) ExitTransition.None else fadeOut(tween(180))
+            ) {
+                val livePlayback by viewModel.playbackState.collectAsStateWithLifecycle()
+                BedsideClockScreen(
+                    playbackState = livePlayback,
+                    onClose = { showBedsideClock = false },
+                    onTogglePlayPause = viewModel::togglePlayPause,
+                    onSkipPrevious = viewModel::skipPrevious,
+                    onSkipNext = viewModel::skipNext,
+                    onOpenSleepTimer = { showSleepTimer = true }
                 )
             }
         SonicBloomModalHost(
@@ -726,7 +488,23 @@ fun SonicBloomApp(
             onLaunchMediaStoreWrite = launchers.launchMediaStoreWrite,
             onReplayAudioTour = { showReplayAudioTour = true },
             onLaunchThemePresetExport = launchers.launchThemePresetExport,
-            onLaunchThemePresetImport = launchers.launchThemePresetImport
+            onLaunchThemePresetImport = launchers.launchThemePresetImport,
+            onLaunchCueImport = launchers.launchCueImport,
+            showMissingCovers = showMissingCovers,
+            onOpenMissingCovers = { showMissingCovers = true },
+            onDismissMissingCovers = { showMissingCovers = false },
+            showSavedAbLoops = showSavedAbLoops,
+            onDismissSavedAbLoops = { showSavedAbLoops = false },
+            showSignalChainSheet = showSignalChainSheet,
+            signalChainTrack = signalChainTrack,
+            onDismissSignalChainSheet = {
+                showSignalChainSheet = false
+                signalChainTrack = null
+            },
+            showLibraryHealthSheet = showLibraryHealthSheet,
+            onOpenLibraryHealth = { showLibraryHealthSheet = true },
+            onDismissLibraryHealth = { showLibraryHealthSheet = false },
+            onLaunchEqPresetJsonImport = launchers.launchEqPresetJsonImport
         )
 
         val shouldShowFirstRunTour = !libraryState.audioSetupTourCompleted &&
@@ -747,128 +525,4 @@ fun SonicBloomApp(
     }
 }
 
-@Composable
-private fun MiniPlayerHost(
-    viewModel: SonicBloomViewModel,
-    libraryState: LibraryUiState,
-    dynamicColors: DynamicTrackColors,
-    reduceMotion: Boolean,
-    onOpenNowPlaying: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val miniPlayerState by viewModel.miniPlayerState.collectAsStateWithLifecycle()
-    MiniPlayerBar(
-        miniPlayerState = miniPlayerState,
-        onOpenNowPlaying = onOpenNowPlaying,
-        onTogglePlayPause = viewModel::togglePlayPause,
-        onSkipNext = viewModel::skipNext,
-        onToggleFavorite = viewModel::toggleFavorite,
-        dynamicColors = dynamicColors,
-        onSkipPrevious = viewModel::skipPrevious,
-        onSeekTo = viewModel::seekTo,
-        onSeekRelative = viewModel::seekRelative,
-        reduceMotion = reduceMotion,
-        style = libraryState.miniPlayerStyle,
-        showProgressBar = libraryState.miniPlayerShowProgress,
-        showFavoriteAction = libraryState.miniPlayerShowFavorite,
-        swipeAction = libraryState.miniPlayerSwipeAction,
-        seekBackSeconds = libraryState.seekBackSeconds,
-        seekForwardSeconds = libraryState.seekForwardSeconds,
-        modifier = modifier
-    )
-}
-
-@Composable
-private fun NowPlayingHost(
-    viewModel: SonicBloomViewModel,
-    libraryState: LibraryUiState,
-    dynamicColors: DynamicTrackColors,
-    keepScreenOnNowPlaying: Boolean,
-    artworkStageMode: com.example.data.model.ArtworkStageMode,
-    reduceMotion: Boolean,
-    onClose: () -> Unit,
-    onOpenEqualizer: () -> Unit,
-    onOpenSleepTimer: () -> Unit,
-    onOpenSpeedDialog: () -> Unit,
-    onOpenQueue: () -> Unit,
-    onMoreOptions: (AudioTrack) -> Unit,
-    onImportLyricsFile: () -> Unit,
-    onOpenDriveMode: () -> Unit,
-    onOpenBookmarks: () -> Unit,
-    onOpenLyricsStudio: () -> Unit
-) {
-    val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
-    val currentTrackLyrics by viewModel.currentTrackLyrics.collectAsStateWithLifecycle()
-    val currentWaveform by viewModel.currentWaveform.collectAsStateWithLifecycle()
-    val liveAudioMeter by viewModel.liveAudioMeter.collectAsStateWithLifecycle()
-    val currentTrackBookmarks by viewModel.currentTrackBookmarks.collectAsStateWithLifecycle()
-    val crossfadePreview by viewModel.crossfadePreview.collectAsStateWithLifecycle()
-    NowPlayingScreen(
-        playbackState = playbackState,
-        onClose = onClose,
-        onTogglePlayPause = viewModel::togglePlayPause,
-        onSeekTo = viewModel::seekTo,
-        onSeekRelative = viewModel::seekRelative,
-        onSkipNext = viewModel::skipNext,
-        onSkipPrevious = viewModel::skipPrevious,
-        onToggleShuffle = viewModel::toggleShuffle,
-        onCycleRepeat = viewModel::cycleRepeatMode,
-        onToggleFavorite = viewModel::toggleFavorite,
-        onOpenEqualizer = onOpenEqualizer,
-        onOpenSleepTimer = onOpenSleepTimer,
-        onOpenSpeedDialog = onOpenSpeedDialog,
-        onOpenQueue = onOpenQueue,
-        onMoreOptions = onMoreOptions,
-        onClearError = viewModel::clearPlaybackError,
-        dynamicColors = dynamicColors,
-        trackLyrics = currentTrackLyrics,
-        onImportLyricsFile = onImportLyricsFile,
-        onClearLyrics = viewModel::clearLyricsForCurrentTrack,
-        waveform = currentWaveform,
-        onAbLoopClick = viewModel::onAbLoopClick,
-        onClearAbLoop = viewModel::clearAbLoop,
-        keepScreenOn = keepScreenOnNowPlaying,
-        onToggleKeepScreenOn = {
-            viewModel.setKeepScreenOnNowPlaying(!keepScreenOnNowPlaying)
-        },
-        onOpenDriveMode = onOpenDriveMode,
-        onNudgeLyricsOffset = viewModel::nudgeLyricsOffset,
-        onResetLyricsOffset = viewModel::resetLyricsOffset,
-        onJumpToQueueIndex = viewModel::jumpToQueueIndex,
-        artworkStageMode = artworkStageMode,
-        onSelectArtworkStageMode = viewModel::setArtworkStageMode,
-        liveAudioMeter = liveAudioMeter,
-        bookmarkCount = currentTrackBookmarks.size,
-        onOpenBookmarks = onOpenBookmarks,
-        onOpenLyricsStudio = onOpenLyricsStudio,
-        onStartOver = viewModel::restartTrackFromBeginning,
-        onDismissResumePrompt = viewModel::dismissResumePrompt,
-        reduceMotion = reduceMotion,
-        crossfadePreview = crossfadePreview,
-        ambientGlowIntensity = libraryState.ambientGlowIntensity,
-        seekBarStyle = libraryState.seekBarStyle,
-        visualizerStyle = libraryState.visualizerStyle,
-        lyricsStyling = libraryState.lyricsStyling,
-        seekBackSeconds = libraryState.seekBackSeconds,
-        seekForwardSeconds = libraryState.seekForwardSeconds,
-        artworkSwipeEnabled = libraryState.nowPlayingArtworkSwipeEnabled,
-        doubleTapSeekEnabled = libraryState.nowPlayingDoubleTapSeekEnabled
-    )
-}
-
-@Composable
-private fun DriveModeHost(
-    viewModel: SonicBloomViewModel,
-    onClose: () -> Unit
-) {
-    val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
-    DriveModeScreen(
-        playbackState = playbackState,
-        onClose = onClose,
-        onTogglePlayPause = viewModel::togglePlayPause,
-        onSkipPrevious = viewModel::skipPrevious,
-        onSkipNext = viewModel::skipNext,
-        onToggleFavorite = viewModel::toggleFavorite
-    )
-}
 

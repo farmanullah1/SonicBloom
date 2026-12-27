@@ -44,6 +44,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,22 +56,27 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.R
 import com.example.data.model.AudioTrack
 import com.example.data.model.DynamicTrackColors
 import com.example.ui.components.FilterRecoveryChipsRow
 import com.example.ui.components.StudioEmptyState
 import com.example.ui.components.TrackArtwork
-import com.example.ui.theme.AlabasterText
+import com.example.ui.components.liquidGlassSurface
+import com.example.ui.components.studioGlassBorder
+import com.example.ui.theme.LiquidDarkBg
+import com.example.ui.theme.LiquidDarkText
+import com.example.ui.theme.LiquidLightText
 import com.example.ui.theme.LocalReduceMotion
-import com.example.ui.theme.ObsidianNight
-import com.example.ui.theme.SageTealSoft
 import com.example.ui.theme.contrastOnAccent
 import com.example.ui.util.ArtworkColorExtractor
 import com.example.ui.util.formatDurationMs
@@ -176,19 +182,24 @@ internal fun QuickResumeCard(
         0.11f
     }
 
+    val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val cardShape = RoundedCornerShape(22.dp)
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = RoundedCornerShape(18.dp),
+        shape = cardShape,
+        shadowElevation = if (isPlaying) 6.dp else if (isDarkTheme) 4.dp else 2.dp,
         modifier = modifier
             .fillMaxWidth()
-            .border(
-                1.dp,
-                if (isPlaying) primaryGlow.copy(alpha = 0.65f)
-                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                RoundedCornerShape(18.dp)
+            .liquidGlassSurface(
+                shape = cardShape,
+                isDark = isDarkTheme,
+                baseColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                surfaceAlpha = if (isDarkTheme) 0.78f else 0.88f,
+                accentColor = primaryGlow,
+                accentRimAlpha = if (isPlaying) 0.40f else 0.0f
             )
-            .clip(RoundedCornerShape(18.dp))
+            .clip(cardShape)
             .testTag("home_quick_resume_card")
     ) {
         val rawFraction = if (track.durationMs > 0L && savedPositionMs > 0L) {
@@ -322,38 +333,76 @@ internal fun QuickResumeCard(
 internal fun HeroStudioBanner(
     trackCount: Int,
     albumCount: Int,
-    onShuffleAll: () -> Unit
+    onShuffleAll: () -> Unit,
+    totalDurationMs: Long = 0L,
+    losslessCount: Int = 0,
+    isPlaying: Boolean = false
 ) {
-    val badgeAccent = if (MaterialTheme.colorScheme.secondary.luminance() > 0.35f) {
-        MaterialTheme.colorScheme.secondary
-    } else {
-        SageTealSoft
-    }
+    val context = LocalContext.current
+    val isPreview = LocalInspectionMode.current
+    val isDarkHero = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val heroAccent = MaterialTheme.colorScheme.primary
+    val onHeroText = if (isDarkHero) LiquidDarkText else LiquidLightText
+    val onHeroMuted = if (isDarkHero) LiquidDarkText.copy(alpha = 0.78f) else LiquidLightText.copy(alpha = 0.72f)
+    val badgeBg = if (isDarkHero) LiquidDarkBg.copy(alpha = 0.62f) else Color.White.copy(alpha = 0.78f)
+    val heroShape = RoundedCornerShape(26.dp)
+    val heroRequest = remember(context) {
+        ImageRequest.Builder(context)
+            .data(R.drawable.img_sonicbloom_hero)
+            .crossfade(true)
+            .build()
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .heightIn(min = 184.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
+            .heightIn(min = 188.dp)
+            .liquidGlassSurface(
+                shape = heroShape,
+                isDark = isDarkHero,
+                baseColor = if (isDarkHero) LiquidDarkBg else Color.White,
+                surfaceAlpha = 0.90f,
+                accentColor = heroAccent,
+                accentRimAlpha = if (isDarkHero) 0.22f else 0.16f
+            )
     ) {
-        Image(
-            painter = painterResource(R.drawable.img_sonicbloom_hero),
-            contentDescription = stringResource(R.string.app_name),
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.matchParentSize()
-        )
+        if (isPreview) {
+            Image(
+                painter = painterResource(R.drawable.img_sonicbloom_hero),
+                contentDescription = stringResource(R.string.app_name),
+                contentScale = ContentScale.Crop,
+                alpha = if (isDarkHero) 0.52f else 1.0f,
+                modifier = Modifier.matchParentSize()
+            )
+        } else {
+            AsyncImage(
+                model = heroRequest,
+                placeholder = painterResource(R.drawable.img_sonicbloom_hero),
+                error = painterResource(R.drawable.img_sonicbloom_hero),
+                contentDescription = stringResource(R.string.app_name),
+                contentScale = ContentScale.Crop,
+                alpha = if (isDarkHero) 0.52f else 1.0f,
+                modifier = Modifier.matchParentSize()
+            )
+        }
         Box(
             modifier = Modifier
                 .matchParentSize()
                 .background(
                     Brush.horizontalGradient(
-                        colors = listOf(
-                            ObsidianNight.copy(alpha = 0.88f),
-                            ObsidianNight.copy(alpha = 0.48f),
-                            ObsidianNight.copy(alpha = 0.14f)
-                        )
+                        colors = if (isDarkHero) {
+                            listOf(
+                                LiquidDarkBg.copy(alpha = 0.90f),
+                                LiquidDarkBg.copy(alpha = 0.56f),
+                                LiquidDarkBg.copy(alpha = 0.16f)
+                            )
+                        } else {
+                            listOf(
+                                Color.White.copy(alpha = 0.92f),
+                                Color.White.copy(alpha = 0.56f),
+                                Color.White.copy(alpha = 0.08f)
+                            )
+                        }
                     )
                 )
         )
@@ -362,19 +411,27 @@ internal fun HeroStudioBanner(
                 .matchParentSize()
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            ObsidianNight.copy(alpha = 0.36f),
-                            ObsidianNight.copy(alpha = 0.84f)
-                        )
+                        colors = if (isDarkHero) {
+                            listOf(
+                                Color.White.copy(alpha = 0.06f),
+                                Color.Transparent,
+                                LiquidDarkBg.copy(alpha = 0.72f)
+                            )
+                        } else {
+                            listOf(
+                                Color.White.copy(alpha = 0.18f),
+                                Color.Transparent,
+                                Color.White.copy(alpha = 0.32f)
+                            )
+                        }
                     )
                 )
         )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 184.dp)
-                .padding(18.dp),
+                .heightIn(min = 188.dp)
+                .padding(20.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
@@ -383,12 +440,14 @@ internal fun HeroStudioBanner(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    color = ObsidianNight.copy(alpha = 0.72f),
-                    shape = RoundedCornerShape(50),
-                    modifier = Modifier.border(
-                        1.dp,
-                        badgeAccent.copy(alpha = 0.45f),
-                        RoundedCornerShape(50)
+                    color = badgeBg,
+                    shape = CircleShape,
+                    modifier = Modifier.studioGlassBorder(
+                        shape = CircleShape,
+                        isDark = isDarkHero,
+                        accentColor = heroAccent,
+                        accentRimAlpha = 0.28f,
+                        strokeWidth = 0.75.dp
                     )
                 ) {
                     Row(
@@ -399,23 +458,37 @@ internal fun HeroStudioBanner(
                         Icon(
                             imageVector = Icons.Filled.GraphicEq,
                             contentDescription = null,
-                            tint = badgeAccent,
+                            tint = heroAccent,
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
                             text = stringResource(R.string.home_hero_eyebrow),
                             style = MaterialTheme.typography.labelSmall,
-                            color = badgeAccent
+                            color = onHeroText
                         )
                     }
                 }
 
                 if (trackCount > 0) {
-                    Text(
-                        text = "${pluralStringResource(R.plurals.home_track_count_short, trackCount, trackCount)} • ${pluralStringResource(R.plurals.home_album_count_short, albumCount, albumCount)}",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        color = AlabasterText
-                    )
+                    val runtimePart = if (totalDurationMs > 0L) " • ${formatDurationMs(totalDurationMs)}" else ""
+                    Surface(
+                        color = badgeBg,
+                        shape = CircleShape,
+                        modifier = Modifier.studioGlassBorder(
+                            shape = CircleShape,
+                            isDark = isDarkHero,
+                            strokeWidth = 0.75.dp
+                        )
+                    ) {
+                        Text(
+                            text = "${pluralStringResource(R.plurals.home_track_count_short, trackCount, trackCount)} • ${pluralStringResource(R.plurals.home_album_count_short, albumCount, albumCount)}$runtimePart",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = onHeroText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
                 }
             }
 
@@ -424,18 +497,47 @@ internal fun HeroStudioBanner(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Bottom
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = AlabasterText
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = onHeroText
+                        )
+                        if (isPlaying) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(heroAccent)
+                                    .testTag("hero_live_dot")
+                            )
+                        }
+                    }
                     Text(
                         text = stringResource(R.string.home_hero_title),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = AlabasterText.copy(alpha = 0.82f)
+                        color = onHeroMuted
                     )
+                    if (losslessCount > 0) {
+                        Surface(
+                            color = heroAccent.copy(alpha = if (isDarkHero) 0.22f else 0.16f),
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .padding(top = 2.dp)
+                                .testTag("hero_lossless_badge")
+                        ) {
+                            Text(
+                                text = "$losslessCount lossless",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = if (isDarkHero) heroAccent else onHeroText,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
                 }
 
                 if (trackCount > 0) {

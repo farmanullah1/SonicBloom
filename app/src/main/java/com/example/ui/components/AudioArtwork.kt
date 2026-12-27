@@ -11,6 +11,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,6 +58,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import android.graphics.Bitmap
@@ -74,6 +76,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
 import com.example.data.model.AudioTrack
+import com.example.data.model.dynamicRangeBadgeLabel
 import com.example.ui.theme.LocalReduceMotion
 import com.example.ui.util.formatDurationMs
 
@@ -87,20 +90,23 @@ fun TrackArtwork(
 ) {
     val context = LocalContext.current
     val sizePx = with(LocalDensity.current) { size.roundToPx().coerceAtLeast(1) }
+    val imageRequest = androidx.compose.runtime.remember(context, albumArtUri, sizePx) {
+        ImageRequest.Builder(context)
+            .data(albumArtUri)
+            .size(sizePx, sizePx)
+            .bitmapConfig(Bitmap.Config.RGB_565)
+            .crossfade(true)
+            .build()
+    }
     Box(
         modifier = modifier
             .size(size)
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f), shape)
     ) {
         AsyncImage(
-            model = ImageRequest.Builder(context)
-                .data(albumArtUri)
-                .size(sizePx, sizePx)
-                .bitmapConfig(Bitmap.Config.RGB_565)
-                .crossfade(true)
-                .build(),
+            model = imageRequest,
             placeholder = painterResource(R.drawable.img_vinyl_bloom_art),
             error = painterResource(R.drawable.img_vinyl_bloom_art),
             fallback = painterResource(R.drawable.img_vinyl_bloom_art),
@@ -186,29 +192,31 @@ fun TrackRowItem(
     onSwipeSecondaryAction: (() -> Unit)? = null,
     swipeSecondaryIsRemove: Boolean = false,
     showTrackNumberBadge: Boolean = false,
-    dragHandle: (@Composable () -> Unit)? = null
+    dragHandle: (@Composable () -> Unit)? = null,
+    onInspectSignalChain: ((AudioTrack) -> Unit)? = null
 ) {
     val latestSwipeQueue by rememberUpdatedState(onSwipeQueueNext)
     val latestSwipeSecondary by rememberUpdatedState(onSwipeSecondaryAction)
 
     val rowCard: @Composable () -> Unit = {
+        val isDarkRow = MaterialTheme.colorScheme.background.luminance() < 0.5f
         val targetContainer = when {
-            isSelected -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
-            isCurrentTrack -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.38f)
-            else -> MaterialTheme.colorScheme.surface
+            isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDarkRow) 0.45f else 0.58f)
+            isCurrentTrack -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDarkRow) 0.30f else 0.44f)
+            else -> if (isDarkRow) MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.55f) else Color.Transparent
         }
         val targetBorder = when {
-            isSelected -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.75f)
-            isCurrentTrack -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+            isSelected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+            isCurrentTrack -> MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)
+            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDarkRow) 0.24f else 0.38f)
         }
-        val containerColor by animateColorAsState(targetContainer, tween(220), label = "row_bg")
-        val borderColor by animateColorAsState(targetBorder, tween(220), label = "row_border")
+        val containerColor by animateColorAsState(targetContainer, tween(200), label = "row_bg")
+        val borderColor by animateColorAsState(targetBorder, tween(200), label = "row_border")
 
         val cardDensity = com.example.ui.theme.LocalHomeCardDensity.current
         val rowOuterVerticalPad = when (cardDensity) {
-            com.example.data.model.HomeCardDensity.COMFORTABLE -> 6.dp
-            com.example.data.model.HomeCardDensity.BALANCED -> 4.dp
+            com.example.data.model.HomeCardDensity.COMFORTABLE -> 5.dp
+            com.example.data.model.HomeCardDensity.BALANCED -> 3.dp
             com.example.data.model.HomeCardDensity.COMPACT -> 2.dp
         }
         val rowInnerVerticalPad = when (cardDensity) {
@@ -221,16 +229,17 @@ fun TrackRowItem(
             com.example.data.model.HomeCardDensity.BALANCED -> 48.dp
             com.example.data.model.HomeCardDensity.COMPACT -> 40.dp
         }
+        val rowShape = RoundedCornerShape(18.dp)
 
         Surface(
             color = containerColor,
             contentColor = MaterialTheme.colorScheme.onSurface,
-            shape = RoundedCornerShape(16.dp),
+            shape = rowShape,
             modifier = modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = rowOuterVerticalPad)
-                .border(1.dp, borderColor, RoundedCornerShape(16.dp))
-                .clip(RoundedCornerShape(16.dp))
+                .border(if (isCurrentTrack || isSelected) 1.dp else 0.75.dp, borderColor, rowShape)
+                .clip(rowShape)
                 .combinedClickable(
                     onClick = onClick,
                     onLongClick = onLongPress
@@ -339,6 +348,63 @@ fun TrackRowItem(
                             style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        val badgeLabel = remember(track.id, track.mimeType, track.bitrateKbps, track.replayGainDb) {
+                            val dr = track.dynamicRangeBadgeLabel()
+                            if (dr != null) "${track.codecShortName}·$dr" else track.codecShortName
+                        }
+                        if (onInspectSignalChain != null) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { onInspectSignalChain(track) }
+                                    .testTag("track_format_badge_${track.id}")
+                            ) {
+                                Surface(
+                                    color = if (track.isLossless) {
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHighest
+                                    },
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Text(
+                                        text = badgeLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                        color = if (track.isLossless) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                        } else {
+                            Surface(
+                                color = if (track.isLossless) {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHighest
+                                },
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier.testTag("track_format_badge_${track.id}")
+                            ) {
+                                Text(
+                                    text = badgeLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = if (track.isLossless) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
                     }
                 }
 

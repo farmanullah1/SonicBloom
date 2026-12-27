@@ -84,6 +84,9 @@ internal class LibraryCatalogDelegate(
     val replayGainScanState: StateFlow<ReplayGainScanState> =
         lyricsAndReplayGainDelegate.replayGainScanState
 
+    val sidecarBatchState: StateFlow<com.example.ui.util.SidecarBatchExportState> =
+        lyricsAndReplayGainDelegate.sidecarBatchState
+
     fun onPermissionUpdated(granted: Boolean, userInitiated: Boolean = false) {
         hasPermissionFlow.value = granted
         if (granted) {
@@ -471,6 +474,10 @@ internal class LibraryCatalogDelegate(
     fun scanSingleTrackReplayGain(track: AudioTrack, embedTag: Boolean = true) =
         lyricsAndReplayGainDelegate.scanSingleTrackReplayGain(track, embedTag)
     fun cancelReplayGainScan() = lyricsAndReplayGainDelegate.cancelReplayGainScan()
+    fun previewBatchSidecarExport() = lyricsAndReplayGainDelegate.previewBatchSidecarExport()
+    fun startBatchSidecarExport() = lyricsAndReplayGainDelegate.startBatchSidecarExport()
+    fun cancelBatchSidecarExport() = lyricsAndReplayGainDelegate.cancelBatchSidecarExport()
+    fun dismissBatchSidecarReport() = lyricsAndReplayGainDelegate.dismissBatchSidecarReport()
 
     // Query helpers
     fun getTracksForAlbum(albumKey: String): List<AudioTrack> {

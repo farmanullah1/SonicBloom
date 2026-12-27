@@ -93,7 +93,8 @@ fun HomeScreen(
     onResetMinDuration: () -> Unit = {},
     onClearExcludedFolders: () -> Unit = {},
     bottomOverlayPadding: Dp = 0.dp,
-    quickResumePosition: (@Composable () -> Long)? = null
+    quickResumePosition: (@Composable () -> Long)? = null,
+    onInspectSignalChain: ((AudioTrack) -> Unit)? = null
 ) {
     val reduceMotion = LocalReduceMotion.current
     val orderedVisibleSections = remember(libraryState.homeLayoutConfig) {
@@ -181,7 +182,10 @@ fun HomeScreen(
                     HeroStudioBanner(
                         trackCount = libraryState.allTracks.size,
                         albumCount = libraryState.albums.size,
-                        onShuffleAll = onShuffleAll
+                        onShuffleAll = onShuffleAll,
+                        totalDurationMs = libraryState.totalDurationMs,
+                        losslessCount = libraryState.losslessVaultTracks.size,
+                        isPlaying = isPlaying
                     )
                 }
 
@@ -393,7 +397,8 @@ fun HomeScreen(
                                         onMoreClick = { onTrackMoreClick(track) },
                                         modifier = if (!reduceMotion) Modifier.animateItem() else Modifier,
                                         onSwipeQueueNext = onSwipeQueueNext?.let { fn -> { fn(track) } },
-                                        onSwipeSecondaryAction = { onToggleFavorite(track) }
+                                        onSwipeSecondaryAction = { onToggleFavorite(track) },
+                                        onInspectSignalChain = onInspectSignalChain
                                     )
                                 }
                             }
@@ -433,7 +438,8 @@ fun HomeScreen(
                             onMoreClick = { onTrackMoreClick(track) },
                             modifier = if (!reduceMotion) Modifier.animateItem() else Modifier,
                             onSwipeQueueNext = onSwipeQueueNext?.let { fn -> { fn(track) } },
-                            onSwipeSecondaryAction = { onToggleFavorite(track) }
+                            onSwipeSecondaryAction = { onToggleFavorite(track) },
+                            onInspectSignalChain = onInspectSignalChain
                         )
                     }
                 }

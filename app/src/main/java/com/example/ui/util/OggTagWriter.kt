@@ -61,6 +61,17 @@ internal object OggTagWriter {
             includeArtwork = false
         ).toMutableList()
 
+        if (!isVorbis) {
+            payload.replayGainTrackDb?.takeIf { it.isFinite() }?.let { gainDb ->
+                updatedComments.removeAll { it.substringBefore('=').trim().equals("R128_TRACK_GAIN", ignoreCase = true) }
+                updatedComments.add("R128_TRACK_GAIN=${replayGainDbToOpusR128Q78(gainDb)}")
+            }
+            payload.replayGainAlbumDb?.takeIf { it.isFinite() }?.let { gainDb ->
+                updatedComments.removeAll { it.substringBefore('=').trim().equals("R128_ALBUM_GAIN", ignoreCase = true) }
+                updatedComments.add("R128_ALBUM_GAIN=${replayGainDbToOpusR128Q78(gainDb)}")
+            }
+        }
+
         payload.artworkBytes?.takeIf { it.isNotEmpty() }?.let { artBytes ->
             updatedComments.removeAll { it.substringBefore('=').trim().equals("METADATA_BLOCK_PICTURE", ignoreCase = true) }
             val mime = payload.artworkMimeType?.takeIf { it.isNotBlank() } ?: "image/jpeg"
@@ -114,6 +125,15 @@ internal object OggTagWriter {
             crc = (crc shl 8) xor CRC_TABLE[((crc ushr 24) xor b) and 0xFF]
         }
         return crc
+    }
+
+    /**
+     * Converts ReplayGain dB (referenced to -18 LUFS) into RFC 7845 Opus R128 Q7.8 fixed-point
+     * (referenced to -23 LUFS, scaled by 256).
+     */
+    internal fun replayGainDbToOpusR128Q78(replayGainDb: Float): Int {
+        val r128Db = (replayGainDb - 5.0f).toDouble()
+        return kotlin.math.round(r128Db * 256.0).toInt().coerceIn(-32768, 32767)
     }
 
     private data class OggPage(

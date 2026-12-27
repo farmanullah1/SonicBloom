@@ -98,9 +98,18 @@ fun NowPlayingVisualizerStrip(
                     } else {
                         secondaryColor.copy(alpha = 0.35f + 0.30f * level)
                     }
+                    val left = i * (barWidth + gap)
+                    if (level > 0.14f) {
+                        drawRoundRect(
+                            color = barColor.copy(alpha = (0.14f + 0.14f * level)),
+                            topLeft = Offset(left - 2.5f, (top - 2f).coerceAtLeast(0f)),
+                            size = Size(barWidth + 5f, (h + 4f).coerceAtMost(size.height)),
+                            cornerRadius = CornerRadius(barWidth, barWidth)
+                        )
+                    }
                     drawRoundRect(
                         color = barColor,
-                        topLeft = Offset(i * (barWidth + gap), top),
+                        topLeft = Offset(left, top),
                         size = Size(barWidth, h),
                         cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
                     )
@@ -111,14 +120,32 @@ fun NowPlayingVisualizerStrip(
                 val centerY = size.height / 2f
                 val spreadWidth = size.width * (0.28f + 0.68f * energy)
                 val startX = (size.width - spreadWidth) / 2f
-                val glowAlpha = 0.22f + 0.48f * energy
+                val glowAlpha = 0.24f + 0.50f * energy
+                // Soft outer ambient bloom ribbon
                 drawRoundRect(
                     brush = Brush.horizontalGradient(
                         colors = listOf(
                             Color.Transparent,
-                            secondaryColor.copy(alpha = glowAlpha * 0.65f),
+                            secondaryColor.copy(alpha = glowAlpha * 0.24f),
+                            accentColor.copy(alpha = glowAlpha * 0.34f),
+                            secondaryColor.copy(alpha = glowAlpha * 0.24f),
+                            Color.Transparent
+                        ),
+                        startX = (startX - 24f).coerceAtLeast(0f),
+                        endX = (startX + spreadWidth + 24f).coerceAtMost(size.width)
+                    ),
+                    topLeft = Offset((startX - 24f).coerceAtLeast(0f), 0f),
+                    size = Size((spreadWidth + 48f).coerceAtMost(size.width), size.height),
+                    cornerRadius = CornerRadius(999f, 999f)
+                )
+                // Mid glow layer
+                drawRoundRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            secondaryColor.copy(alpha = glowAlpha * 0.68f),
                             accentColor.copy(alpha = glowAlpha),
-                            secondaryColor.copy(alpha = glowAlpha * 0.65f),
+                            secondaryColor.copy(alpha = glowAlpha * 0.68f),
                             Color.Transparent
                         ),
                         startX = startX,
@@ -128,11 +155,12 @@ fun NowPlayingVisualizerStrip(
                     size = Size(spreadWidth, 4f + 8f * energy),
                     cornerRadius = CornerRadius(999f, 999f)
                 )
+                // Crisp luminous filament core
                 drawLine(
-                    color = accentColor.copy(alpha = 0.42f + 0.45f * energy),
+                    color = accentColor.copy(alpha = 0.55f + 0.42f * energy),
                     start = Offset(startX + spreadWidth * 0.12f, centerY),
                     end = Offset(startX + spreadWidth * 0.88f, centerY),
-                    strokeWidth = 2f
+                    strokeWidth = 2.2f
                 )
             }
 

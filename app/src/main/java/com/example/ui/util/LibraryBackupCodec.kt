@@ -10,6 +10,10 @@ import com.example.data.local.TrackAnnotationEntity
 import com.example.data.local.TrackBookmarkEntity
 import com.example.data.local.TrackLyricsEntity
 import com.example.data.local.TrackMetadataOverrideEntity
+import com.example.data.model.PlaylistPlaybackOverride
+import com.example.data.model.SavedAbLoop
+import com.example.data.model.ThemePresetBundle
+import com.example.data.model.TrackAudioMemory
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -97,7 +101,7 @@ data class BackupDeviceEqProfileEntry(
 
 @Serializable
 data class SonicBloomBackupV1(
-    val schemaVersion: Int = 2,
+    val schemaVersion: Int = 4,
     val exportedAt: Long = System.currentTimeMillis(),
     val favoriteTrackIds: List<String> = emptyList(),
     val playlists: List<BackupPlaylistEntry> = emptyList(),
@@ -109,7 +113,18 @@ data class SonicBloomBackupV1(
     val trackAnnotations: List<BackupTrackAnnotationEntry> = emptyList(),
     val customSmartPlaylists: List<BackupCustomSmartPlaylistEntry> = emptyList(),
     val dailyListeningStats: List<BackupDailyListeningStatEntry> = emptyList(),
-    val deviceEqProfiles: List<BackupDeviceEqProfileEntry> = emptyList()
+    val deviceEqProfiles: List<BackupDeviceEqProfileEntry> = emptyList(),
+    // Phase 15 studio & audio memory backup sections
+    val customThemePresets: List<ThemePresetBundle> = emptyList(),
+    val genreEqBindings: Map<String, String> = emptyMap(),
+    val perTrackAudioMemory: Map<String, TrackAudioMemory> = emptyMap(),
+    val collectionThemeOverrides: Map<String, String> = emptyMap(),
+    val savedAbLoops: Map<String, List<SavedAbLoop>> = emptyMap(),
+    val bookmarkNotes: Map<String, String> = emptyMap(),
+    // Phase 18 additions (backwards-compatible with v1-v3)
+    val playlistOverrides: Map<Long, PlaylistPlaybackOverride> = emptyMap(),
+    val trackLinerNotes: Map<String, String> = emptyMap(),
+    val pinnedPlaylistIds: Set<Long> = emptySet()
 )
 
 data class BackupRestoreSummary(
@@ -119,7 +134,10 @@ data class BackupRestoreSummary(
     val overrideCount: Int,
     val lyricsCount: Int,
     val annotationCount: Int = 0,
-    val smartPlaylistCount: Int = 0
+    val smartPlaylistCount: Int = 0,
+    val themePresetCount: Int = 0,
+    val audioMemoryCount: Int = 0,
+    val genreBindingCount: Int = 0
 )
 
 object LibraryBackupCodec {
@@ -141,10 +159,19 @@ object LibraryBackupCodec {
         annotations: List<TrackAnnotationEntity> = emptyList(),
         smartPlaylists: List<CustomSmartPlaylistEntity> = emptyList(),
         dailyStats: List<DailyListeningStatEntity> = emptyList(),
-        deviceProfiles: List<DeviceEqProfileEntity> = emptyList()
+        deviceProfiles: List<DeviceEqProfileEntity> = emptyList(),
+        customThemePresets: List<ThemePresetBundle> = emptyList(),
+        genreEqBindings: Map<String, String> = emptyMap(),
+        perTrackAudioMemory: Map<String, TrackAudioMemory> = emptyMap(),
+        collectionThemeOverrides: Map<String, String> = emptyMap(),
+        savedAbLoops: Map<String, List<SavedAbLoop>> = emptyMap(),
+        bookmarkNotes: Map<String, String> = emptyMap(),
+        playlistOverrides: Map<Long, PlaylistPlaybackOverride> = emptyMap(),
+        trackLinerNotes: Map<String, String> = emptyMap(),
+        pinnedPlaylistIds: Set<Long> = emptySet()
     ): SonicBloomBackupV1 {
         return SonicBloomBackupV1(
-            schemaVersion = 2,
+            schemaVersion = 4,
             favoriteTrackIds = favorites.map { it.trackId },
             playlists = playlists.map { (name, ids) -> BackupPlaylistEntry(name, ids) },
             playHistory = playHistory.map { BackupPlayHistoryEntry(it.trackId, it.playCount, it.lastPlayedAt) },
@@ -208,7 +235,16 @@ object LibraryBackupCodec {
                     virtualizerStrength = it.virtualizerStrength,
                     monoDownmix = it.monoDownmix
                 )
-            }
+            },
+            customThemePresets = customThemePresets,
+            genreEqBindings = genreEqBindings,
+            perTrackAudioMemory = perTrackAudioMemory,
+            collectionThemeOverrides = collectionThemeOverrides,
+            savedAbLoops = savedAbLoops,
+            bookmarkNotes = bookmarkNotes,
+            playlistOverrides = playlistOverrides,
+            trackLinerNotes = trackLinerNotes,
+            pinnedPlaylistIds = pinnedPlaylistIds
         )
     }
 
@@ -216,7 +252,7 @@ object LibraryBackupCodec {
 
     fun decode(rawJson: String): Result<SonicBloomBackupV1> = runCatching {
         val parsed = json.decodeFromString<SonicBloomBackupV1>(rawJson)
-        require(parsed.schemaVersion in 1..2) { "Unsupported backup schema version: ${parsed.schemaVersion}" }
+        require(parsed.schemaVersion in 1..4) { "Unsupported backup schema version: ${parsed.schemaVersion}" }
         parsed
     }
 }

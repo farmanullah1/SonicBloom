@@ -138,6 +138,46 @@ data class LyricsStylingConfig(
     val fadeInactiveLines: Boolean = true
 )
 
+@Keep
+@Serializable
+enum class NightScheduleTarget(val displayName: String) {
+    AMOLED_ONLY("AMOLED Black"),
+    PRESET("Preset")
+}
+
+@Immutable
+@Serializable
+data class NightScheduleConfig(
+    val enabled: Boolean = false,
+    val startHour: Int = 22,
+    val startMinute: Int = 0,
+    val endHour: Int = 6,
+    val endMinute: Int = 30,
+    val target: NightScheduleTarget = NightScheduleTarget.AMOLED_ONLY,
+    val presetName: String? = null
+) {
+    fun sanitized(): NightScheduleConfig = copy(
+        startHour = startHour.coerceIn(0, 23),
+        startMinute = startMinute.coerceIn(0, 59),
+        endHour = endHour.coerceIn(0, 23),
+        endMinute = endMinute.coerceIn(0, 59),
+        presetName = presetName?.trim()?.take(36)?.takeIf { it.isNotEmpty() }
+    )
+}
+
+fun collectionThemeKeyForPlaylist(playlistId: Long): String = "playlist:$playlistId"
+
+fun collectionThemeKeyForAlbum(album: String, artist: String): String =
+    "album:${album.trim().lowercase()}||${artist.trim().lowercase()}"
+
+private val STUDIO_HEX_REGEX = Regex("^#?([0-9A-Fa-f]{6})$")
+
+fun sanitizeHexColorOrNull(raw: String?): String? {
+    if (raw.isNullOrBlank()) return null
+    val match = STUDIO_HEX_REGEX.matchEntire(raw.trim()) ?: return null
+    return "#${match.groupValues[1].uppercase(java.util.Locale.US)}"
+}
+
 @Immutable
 @Serializable
 data class ThemePresetBundle(
@@ -146,7 +186,9 @@ data class ThemePresetBundle(
     val isBuiltIn: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val useMaterialYou: Boolean = false,
-    val studioAccentPreset: StudioAccentPreset = StudioAccentPreset.CORAL,
+    val studioAccentPreset: StudioAccentPreset = StudioAccentPreset.AMBER,
+    val customPrimaryHex: String? = null,
+    val customSecondaryHex: String? = null,
     val amoledBlackEnabled: Boolean = false,
     val highContrastEnabled: Boolean = false,
     val reduceMotionEnabled: Boolean = false,
@@ -159,7 +201,7 @@ data class ThemePresetBundle(
     val lyricsFadeInactiveLines: Boolean = true,
     val seekBarStyle: SeekBarStyle = SeekBarStyle.WAVEFORM_BARS,
     val visualizerStyle: VisualizerStyle = VisualizerStyle.OFF,
-    val miniPlayerStyle: MiniPlayerStyle = MiniPlayerStyle.STANDARD,
+    val miniPlayerStyle: MiniPlayerStyle = MiniPlayerStyle.GLASS_PILL,
     val miniPlayerShowProgress: Boolean = true,
     val miniPlayerShowFavorite: Boolean = true,
     val homeCardDensity: HomeCardDensity = HomeCardDensity.BALANCED,
@@ -176,6 +218,8 @@ data class ThemePresetBundle(
         return copy(
             version = CURRENT_VERSION,
             name = cleanName,
+            customPrimaryHex = sanitizeHexColorOrNull(customPrimaryHex),
+            customSecondaryHex = sanitizeHexColorOrNull(customSecondaryHex),
             ambientGlowIntensity = ambientGlowIntensity.takeIf { it.isFinite() }?.coerceIn(0f, 1.5f) ?: 1.0f,
             uiTextScale = uiTextScale.takeIf { it.isFinite() }?.coerceIn(0.9f, 1.2f) ?: 1.0f,
             lyricsFontScale = lyricsFontScale.takeIf { it.isFinite() }?.coerceIn(0.85f, 1.6f) ?: 1.0f,
@@ -187,7 +231,7 @@ data class ThemePresetBundle(
     }
 
     companion object {
-        const val CURRENT_VERSION = 1
+        const val CURRENT_VERSION = 2
 
         val builtInPresets: List<ThemePresetBundle> = listOf(
             ThemePresetBundle(
@@ -195,7 +239,7 @@ data class ThemePresetBundle(
                 isBuiltIn = true,
                 themeMode = ThemeMode.DARK,
                 useMaterialYou = false,
-                studioAccentPreset = StudioAccentPreset.CORAL,
+                studioAccentPreset = StudioAccentPreset.AMBER,
                 amoledBlackEnabled = false,
                 highContrastEnabled = false,
                 ambientGlowIntensity = 0.65f,
@@ -207,7 +251,7 @@ data class ThemePresetBundle(
                 lyricsFadeInactiveLines = true,
                 seekBarStyle = SeekBarStyle.WAVEFORM_BARS,
                 visualizerStyle = VisualizerStyle.BARS,
-                miniPlayerStyle = MiniPlayerStyle.STANDARD,
+                miniPlayerStyle = MiniPlayerStyle.GLASS_PILL,
                 miniPlayerShowProgress = true,
                 miniPlayerShowFavorite = true,
                 homeCardDensity = HomeCardDensity.BALANCED

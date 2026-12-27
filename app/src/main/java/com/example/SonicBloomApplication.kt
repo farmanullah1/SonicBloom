@@ -17,6 +17,7 @@ import com.example.playback.StereoBalanceAudioProcessor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -31,7 +32,32 @@ class AppContainer(application: Application) {
     val musicLibraryRepository: MusicLibraryRepository = MusicLibraryRepository(
         context = application,
         dao = database.sonicBloomDao(),
-        database = database
+        database = database,
+        studioPreferencesSnapshotProvider = { preferencesRepository.preferences.first() },
+        restoreStudioPreferences = { presets, genreBindings, audioMemory, collectionOverrides, savedLoops, bookmarkNotes ->
+            preferencesRepository.restoreStudioPreferencesFromBackup(
+                customThemePresets = presets,
+                genreEqBindings = genreBindings,
+                perTrackAudioMemory = audioMemory,
+                collectionThemeOverrides = collectionOverrides,
+                savedAbLoops = savedLoops,
+                bookmarkNotes = bookmarkNotes
+            )
+        },
+        restorePhase18Preferences = { playlistOverrides, trackLinerNotes, pinnedPlaylistIds ->
+            preferencesRepository.restoreStudioPreferencesFromBackup(
+                customThemePresets = emptyList(),
+                genreEqBindings = emptyMap(),
+                perTrackAudioMemory = emptyMap(),
+                collectionThemeOverrides = emptyMap(),
+                savedAbLoops = emptyMap(),
+                bookmarkNotes = emptyMap(),
+                playlistOverrides = playlistOverrides,
+                trackLinerNotes = trackLinerNotes,
+                pinnedPlaylistIds = pinnedPlaylistIds
+            )
+        },
+        onBackupExported = { ts -> preferencesRepository.setLastBackupTimestampMs(ts) }
     )
     val stereoBalanceAudioProcessor: StereoBalanceAudioProcessor = StereoBalanceAudioProcessor()
     val audioEffectManager: AudioEffectManager = AudioEffectManager(stereoBalanceAudioProcessor)

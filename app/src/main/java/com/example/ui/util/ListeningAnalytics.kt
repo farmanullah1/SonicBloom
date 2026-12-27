@@ -113,4 +113,87 @@ object ListeningAnalytics {
             weeklyBars = weekly
         )
     }
+
+    /** Computes offline mood, lossless codec ratio, and loudness distribution breakdowns. */
+    fun computeLibraryBreakdown(
+        tracks: List<com.example.data.model.AudioTrack>,
+        annotations: Map<String, com.example.data.model.TrackAnnotation>
+    ): LibraryInsightsBreakdown {
+        if (tracks.isEmpty()) return LibraryInsightsBreakdown()
+
+        val moodCounts = mutableMapOf<String, Int>()
+        var losslessCount = 0
+        var loudCount = 0
+        var balancedCount = 0
+        var dynamicCount = 0
+        var unscannedCount = 0
+        var totalDurationMs = 0L
+
+        tracks.forEach { track ->
+            totalDurationMs += track.durationMs.coerceAtLeast(0L)
+            if (track.isLossless) losslessCount++
+
+            val ann = annotations[track.id]
+            ann?.moodTags?.forEach { rawTag ->
+                val clean = rawTag.trim()
+                if (clean.isNotEmpty()) {
+                    moodCounts[clean] = (moodCounts[clean] ?: 0) + 1
+                }
+            }
+
+            val gain = track.replayGainDb
+            when {
+                gain == null -> unscannedCount++
+                gain <= -4.0f -> loudCount++
+                gain >= 1.5f -> dynamicCount++
+                else -> balancedCount++
+            }
+        }
+
+        val topMoods = moodCounts.entries
+            .sortedByDescending { it.value }
+            .take(6)
+            .map { MoodBreakdownEntry(mood = it.key, count = it.value) }
+
+        val scannedTotal = loudCount + balancedCount + dynamicCount
+        val loudnessBuckets = if (scannedTotal > 0) {
+            listOf(
+                LoudnessBucket("Loud Masters (≤-4 dB)", loudCount, loudCount.toFloat() / scannedTotal),
+                LoudnessBucket("Balanced (-4..+1.5 dB)", balancedCount, balancedCount.toFloat() / scannedTotal),
+                LoudnessBucket("Dynamic (≥+1.5 dB)", dynamicCount, dynamicCount.toFloat() / scannedTotal)
+            )
+        } else {
+            emptyList()
+        }
+
+        return LibraryInsightsBreakdown(
+            topMoods = topMoods,
+            losslessTrackCount = losslessCount,
+            losslessPercent = ((losslessCount * 100f) / tracks.size).toInt().coerceIn(0, 100),
+            loudnessBuckets = loudnessBuckets,
+            unscannedLoudnessCount = unscannedCount,
+            totalLibraryDurationMs = totalDurationMs
+        )
+    }
 }
+
+data class MoodBreakdownEntry(
+    val mood: String,
+    val count: Int
+)
+
+data class LoudnessBucket(
+    val label: String,
+    val count: Int,
+    val fraction: Float
+)
+
+data class LibraryInsightsBreakdown(
+    val topMoods: List<MoodBreakdownEntry> = emptyList(),
+    val losslessTrackCount: Int = 0,
+    val losslessPercent: Int = 0,
+    val loudnessBuckets: List<LoudnessBucket> = emptyList(),
+    val unscannedLoudnessCount: Int = 0,
+    val totalLibraryDurationMs: Long = 0L
+)
+

@@ -84,7 +84,22 @@ fun EqualizerBottomSheet(
     onDeleteAutoEqProfile: (String) -> Unit = {},
     onBindAutoEqToRoute: (AudioOutputRoute, String?) -> Unit = { _, _ -> },
     onBindAutoEqToBluetoothDevice: (String, String?) -> Unit = { _, _ -> },
-    onRemoveBluetoothDeviceBinding: (String, String) -> Unit = { _, _ -> }
+    onRemoveBluetoothDeviceBinding: (String, String) -> Unit = { _, _ -> },
+    autoSwitchGenreEqEnabled: Boolean = false,
+    genreEqBindings: Map<String, String> = emptyMap(),
+    availableGenres: List<String> = emptyList(),
+    currentTrackGenre: String? = null,
+    onAutoSwitchGenreEqChange: (Boolean) -> Unit = {},
+    onSetGenreEqBinding: (String, String?) -> Unit = { _, _ -> },
+    crossfeedEnabled: Boolean = false,
+    crossfeedStrength: Float = 0.35f,
+    nightCompressorEnabled: Boolean = false,
+    liveMeter: com.example.data.model.AudioMeterSnapshot? = null,
+    onCrossfeedEnabledChange: (Boolean) -> Unit = {},
+    onCrossfeedStrengthChange: (Float) -> Unit = {},
+    onNightCompressorChange: (Boolean) -> Unit = {},
+    onShareEqPresetJson: (() -> Unit)? = null,
+    onImportEqPresetJson: (() -> Unit)? = null
 ) {
     var showSaveDialog by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -228,11 +243,45 @@ fun EqualizerBottomSheet(
                     onMonoDownmixChange = onMonoDownmixChange
                 )
 
+                EqualizerHeadphoneErgonomicsCard(
+                    crossfeedEnabled = crossfeedEnabled,
+                    crossfeedStrength = crossfeedStrength,
+                    nightCompressorEnabled = nightCompressorEnabled,
+                    liveMeter = liveMeter,
+                    onCrossfeedEnabledChange = onCrossfeedEnabledChange,
+                    onCrossfeedStrengthChange = onCrossfeedStrengthChange,
+                    onNightCompressorChange = onNightCompressorChange
+                )
+
+                if (onShareEqPresetJson != null && onImportEqPresetJson != null) {
+                    HeadphoneDspCurveCard(
+                        crossfeedEnabled = crossfeedEnabled,
+                        crossfeedLevel = crossfeedStrength,
+                        nightLevelingEnabled = nightCompressorEnabled,
+                        nightLevelingAmount = if (nightCompressorEnabled) 0.65f else 0f,
+                        onShareEqPresetJson = onShareEqPresetJson,
+                        onImportEqPresetJson = onImportEqPresetJson
+                    )
+                }
+
                 EqualizerOutputRoutesCard(
                     equalizerState = equalizerState,
                     onSelectOutputRoute = onSelectOutputRoute,
                     onAutoSwitchOutputChange = onAutoSwitchOutputChange,
                     onSaveCurrentProfileForRoute = onSaveCurrentProfileForRoute
+                )
+
+                val allPresetNames = remember(presets, equalizerState.customPresets) {
+                    (presets + equalizerState.customPresets).distinct()
+                }
+                EqualizerGenreBindingsCard(
+                    autoSwitchEnabled = autoSwitchGenreEqEnabled,
+                    genreEqBindings = genreEqBindings,
+                    availableGenres = availableGenres,
+                    allPresets = allPresetNames,
+                    currentTrackGenre = currentTrackGenre,
+                    onToggleAutoSwitch = onAutoSwitchGenreEqChange,
+                    onSetGenreBinding = onSetGenreEqBinding
                 )
 
                 EqualizerDspBandsCard(

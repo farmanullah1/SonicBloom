@@ -26,59 +26,59 @@ val LocalReduceMotion = staticCompositionLocalOf { false }
 val LocalHomeCardDensity = staticCompositionLocalOf { HomeCardDensity.BALANCED }
 
 private val SonicBloomDarkScheme = darkColorScheme(
-    primary = BloomCoralDark,
-    onPrimary = ObsidianNight,
-    primaryContainer = BloomCoralDeep,
-    onPrimaryContainer = BloomCoralSoft,
-    secondary = SageTealDark,
-    onSecondary = ObsidianNight,
-    secondaryContainer = SageTealDeep,
-    onSecondaryContainer = SageTealSoft,
-    tertiary = AmberGoldDark,
-    onTertiary = ObsidianNight,
-    background = ObsidianNight,
-    onBackground = AlabasterText,
-    surface = SlateSurface,
-    onSurface = AlabasterText,
-    surfaceVariant = SlateElevated,
-    onSurfaceVariant = MutedSlate,
-    surfaceContainerLowest = ObsidianNight,
-    surfaceContainerLow = SlateSurface,
-    surfaceContainer = SlateElevated,
-    surfaceContainerHigh = SlateHighlight,
-    surfaceContainerHighest = Color(0xFF2E374A),
-    outline = SubtleOutlineDark,
-    outlineVariant = Color(0xFF232B3A),
+    primary = SunYellowDark,
+    onPrimary = LiquidDarkBg,
+    primaryContainer = SunGoldContainerDark,
+    onPrimaryContainer = SunGoldOnContainerDark,
+    secondary = PearlGlassDark,
+    onSecondary = LiquidDarkBg,
+    secondaryContainer = PearlGlassContainerDark,
+    onSecondaryContainer = LiquidDarkText,
+    tertiary = Color(0xFFFFE066),
+    onTertiary = LiquidDarkBg,
+    background = LiquidDarkBg,
+    onBackground = LiquidDarkText,
+    surface = LiquidDarkSurface,
+    onSurface = LiquidDarkText,
+    surfaceVariant = LiquidDarkSurfaceContainer,
+    onSurfaceVariant = LiquidDarkTextMuted,
+    surfaceContainerLowest = LiquidDarkBg,
+    surfaceContainerLow = LiquidDarkSurfaceLow,
+    surfaceContainer = LiquidDarkSurfaceContainer,
+    surfaceContainerHigh = LiquidDarkSurfaceHigh,
+    surfaceContainerHighest = LiquidDarkSurfaceHighest,
+    outline = LiquidDarkOutline,
+    outlineVariant = LiquidDarkOutlineVariant,
     error = ErrorRoseDark,
-    onError = ObsidianNight,
+    onError = LiquidDarkBg,
     errorContainer = Color(0xFF4D1622),
     onErrorContainer = Color(0xFFFFD9DF)
 )
 
 private val SonicBloomLightScheme = lightColorScheme(
-    primary = BloomCoralLight,
+    primary = SunGoldLight,
     onPrimary = Color.White,
-    primaryContainer = BloomCoralContainerLight,
-    onPrimaryContainer = BloomCoralOnContainerLight,
-    secondary = SageTealLight,
+    primaryContainer = SunGoldContainerLight,
+    onPrimaryContainer = SunGoldOnContainerLight,
+    secondary = GraphiteGlassLight,
     onSecondary = Color.White,
-    secondaryContainer = SageTealContainerLight,
-    onSecondaryContainer = SageTealOnContainerLight,
-    tertiary = AmberGoldLight,
+    secondaryContainer = GraphiteGlassContainerLight,
+    onSecondaryContainer = LiquidLightText,
+    tertiary = Color(0xFFC48B00),
     onTertiary = Color.White,
-    background = AlabasterDay,
-    onBackground = InkBlack,
-    surface = PaperSurface,
-    onSurface = InkBlack,
-    surfaceVariant = StoneSurfaceContainer,
-    onSurfaceVariant = InkMuted,
-    surfaceContainerLowest = PaperSurface,
-    surfaceContainerLow = StoneSurfaceLow,
-    surfaceContainer = StoneSurfaceContainer,
-    surfaceContainerHigh = StoneSurfaceHigh,
-    surfaceContainerHighest = Color(0xFFD4CFC4),
-    outline = SubtleOutlineLight,
-    outlineVariant = Color(0xFFE3DFD6),
+    background = LiquidLightBg,
+    onBackground = LiquidLightText,
+    surface = LiquidLightSurface,
+    onSurface = LiquidLightText,
+    surfaceVariant = LiquidLightSurfaceContainer,
+    onSurfaceVariant = LiquidLightTextMuted,
+    surfaceContainerLowest = LiquidLightSurface,
+    surfaceContainerLow = LiquidLightSurfaceLow,
+    surfaceContainer = LiquidLightSurfaceContainer,
+    surfaceContainerHigh = LiquidLightSurfaceHigh,
+    surfaceContainerHighest = LiquidLightSurfaceHighest,
+    outline = LiquidLightOutline,
+    outlineVariant = LiquidLightOutlineVariant,
     error = ErrorRoseLight,
     onError = Color.White,
     errorContainer = Color(0xFFFFDAD9),
@@ -86,70 +86,70 @@ private val SonicBloomLightScheme = lightColorScheme(
 )
 
 fun accentPreviewColor(preset: StudioAccentPreset): Color = when (preset) {
+    StudioAccentPreset.AMBER -> SunYellowDark
     StudioAccentPreset.CORAL -> BloomCoralDark
     StudioAccentPreset.TEAL -> SageTealDark
-    StudioAccentPreset.AMBER -> AmberGoldDark
     StudioAccentPreset.COBALT -> Color(0xFF5D9BFF)
     StudioAccentPreset.VIOLET -> Color(0xFFB388FF)
     StudioAccentPreset.CRIMSON -> Color(0xFFFF5978)
 }
 
 fun contrastOnAccent(accent: Color): Color =
-    if (accent.luminance() > 0.45f) ObsidianNight else AlabasterText
+    if (accent.luminance() > 0.42f) LiquidDarkBg else Color.White
 
 internal fun applyAccentPreset(base: ColorScheme, preset: StudioAccentPreset, darkTheme: Boolean): ColorScheme {
-    if (preset == StudioAccentPreset.CORAL) return base
+    if (preset == StudioAccentPreset.AMBER) return base
     return if (darkTheme) {
         when (preset) {
-            StudioAccentPreset.CORAL -> base
+            StudioAccentPreset.AMBER -> base
+            StudioAccentPreset.CORAL -> base.copy(
+                primary = BloomCoralDark,
+                onPrimary = LiquidDarkBg,
+                primaryContainer = BloomCoralDeep,
+                onPrimaryContainer = BloomCoralSoft
+            )
             StudioAccentPreset.TEAL -> base.copy(
                 primary = SageTealDark,
-                onPrimary = ObsidianNight,
+                onPrimary = LiquidDarkBg,
                 primaryContainer = SageTealDeep,
                 onPrimaryContainer = SageTealSoft,
                 secondary = BloomCoralDark,
                 secondaryContainer = BloomCoralDeep,
                 onSecondaryContainer = BloomCoralSoft
             )
-            StudioAccentPreset.AMBER -> base.copy(
-                primary = Color(0xFFFFCA52),
-                onPrimary = ObsidianNight,
-                primaryContainer = Color(0xFF45310A),
-                onPrimaryContainer = Color(0xFFFFE7A6)
-            )
             StudioAccentPreset.COBALT -> base.copy(
                 primary = Color(0xFF69A6FF),
-                onPrimary = ObsidianNight,
+                onPrimary = LiquidDarkBg,
                 primaryContainer = Color(0xFF142E57),
                 onPrimaryContainer = Color(0xFFD4E5FF)
             )
             StudioAccentPreset.VIOLET -> base.copy(
                 primary = Color(0xFFBD93FF),
-                onPrimary = ObsidianNight,
+                onPrimary = LiquidDarkBg,
                 primaryContainer = Color(0xFF331C59),
                 onPrimaryContainer = Color(0xFFEBD9FF)
             )
             StudioAccentPreset.CRIMSON -> base.copy(
                 primary = Color(0xFFFF6684),
-                onPrimary = ObsidianNight,
+                onPrimary = LiquidDarkBg,
                 primaryContainer = Color(0xFF4D1424),
                 onPrimaryContainer = Color(0xFFFFD6DF)
             )
         }
     } else {
         when (preset) {
-            StudioAccentPreset.CORAL -> base
+            StudioAccentPreset.AMBER -> base
+            StudioAccentPreset.CORAL -> base.copy(
+                primary = BloomCoralLight,
+                onPrimary = Color.White,
+                primaryContainer = BloomCoralContainerLight,
+                onPrimaryContainer = BloomCoralOnContainerLight
+            )
             StudioAccentPreset.TEAL -> base.copy(
                 primary = SageTealLight,
                 onPrimary = Color.White,
                 primaryContainer = SageTealContainerLight,
                 onPrimaryContainer = SageTealOnContainerLight
-            )
-            StudioAccentPreset.AMBER -> base.copy(
-                primary = Color(0xFF9C6400),
-                onPrimary = Color.White,
-                primaryContainer = Color(0xFFFFE7BA),
-                onPrimaryContainer = Color(0xFF3D2400)
             )
             StudioAccentPreset.COBALT -> base.copy(
                 primary = Color(0xFF1B5CD6),
@@ -174,10 +174,10 @@ internal fun applyAccentPreset(base: ColorScheme, preset: StudioAccentPreset, da
 }
 
 val SonicBloomShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(26.dp),
+    extraLarge = RoundedCornerShape(32.dp)
 )
 
 @Composable
@@ -224,16 +224,58 @@ internal fun applyHighContrast(base: ColorScheme, darkTheme: Boolean): ColorSche
         )
     }
 
+internal fun applyCustomHexAccents(
+    base: ColorScheme,
+    customPrimaryHex: String?,
+    customSecondaryHex: String?,
+    darkTheme: Boolean
+): ColorScheme {
+    var result = base
+    com.example.ui.util.ThemeColorMath.parseComposeColorOrNull(customPrimaryHex)?.let { primary ->
+        result = result.copy(
+            primary = primary,
+            onPrimary = com.example.ui.util.ThemeColorMath.idealOnAccent(primary),
+            primaryContainer = com.example.ui.util.ThemeColorMath.deriveContainer(primary, darkTheme),
+            onPrimaryContainer = com.example.ui.util.ThemeColorMath.deriveOnContainer(primary, darkTheme)
+        )
+    }
+    com.example.ui.util.ThemeColorMath.parseComposeColorOrNull(customSecondaryHex)?.let { secondary ->
+        result = result.copy(
+            secondary = secondary,
+            onSecondary = com.example.ui.util.ThemeColorMath.idealOnAccent(secondary),
+            secondaryContainer = com.example.ui.util.ThemeColorMath.deriveContainer(secondary, darkTheme),
+            onSecondaryContainer = com.example.ui.util.ThemeColorMath.deriveOnContainer(secondary, darkTheme)
+        )
+    }
+    return result
+}
+
 internal fun resolveSonicBloomColorScheme(
     base: ColorScheme,
     darkTheme: Boolean,
     accentPreset: StudioAccentPreset,
     amoledBlack: Boolean,
     highContrast: Boolean,
-    isMaterialYou: Boolean
+    isMaterialYou: Boolean,
+    customPrimaryHex: String? = null,
+    customSecondaryHex: String? = null
 ): ColorScheme {
     val withAccent = if (isMaterialYou) base else applyAccentPreset(base, accentPreset, darkTheme)
-    val withAmoled = if (darkTheme && amoledBlack) applyAmoledDarkSurfaces(withAccent) else withAccent
+    val withCustomHex = if (isMaterialYou) withAccent else applyCustomHexAccents(
+        base = withAccent,
+        customPrimaryHex = customPrimaryHex,
+        customSecondaryHex = customSecondaryHex,
+        darkTheme = darkTheme
+    )
+    val withAmoled = if (darkTheme && amoledBlack) {
+        val amoled = applyAmoledDarkSurfaces(withCustomHex)
+        amoled.copy(
+            onPrimary = com.example.ui.util.ThemeColorMath.idealOnAccent(amoled.primary),
+            onSecondary = com.example.ui.util.ThemeColorMath.idealOnAccent(amoled.secondary)
+        )
+    } else {
+        withCustomHex
+    }
     return if (highContrast) applyHighContrast(withAmoled, darkTheme) else withAmoled
 }
 
@@ -241,7 +283,9 @@ internal fun resolveSonicBloomColorScheme(
 fun SonicBloomTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     useMaterialYou: Boolean = false,
-    accentPreset: StudioAccentPreset = StudioAccentPreset.CORAL,
+    accentPreset: StudioAccentPreset = StudioAccentPreset.AMBER,
+    customPrimaryHex: String? = null,
+    customSecondaryHex: String? = null,
     amoledBlack: Boolean = false,
     highContrast: Boolean = false,
     fontPreset: AppFontPreset = AppFontPreset.STUDIO_SYNE,
@@ -261,7 +305,9 @@ fun SonicBloomTheme(
         accentPreset = accentPreset,
         amoledBlack = amoledBlack,
         highContrast = highContrast,
-        isMaterialYou = isMaterialYouActive
+        isMaterialYou = isMaterialYouActive,
+        customPrimaryHex = customPrimaryHex,
+        customSecondaryHex = customSecondaryHex
     )
     val typography = remember(fontPreset, uiTextScale) {
         buildSonicBloomTypography(preset = fontPreset, scale = uiTextScale)

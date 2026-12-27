@@ -2,41 +2,29 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Checklist
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -49,10 +37,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -60,20 +44,21 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.material3.Surface
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.data.model.AudioTrack
+import com.example.data.model.PlaylistPlaybackOverride
+import com.example.data.model.ThemePresetBundle
 import com.example.ui.components.BatchSelectionBar
+import com.example.ui.components.CollectionThemeOverrideDialog
+import com.example.ui.components.PlaylistOverrideDialog
 import com.example.ui.components.StudioEmptyState
-import com.example.ui.components.TrackArtwork
 import com.example.ui.components.TrackRowItem
 import com.example.ui.theme.LocalReduceMotion
-import com.example.ui.util.formatDurationMs
+import com.example.ui.util.PlaylistHygieneHelper
+import com.example.ui.util.PlaylistSmartSortMode
 import kotlin.math.roundToInt
 
 @Composable
@@ -108,10 +93,20 @@ fun CollectionDetailScreen(
     albumYear: Int = 0,
     showTrackNumbers: Boolean = false,
     onBatchEditTags: ((List<AudioTrack>) -> Unit)? = null,
-    bottomOverlayPadding: Dp = 0.dp
+    bottomOverlayPadding: Dp = 0.dp,
+    themeOverridePresetName: String? = null,
+    availableThemePresets: List<ThemePresetBundle> = emptyList(),
+    onSelectThemeOverride: ((String?) -> Unit)? = null,
+    onDeduplicatePlaylist: (() -> Unit)? = null,
+    onSmartSortPlaylist: ((PlaylistSmartSortMode) -> Unit)? = null,
+    onInspectSignalChain: ((AudioTrack) -> Unit)? = null,
+    playlistOverride: PlaylistPlaybackOverride? = null,
+    onSavePlaylistOverride: ((PlaylistPlaybackOverride) -> Unit)? = null
 ) {
     val reduceMotion = LocalReduceMotion.current
-    val totalDurationMs = tracks.sumOf { it.durationMs }
+    var showThemeOverrideDialog by remember { mutableStateOf(false) }
+    var showAudioOverrideDialog by remember { mutableStateOf(false) }
+    val duplicateCount = remember(tracks) { PlaylistHygieneHelper.findDuplicateIndices(tracks).size }
     var multiSelectToggle by remember(title, playlistContextId) { mutableStateOf(false) }
     var hadSelectedItems by remember(title, playlistContextId) { mutableStateOf(false) }
     LaunchedEffect(selectedTrackIds) {
@@ -140,115 +135,32 @@ fun CollectionDetailScreen(
     val latestReorder by rememberUpdatedState(onReorderPlaylistTracks)
 
     Column(modifier = modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (showBackButton) {
-                IconButton(
-                    onClick = onNavigateBack,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("detail_back_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = stringResource(R.string.cd_back),
-                        tint = MaterialTheme.colorScheme.onSurface
-                    )
+        CollectionDetailTopBar(
+            title = title,
+            coverArtUri = coverArtUri,
+            tracks = tracks,
+            isCollapsed = isCollapsed,
+            showBackButton = showBackButton,
+            playlistContextId = playlistContextId,
+            isSelectionMode = isSelectionMode,
+            themeOverridePresetName = themeOverridePresetName,
+            playlistOverride = playlistOverride,
+            onNavigateBack = onNavigateBack,
+            onPlayAll = { onPlayTracks(tracks, 0) },
+            onExportM3u = onExportM3u,
+            onOpenThemeOverride = onSelectThemeOverride?.let { { showThemeOverrideDialog = true } },
+            onOpenAudioOverride = onSavePlaylistOverride?.let { { showAudioOverrideDialog = true } },
+            onToggleSelectionMode = {
+                if (isSelectionMode) {
+                    multiSelectToggle = false
+                    onClearSelection()
+                } else {
+                    multiSelectToggle = true
                 }
-            } else {
-                Spacer(modifier = Modifier.width(8.dp))
-            }
-
-            AnimatedVisibility(visible = isCollapsed && tracks.isNotEmpty()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TrackArtwork(
-                        albumArtUri = coverArtUri ?: tracks.firstNotNullOfOrNull { it.albumArtUri },
-                        size = 30.dp,
-                        shape = RoundedCornerShape(8.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                }
-            }
-
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-
-            AnimatedVisibility(visible = isCollapsed && tracks.isNotEmpty()) {
-                IconButton(
-                    onClick = { onPlayTracks(tracks, 0) },
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("detail_collapsed_play")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.PlayArrow,
-                        contentDescription = stringResource(R.string.action_play_all),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-
-            if (tracks.isNotEmpty() && onExportM3u != null) {
-                IconButton(
-                    onClick = onExportM3u,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("detail_export_m3u_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Download,
-                        contentDescription = stringResource(R.string.action_export_m3u),
-                        tint = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
-
-            if (tracks.isNotEmpty()) {
-                IconButton(
-                    onClick = {
-                        if (isSelectionMode) {
-                            multiSelectToggle = false
-                            onClearSelection()
-                        } else {
-                            multiSelectToggle = true
-                        }
-                    },
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("detail_select_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Checklist,
-                        contentDescription = stringResource(R.string.action_select_tracks),
-                        tint = if (isSelectionMode) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
-            if (playlistContextId != null && onOpenBatchTrackPicker != null) {
-                IconButton(
-                    onClick = onOpenBatchTrackPicker,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("detail_add_tracks_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Add,
-                        contentDescription = stringResource(R.string.action_add_tracks),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-        }
+            },
+            onSmartSortPlaylist = onSmartSortPlaylist,
+            onOpenBatchTrackPicker = onOpenBatchTrackPicker
+        )
 
         HorizontalDivider(
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
@@ -280,6 +192,10 @@ fun CollectionDetailScreen(
                     onClearSelection()
                 }
             )
+        }
+
+        if (playlistContextId != null && duplicateCount > 0 && onDeduplicatePlaylist != null) {
+            CollectionDuplicateBanner(duplicateCount, onDeduplicatePlaylist)
         }
 
         if (tracks.isEmpty()) {
@@ -334,124 +250,15 @@ fun CollectionDetailScreen(
                 contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp + bottomOverlayPadding)
             ) {
                 item {
-                    val heroGlowPrimary = MaterialTheme.colorScheme.primary
-                    val heroGlowSecondary = MaterialTheme.colorScheme.secondary
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        shape = RoundedCornerShape(22.dp),
-                        border = BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .drawBehind {
-                                    drawCircle(
-                                        brush = Brush.radialGradient(
-                                            colors = listOf(
-                                                heroGlowPrimary.copy(alpha = 0.14f),
-                                                Color.Transparent
-                                            ),
-                                            center = Offset(size.width * 0.15f, size.height * 0.25f),
-                                            radius = size.maxDimension * 0.7f
-                                        ),
-                                        center = Offset(size.width * 0.15f, size.height * 0.25f),
-                                        radius = size.maxDimension * 0.7f
-                                    )
-                                    drawCircle(
-                                        brush = Brush.radialGradient(
-                                            colors = listOf(
-                                                heroGlowSecondary.copy(alpha = 0.10f),
-                                                Color.Transparent
-                                            ),
-                                            center = Offset(size.width * 0.9f, size.height * 0.75f),
-                                            radius = size.maxDimension * 0.55f
-                                        ),
-                                        center = Offset(size.width * 0.9f, size.height * 0.75f),
-                                        radius = size.maxDimension * 0.55f
-                                    )
-                                }
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                TrackArtwork(
-                                    albumArtUri = coverArtUri ?: tracks.firstNotNullOfOrNull { it.albumArtUri },
-                                    size = 92.dp,
-                                    shape = RoundedCornerShape(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(16.dp))
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Text(
-                                        text = title,
-                                        style = MaterialTheme.typography.headlineSmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = if (albumYear > 0) "$subtitle • $albumYear" else subtitle,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "${tracks.size} tracks • ${formatDurationMs(totalDurationMs)}",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                        color = MaterialTheme.colorScheme.secondary
-                                    )
-                                }
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Button(
-                                    onClick = { onPlayTracks(tracks, 0) },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("detail_play_all")
-                                ) {
-                                    Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = stringResource(R.string.action_play_all),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                FilledTonalButton(
-                                    onClick = { onPlayTracks(tracks, tracks.indices.random()) },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("detail_shuffle_all")
-                                ) {
-                                    Icon(Icons.Filled.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = stringResource(R.string.action_shuffle_all),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
-
+                    CollectionDetailHeroCard(
+                        title = title,
+                        subtitle = subtitle,
+                        albumYear = albumYear,
+                        coverArtUri = coverArtUri,
+                        tracks = tracks,
+                        onPlayAll = { onPlayTracks(tracks, 0) },
+                        onShuffleAll = { onPlayTracks(tracks, tracks.indices.random()) }
+                    )
                     Spacer(modifier = Modifier.height(6.dp))
                 }
 
@@ -526,11 +333,8 @@ fun CollectionDetailScreen(
                         isCurrentTrack = track.id == currentTrackId,
                         isPlaying = isPlaying && track.id == currentTrackId,
                         onClick = {
-                            if (isSelectionMode) {
-                                onToggleSelectTrack(track.id)
-                            } else {
-                                onPlayTracks(tracks, index)
-                            }
+                            if (isSelectionMode) onToggleSelectTrack(track.id)
+                            else onPlayTracks(tracks, index)
                         },
                         onToggleFavorite = { onToggleFavorite(track) },
                         onMoreClick = { onTrackMoreClick(track, playlistContextId) },
@@ -551,10 +355,31 @@ fun CollectionDetailScreen(
                         onSwipeSecondaryAction = secondaryAction,
                         swipeSecondaryIsRemove = playlistContextId != null && onRemoveTrackFromPlaylist != null,
                         showTrackNumberBadge = showTrackNumbers,
-                        dragHandle = handleComposable
+                        dragHandle = handleComposable,
+                        onInspectSignalChain = onInspectSignalChain
                     )
                 }
             }
         }
+    }
+
+    if (showThemeOverrideDialog && onSelectThemeOverride != null) {
+        CollectionThemeOverrideDialog(
+            collectionTitle = title,
+            currentPresetName = themeOverridePresetName,
+            availablePresets = availableThemePresets,
+            onSelectPreset = onSelectThemeOverride,
+            onDismiss = { showThemeOverrideDialog = false }
+        )
+    }
+
+    if (showAudioOverrideDialog && playlistContextId != null && onSavePlaylistOverride != null) {
+        PlaylistOverrideDialog(
+            playlistName = title,
+            currentOverride = playlistOverride ?: PlaylistPlaybackOverride(),
+            onSave = onSavePlaylistOverride,
+            onClear = { onSavePlaylistOverride(PlaylistPlaybackOverride()) },
+            onDismiss = { showAudioOverrideDialog = false }
+        )
     }
 }

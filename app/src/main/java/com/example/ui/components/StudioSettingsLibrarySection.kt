@@ -64,7 +64,10 @@ internal fun SettingsLibraryFiltersCard(
     libraryState: LibraryUiState,
     onMinDurationChange: (Int) -> Unit,
     onOpenExcludedFolders: () -> Unit,
-    onAutoSyncSidecarLrcChange: (Boolean) -> Unit = {}
+    onAutoSyncSidecarLrcChange: (Boolean) -> Unit = {},
+    onBatchExportSidecarLrc: () -> Unit = {},
+    onOpenMissingCovers: () -> Unit = {},
+    onOpenLibraryHealth: () -> Unit = {}
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -172,6 +175,100 @@ internal fun SettingsLibraryFiltersCard(
                     checked = libraryState.autoSyncSidecarLrc,
                     onCheckedChange = onAutoSyncSidecarLrcChange,
                     modifier = Modifier.testTag("auto_sync_sidecar_lrc_switch")
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onBatchExportSidecarLrc)
+                    .padding(vertical = 6.dp)
+                    .testTag("settings_batch_export_lrc_button"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Batch Export Sidecar Lyrics (.lrc)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Preview & export saved lyrics to matching SAF folders",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    text = "Export",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onOpenMissingCovers)
+                    .padding(vertical = 6.dp)
+                    .testTag("settings_missing_covers_button"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Scan Missing Album Art",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Find tracks without covers and batch-assign sibling art",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    text = "Scan",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onOpenLibraryHealth)
+                    .padding(vertical = 6.dp)
+                    .testTag("settings_library_health_button"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Library Health & Hygiene",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Health scan, filename-to-tag parser & casing merger",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    text = "Open",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
         }
@@ -309,6 +406,20 @@ internal fun SettingsLibraryFootprintCard(
                 text = stringResource(R.string.backup_subtitle),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = if (libraryState.lastBackupTimestampMs > 0L) {
+                    "Last backed up: ${com.example.ui.util.formatRelativeTimeAgo(libraryState.lastBackupTimestampMs)}"
+                } else {
+                    "Last backed up: Never"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = if (libraryState.lastBackupTimestampMs > 0L) {
+                    MaterialTheme.colorScheme.secondary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.testTag("settings_last_backup_label")
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),

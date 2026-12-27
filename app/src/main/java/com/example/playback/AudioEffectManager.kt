@@ -3,7 +3,6 @@ package com.example.playback
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
-import android.media.audiofx.Virtualizer
 import com.example.data.model.AudioOutputRoute
 import com.example.data.model.AutoEqProfile
 import com.example.data.model.AutoEqProfileSummary
@@ -26,7 +25,6 @@ class AudioEffectManager(
 
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
-    private var virtualizer: Virtualizer? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var currentSessionId: Int = 0
     @Volatile
@@ -76,15 +74,6 @@ class AudioEffectManager(
             }
         }.getOrNull()
 
-        val virt = runCatching {
-            Virtualizer(0, audioSessionId).apply {
-                enabled = eqActive && _state.value.virtualizerStrength > 0
-                if (strengthSupported) {
-                    setStrength(_state.value.virtualizerStrength.toShort())
-                }
-            }
-        }.getOrNull()
-
         val enhancer = runCatching {
             LoudnessEnhancer(audioSessionId).apply {
                 enabled = normalizationEnabled && !hardwareEffectsSuspended
@@ -97,7 +86,6 @@ class AudioEffectManager(
 
         equalizer = eq
         bassBoost = bb
-        virtualizer = virt
         loudnessEnhancer = enhancer
 
         val (minMb, maxMb) = sanitizeBandRange(eq?.let { runCatching { it.bandLevelRange }.getOrNull() })
@@ -151,13 +139,14 @@ class AudioEffectManager(
             minLevelMb = minMb,
             maxLevelMb = maxMb,
             bands = bands,
-            virtualizerAvailable = virt != null,
+            virtualizerAvailable = stereoProcessor != null,
             normalizationAvailable = enhancer != null,
             statusMessage = eqError?.let {
                 it.localizedMessage ?: "Hardware equalizer is unavailable on this audio output."
             }
         )
         stereoProcessor?.setDspEqEnabled(previousState.isEnabled)
+        stereoProcessor?.setSpatialWidenerStrength(previousState.virtualizerStrength)
         if (preserveDsp) {
             stereoProcessor?.setDspBandLevelsMb(previousState.dspBands.map { it.levelMb })
             stereoProcessor?.setStereoWidth(previousState.stereoWidth)
@@ -256,7 +245,6 @@ class AudioEffectManager(
                     )
                 }
             runCatching { bassBoost?.enabled = enabled }
-            runCatching { virtualizer?.enabled = enabled && _state.value.virtualizerStrength > 0 }
         }
         _state.value = _state.value.copy(isEnabled = enabled)
     }
@@ -307,23 +295,11 @@ class AudioEffectManager(
 
     fun setVirtualizerStrength(strength: Int) {
         val clamped = strength.coerceIn(0, 1000)
-        runCatching {
-            virtualizer?.let { virt ->
-                virt.enabled = _state.value.isEnabled && clamped > 0 && !hardwareEffectsSuspended
-                if (virt.strengthSupported) {
-                    virt.setStrength(clamped.toShort())
-                }
-            }
-        }.onFailure { err ->
-            AppErrorLogger.logNonFatal(
-                component = "AudioEffectManager",
-                message = "Spatial virtualizer failed on active audio route.",
-                throwable = err,
-                severity = ErrorSeverity.WARNING
-            )
-            _state.value = _state.value.copy(statusMessage = "Spatial virtualizer unsupported on this audio route.")
-        }
-        _state.value = _state.value.copy(virtualizerStrength = clamped)
+        stereoProcessor?.setSpatialWidenerStrength(clamped)
+        _state.value = _state.value.copy(
+            virtualizerStrength = clamped,
+            virtualizerAvailable = stereoProcessor != null
+        )
     }
 
     fun setNormalizationEnabled(enabled: Boolean) {
@@ -387,6 +363,14 @@ class AudioEffectManager(
         val clamped = width.takeIf { it.isFinite() }?.coerceIn(0.0f, 2.0f) ?: 1.0f
         stereoProcessor?.setStereoWidth(clamped)
         _state.value = _state.value.copy(stereoWidth = clamped)
+    }
+
+    fun setCrossfeed(enabled: Boolean, strength: Float) {
+        stereoProcessor?.setCrossfeed(enabled, strength)
+    }
+
+    fun setNightCompressorEnabled(enabled: Boolean) {
+        stereoProcessor?.setNightCompressorEnabled(enabled)
     }
 
     fun setActiveOutputRoute(
@@ -542,7 +526,6 @@ class AudioEffectManager(
         hardwareEffectsSuspended = true
         runCatching { equalizer?.enabled = false }
         runCatching { bassBoost?.enabled = false }
-        runCatching { virtualizer?.enabled = false }
         runCatching { loudnessEnhancer?.enabled = false }
     }
 
@@ -574,17 +557,6 @@ class AudioEffectManager(
             runCatching { bassBoost?.release() }
             bassBoost = null
         }
-        runCatching { virtualizer?.enabled = eqEnabled && _state.value.virtualizerStrength > 0 }.onFailure { err ->
-            AppErrorLogger.logNonFatal(
-                component = "AudioEffectManager",
-                message = "Virtualizer resume failed after route/crossfade transition; detaching effect.",
-                throwable = err,
-                severity = ErrorSeverity.WARNING
-            )
-            runCatching { virtualizer?.release() }
-            virtualizer = null
-            _state.value = _state.value.copy(virtualizerAvailable = false)
-        }
         runCatching { loudnessEnhancer?.enabled = normalizationEnabled }.onFailure { err ->
             AppErrorLogger.logNonFatal(
                 component = "AudioEffectManager",
@@ -601,11 +573,9 @@ class AudioEffectManager(
     fun releaseEffects() {
         runCatching { equalizer?.release() }
         runCatching { bassBoost?.release() }
-        runCatching { virtualizer?.release() }
         runCatching { loudnessEnhancer?.release() }
         equalizer = null
         bassBoost = null
-        virtualizer = null
         loudnessEnhancer = null
         currentSessionId = 0
     }

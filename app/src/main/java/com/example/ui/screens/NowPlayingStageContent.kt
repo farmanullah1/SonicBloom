@@ -9,6 +9,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -30,11 +31,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -55,6 +59,7 @@ import com.example.ui.components.LiveSpectrumStage
 import com.example.ui.components.LyricsPanel
 import com.example.ui.components.SpinningVinylDiscStage
 import com.example.ui.components.TrackArtwork
+import com.example.ui.components.studioGlassBorder
 import kotlin.math.abs
 
 @Composable
@@ -90,7 +95,8 @@ internal fun NowPlayingStageContent(
     doubleTapSeekEnabled: Boolean = true,
     seekBackSeconds: Int = 10,
     seekForwardSeconds: Int = 10,
-    onSeekRelative: (Long) -> Unit = {}
+    onSeekRelative: (Long) -> Unit = {},
+    onShareLyricQuote: ((String) -> Unit)? = null
 ) {
     val dismissThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
     val flickMinDragPx = with(LocalDensity.current) { 24.dp.toPx() }
@@ -241,13 +247,15 @@ internal fun NowPlayingStageContent(
                         if (reduceMotion) {
                             EnterTransition.None togetherWith ExitTransition.None
                         } else {
-                            fadeIn(tween(240)) togetherWith fadeOut(tween(180))
+                            (fadeIn(tween(260)) + scaleIn(initialScale = 0.96f, animationSpec = tween(260))) togetherWith fadeOut(tween(180))
                         }
                     },
                     label = "np_artwork_crossfade"
                 ) { (_, artUri, mode) ->
                     when (mode) {
                         ArtworkStageMode.COVER -> {
+                            val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                            val coverShape = RoundedCornerShape(24.dp)
                             Box(
                                 modifier = Modifier
                                     .size(stageSize)
@@ -261,34 +269,48 @@ internal fun NowPlayingStageContent(
                                     drawCircle(
                                         brush = Brush.radialGradient(
                                             colors = listOf(
-                                                animatedAccent.copy(alpha = if (isPlaying) 0.28f else 0.14f),
+                                                animatedAccent.copy(alpha = if (isPlaying) 0.34f else 0.16f),
+                                                secondaryColor.copy(alpha = if (isPlaying) 0.10f else 0.04f),
                                                 Color.Transparent
                                             ),
                                             center = center,
-                                            radius = size.minDimension * 0.50f
+                                            radius = size.minDimension * 0.52f
                                         ),
-                                        radius = size.minDimension * 0.50f,
+                                        radius = size.minDimension * 0.52f,
                                         center = center
                                     )
                                     drawCircle(
                                         color = animatedAccent.copy(
-                                            alpha = if (isPlaying) (1f - pulsePhase) * 0.38f else 0.16f
+                                            alpha = if (isPlaying) (1f - pulsePhase) * 0.42f else 0.18f
                                         ),
                                         radius = baseRadius + ringExpansion,
                                         center = center,
                                         style = Stroke(width = 3f)
                                     )
                                     drawCircle(
-                                        color = secondaryColor.copy(alpha = if (isPlaying) 0.22f else 0.08f),
+                                        color = secondaryColor.copy(alpha = if (isPlaying) 0.24f else 0.10f),
                                         radius = baseRadius + 12f,
                                         center = center,
-                                        style = Stroke(width = 2f)
+                                        style = Stroke(width = 1.8f)
                                     )
                                 }
                                 TrackArtwork(
                                     albumArtUri = artUri,
                                     size = artSize,
-                                    shape = RoundedCornerShape(24.dp)
+                                    shape = coverShape,
+                                    modifier = Modifier
+                                        .shadow(
+                                            elevation = if (isPlaying) 22.dp else 12.dp,
+                                            shape = coverShape,
+                                            ambientColor = animatedAccent.copy(alpha = 0.42f),
+                                            spotColor = animatedAccent.copy(alpha = 0.52f)
+                                        )
+                                        .studioGlassBorder(
+                                            shape = coverShape,
+                                            isDark = isDarkTheme,
+                                            accentColor = animatedAccent,
+                                            accentRimAlpha = if (isPlaying) 0.30f else 0.12f
+                                        )
                                 )
                             }
                         }
@@ -347,7 +369,8 @@ internal fun NowPlayingStageContent(
                             .fillMaxWidth()
                             .height(if (isCompactStage) 168.dp else stageSize),
                         onOpenLyricsStudio = onOpenLyricsStudio,
-                        lyricsStyling = lyricsStyling
+                        lyricsStyling = lyricsStyling,
+                        onShareLyricQuote = onShareLyricQuote
                     )
                 }
             }

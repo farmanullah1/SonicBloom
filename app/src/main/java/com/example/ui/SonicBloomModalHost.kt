@@ -114,7 +114,20 @@ internal fun SonicBloomModalHost(
     onLaunchSidecarLrcFolderPicker: (AudioTrack, String) -> Unit = { _, _ -> },
     onReplayAudioTour: (() -> Unit)? = null,
     onLaunchThemePresetExport: () -> Unit = {},
-    onLaunchThemePresetImport: () -> Unit = {}
+    onLaunchThemePresetImport: () -> Unit = {},
+    onLaunchCueImport: () -> Unit = {},
+    showMissingCovers: Boolean = false,
+    onOpenMissingCovers: () -> Unit = {},
+    onDismissMissingCovers: () -> Unit = {},
+    showSavedAbLoops: Boolean = false,
+    onDismissSavedAbLoops: () -> Unit = {},
+    showSignalChainSheet: Boolean = false,
+    signalChainTrack: AudioTrack? = null,
+    onDismissSignalChainSheet: () -> Unit = {},
+    showLibraryHealthSheet: Boolean = false,
+    onOpenLibraryHealth: () -> Unit = {},
+    onDismissLibraryHealth: () -> Unit = {},
+    onLaunchEqPresetJsonImport: () -> Unit = {}
 ) {
     sheetTrack?.let { track ->
         TrackOptionsBottomSheet(
@@ -248,7 +261,9 @@ internal fun SonicBloomModalHost(
             },
             onScanReplayGain = {
                 viewModel.scanSingleTrackReplayGain(latestTrack, embedTag = true)
-            }
+            },
+            linerNote = libraryState.trackLinerNotes[latestTrack.id].orEmpty(),
+            onSaveLinerNote = { note -> viewModel.setTrackLinerNote(latestTrack.id, note) }
         )
     }
 
@@ -324,7 +339,15 @@ internal fun SonicBloomModalHost(
             onDeleteCustomThemePreset = viewModel::deleteCustomThemePreset,
             onExportThemePresetJson = onLaunchThemePresetExport,
             onImportThemePresetJson = onLaunchThemePresetImport,
-            onResetCustomizations = viewModel::resetCustomizationsToDefaults
+            onResetCustomizations = viewModel::resetCustomizationsToDefaults,
+            onCustomAccentColorsChange = viewModel::setCustomAccentColors,
+            onNightScheduleChange = viewModel::setNightSchedule,
+            onShareThemePresetJson = viewModel::shareThemePresetJson,
+            onBatchExportSidecarLrc = { viewModel.previewBatchSidecarExport() },
+            onCollectionThemeOverridesChange = viewModel::setCollectionThemeOverridesEnabled,
+            onPerTrackAudioMemoryChange = viewModel::setPerTrackAudioMemoryEnabled,
+            onOpenMissingCovers = onOpenMissingCovers,
+            onOpenLibraryHealth = onOpenLibraryHealth
         )
     }
 
@@ -355,6 +378,7 @@ internal fun SonicBloomModalHost(
     }
 
     if (showEqualizer) {
+        val liveAudioMeter by viewModel.liveAudioMeter.collectAsStateWithLifecycle()
         EqualizerBottomSheet(
             equalizerState = equalizerState,
             presets = viewModel.builtInEqualizerPresets,
@@ -383,7 +407,22 @@ internal fun SonicBloomModalHost(
             onDeleteAutoEqProfile = viewModel::deleteAutoEqProfile,
             onBindAutoEqToRoute = viewModel::bindAutoEqProfileToRoute,
             onBindAutoEqToBluetoothDevice = viewModel::bindAutoEqProfileToBluetoothDevice,
-            onRemoveBluetoothDeviceBinding = viewModel::removeBluetoothDeviceBinding
+            onRemoveBluetoothDeviceBinding = viewModel::removeBluetoothDeviceBinding,
+            autoSwitchGenreEqEnabled = libraryState.autoSwitchGenreEqEnabled,
+            genreEqBindings = libraryState.genreEqBindings,
+            availableGenres = libraryState.genres.map { it.name },
+            currentTrackGenre = playbackHeaderState.currentTrack?.genre,
+            onAutoSwitchGenreEqChange = viewModel::setAutoSwitchGenreEqEnabled,
+            onSetGenreEqBinding = viewModel::setGenreEqBinding,
+            crossfeedEnabled = libraryState.crossfeedEnabled,
+            crossfeedStrength = libraryState.crossfeedStrength,
+            nightCompressorEnabled = libraryState.nightCompressorEnabled,
+            liveMeter = liveAudioMeter,
+            onCrossfeedEnabledChange = viewModel::setCrossfeedEnabled,
+            onCrossfeedStrengthChange = viewModel::setCrossfeedStrength,
+            onNightCompressorChange = viewModel::setNightCompressorEnabled,
+            onShareEqPresetJson = viewModel::shareCurrentEqPresetJson,
+            onImportEqPresetJson = onLaunchEqPresetJsonImport
         )
     }
 
@@ -400,6 +439,8 @@ internal fun SonicBloomModalHost(
     }
 
     if (showSpeedDialog) {
+        val activeTrackId = playbackHeaderState.currentTrack?.id
+        val savedMemory = activeTrackId?.let { libraryState.perTrackAudioMemory[it] }
         PlaybackSpeedDialog(
             currentSpeed = playbackHeaderState.playbackSpeed,
             onDismiss = onDismissSpeedDialog,
@@ -407,7 +448,10 @@ internal fun SonicBloomModalHost(
             currentPitch = playbackHeaderState.playbackPitch,
             skipSilenceEnabled = playbackHeaderState.skipSilenceEnabled,
             onSelectPitch = viewModel::setPlaybackPitch,
-            onToggleSkipSilence = viewModel::setSkipSilenceEnabled
+            onToggleSkipSilence = viewModel::setSkipSilenceEnabled,
+            hasSavedTrackMemory = libraryState.perTrackAudioMemoryEnabled && savedMemory != null,
+            savedPreampDb = savedMemory?.preampGainDb ?: 0f,
+            onResetTrackMemory = { viewModel.clearMemoryForCurrentTrack() }
         )
     }
 
@@ -441,117 +485,47 @@ internal fun SonicBloomModalHost(
         )
     }
 
-    if (showInsightsSheet) {
-        ListeningInsightsSheet(
-            insights = libraryState.insights,
-            onDismiss = onDismissInsightsSheet,
-            onPlayTrack = { track ->
-                val idx = libraryState.allTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-                val list = if (libraryState.allTracks.isNotEmpty()) libraryState.allTracks else listOf(track)
-                viewModel.playTracks(list, idx)
-            }
-        )
-    }
-
-    if (showGlobalSearch) {
-        GlobalSearchSheet(
-            query = globalSearchQuery,
-            results = globalSearchResults,
-            recentQueries = libraryState.recentSearchQueries,
-            onQueryChange = viewModel::updateGlobalSearchQuery,
-            onCommitQuery = viewModel::commitRecentSearch,
-            onClearRecentQueries = viewModel::clearRecentSearches,
-            onDismiss = onDismissGlobalSearch,
-            onPlayTrack = { track ->
-                val idx = libraryState.allTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-                val list = if (libraryState.allTracks.isNotEmpty()) libraryState.allTracks else listOf(track)
-                viewModel.playTracks(list, idx)
-            },
-            onOpenAlbum = { albumKey -> navController.navigate(AlbumDetailRoute(albumKey)) },
-            onOpenArtist = { artistName -> navController.navigate(ArtistDetailRoute(artistName)) },
-            onOpenGenre = { genreName -> navController.navigate(GenreDetailRoute(genreName)) },
-            onOpenPlaylist = { playlistId -> navController.navigate(PlaylistDetailRoute(playlistId = playlistId)) }
-        )
-    }
-
-    val activeBookmarkTrack = playbackHeaderState.currentTrack
-    if (showBookmarksSheet && activeBookmarkTrack != null) {
-        val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
-        val currentTrackBookmarks by viewModel.currentTrackBookmarks.collectAsStateWithLifecycle()
-        TrackBookmarksSheet(
-            trackTitle = activeBookmarkTrack.title,
-            currentPositionMs = playbackState.positionMs,
-            bookmarks = currentTrackBookmarks,
-            onAddBookmark = viewModel::addBookmarkForCurrentTrack,
-            onSeekToBookmark = viewModel::seekTo,
-            onDeleteBookmark = viewModel::deleteBookmark,
-            onDismiss = onDismissBookmarksSheet
-        )
-    }
-
-    if (showDuplicateFinder) {
-        DuplicateTracksSheet(
-            groups = duplicateGroups,
-            onPlayTrack = { track -> viewModel.playTracks(listOf(track), 0) },
-            onExcludeFolder = { folder -> viewModel.toggleExcludedFolder(folder) },
-            onDismiss = onDismissDuplicateFinder,
-            onExcludeFolders = viewModel::excludeFoldersBatch,
-            onDeleteDuplicateTracks = onDeleteDuplicateTracks
-        )
-    }
-
-    if (showCustomizeHome) {
-        HomeCustomizeDialog(
-            layoutConfig = libraryState.homeLayoutConfig,
-            onSaveLayout = viewModel::updateHomeLayout,
-            onResetDefault = viewModel::resetHomeLayout,
-            onDismiss = onDismissCustomizeHome
-        )
-    }
-
-    if (showSmartPlaylistBuilder) {
-        SmartPlaylistBuilderSheet(
-            allTracks = libraryState.allTracks,
-            initialPlaylist = editingSmartPlaylist,
-            onSave = viewModel::saveCustomSmartPlaylist,
-            onDelete = viewModel::deleteCustomSmartPlaylist,
-            onDismiss = onDismissSmartPlaylistBuilder
-        )
-    }
-
-    val activeLyricsTrack = playbackHeaderState.currentTrack
-    if (showLyricsStudio && activeLyricsTrack != null) {
-        val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
-        val currentTrackLyrics by viewModel.currentTrackLyrics.collectAsStateWithLifecycle()
-        val initialRaw = remember(activeLyricsTrack.id, currentTrackLyrics) {
-            currentTrackLyrics?.lines?.let { lines ->
-                LyricsSyncCodec.encodeLrc(lines.map { SyncStudioLine(it.text, it.timestampMs) })
-            }.orEmpty()
-        }
-        LyricsSyncStudioSheet(
-            trackTitle = activeLyricsTrack.title,
-            initialRawLyrics = initialRaw,
-            currentPositionMs = playbackState.positionMs,
-            isPlaying = playbackState.isPlaying,
-            onTogglePlayPause = viewModel::togglePlayPause,
-            onSeekTo = viewModel::seekTo,
-            onSaveLyrics = { rawLrc, isSynced ->
-                viewModel.saveEditedLyrics(activeLyricsTrack.id, rawLrc, isSynced)
-            },
-            onExportLrc = { rawLrc ->
-                onLaunchLrcExport(activeLyricsTrack.title, rawLrc)
-            },
-            onEmbedInFile = { rawLrc, isSynced ->
-                viewModel.embedLyricsInAudioFile(activeLyricsTrack, rawLrc, isSynced) { pi, action ->
-                    onLaunchMediaStoreWrite(pi.intentSender, action)
-                }
-            },
-            onSaveSidecarLrc = { rawLrc, isSynced ->
-                viewModel.saveSidecarLrcForTrack(activeLyricsTrack, rawLrc, isSynced) {
-                    onLaunchSidecarLrcFolderPicker(activeLyricsTrack, rawLrc)
-                }
-            },
-            onDismiss = onDismissLyricsStudio
-        )
-    }
+    SonicBloomToolModals(
+        viewModel = viewModel,
+        navController = navController,
+        libraryState = libraryState,
+        playbackHeaderState = playbackHeaderState,
+        equalizerState = equalizerState,
+        globalSearchQuery = globalSearchQuery,
+        globalSearchResults = globalSearchResults,
+        duplicateGroups = duplicateGroups,
+        showInsightsSheet = showInsightsSheet,
+        onDismissInsightsSheet = onDismissInsightsSheet,
+        showGlobalSearch = showGlobalSearch,
+        onDismissGlobalSearch = onDismissGlobalSearch,
+        showBookmarksSheet = showBookmarksSheet,
+        onDismissBookmarksSheet = onDismissBookmarksSheet,
+        showMissingCovers = showMissingCovers,
+        onDismissMissingCovers = onDismissMissingCovers,
+        showSavedAbLoops = showSavedAbLoops,
+        onDismissSavedAbLoops = onDismissSavedAbLoops,
+        showSignalChainSheet = showSignalChainSheet,
+        signalChainTrack = signalChainTrack,
+        onDismissSignalChainSheet = onDismissSignalChainSheet,
+        onOpenEqualizerFromChain = {
+            onDismissSignalChainSheet()
+            onOpenEqualizer()
+        },
+        showLibraryHealthSheet = showLibraryHealthSheet,
+        onDismissLibraryHealth = onDismissLibraryHealth,
+        showDuplicateFinder = showDuplicateFinder,
+        onDismissDuplicateFinder = onDismissDuplicateFinder,
+        onDeleteDuplicateTracks = onDeleteDuplicateTracks,
+        showCustomizeHome = showCustomizeHome,
+        onDismissCustomizeHome = onDismissCustomizeHome,
+        showSmartPlaylistBuilder = showSmartPlaylistBuilder,
+        editingSmartPlaylist = editingSmartPlaylist,
+        onDismissSmartPlaylistBuilder = onDismissSmartPlaylistBuilder,
+        showLyricsStudio = showLyricsStudio,
+        onDismissLyricsStudio = onDismissLyricsStudio,
+        onLaunchCueImport = onLaunchCueImport,
+        onLaunchLrcExport = onLaunchLrcExport,
+        onLaunchMediaStoreWrite = onLaunchMediaStoreWrite,
+        onLaunchSidecarLrcFolderPicker = onLaunchSidecarLrcFolderPicker
+    )
 }

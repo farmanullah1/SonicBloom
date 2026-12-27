@@ -41,18 +41,25 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.R
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -232,25 +239,50 @@ fun StudioEmptyState(
         verticalArrangement = Arrangement.Center
     ) {
         if (illustrationResId != null) {
+            val context = LocalContext.current
+            val isPreview = LocalInspectionMode.current
+            val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+            val artShape = RoundedCornerShape(22.dp)
+            val artRequest = remember(context, illustrationResId) {
+                ImageRequest.Builder(context)
+                    .data(illustrationResId)
+                    .crossfade(true)
+                    .build()
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 260.dp)
-                    .height(108.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .border(
-                        1.dp,
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                        RoundedCornerShape(16.dp)
+                    .widthIn(max = 264.dp)
+                    .height(120.dp)
+                    .liquidGlassSurface(
+                        shape = artShape,
+                        isDark = isDark,
+                        baseColor = if (isDark) MaterialTheme.colorScheme.surfaceContainerLow else Color.White,
+                        surfaceAlpha = 0.92f,
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        accentRimAlpha = if (isDark) 0.16f else 0.12f
                     )
                     .testTag("empty_state_illustration")
             ) {
-                Image(
-                    painter = painterResource(illustrationResId),
-                    contentDescription = illustrationContentDescription,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
+                if (isPreview) {
+                    Image(
+                        painter = painterResource(illustrationResId),
+                        contentDescription = illustrationContentDescription,
+                        contentScale = ContentScale.Crop,
+                        alpha = if (isDark) 0.80f else 1.0f,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    AsyncImage(
+                        model = artRequest,
+                        placeholder = painterResource(illustrationResId),
+                        error = painterResource(illustrationResId),
+                        contentDescription = illustrationContentDescription,
+                        contentScale = ContentScale.Crop,
+                        alpha = if (isDark) 0.80f else 1.0f,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -258,7 +290,7 @@ fun StudioEmptyState(
                             Brush.verticalGradient(
                                 listOf(
                                     Color.Transparent,
-                                    Color.Black.copy(alpha = 0.35f)
+                                    (if (isDark) Color.Black else Color.White).copy(alpha = if (isDark) 0.34f else 0.14f)
                                 )
                             )
                         )
@@ -267,13 +299,13 @@ fun StudioEmptyState(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(8.dp)
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
-                        .border(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                            CircleShape
+                        .size(34.dp)
+                        .liquidGlassSurface(
+                            shape = CircleShape,
+                            isDark = isDark,
+                            baseColor = MaterialTheme.colorScheme.surface,
+                            surfaceAlpha = 0.86f,
+                            strokeWidth = 0.75.dp
                         ),
                     contentAlignment = Alignment.Center
                 ) {
@@ -364,7 +396,7 @@ fun FilterRecoveryChipsRow(
                 onClick = onClearExcludedFolders,
                 label = {
                     Text(
-                        text = stringResource(R.string.recovery_restore_folders, excludedFolderCount),
+                        text = pluralStringResource(R.plurals.recovery_restore_folders, excludedFolderCount, excludedFolderCount),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

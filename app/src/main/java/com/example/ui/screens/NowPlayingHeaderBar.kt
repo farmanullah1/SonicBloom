@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -38,12 +40,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.AudioTrack
 import com.example.playback.PlaybackUiState
 import com.example.ui.components.StudioErrorBanner
+import com.example.ui.components.liquidGlassSurface
+import com.example.ui.components.studioGlassBorder
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.luminance
 
 @Composable
 internal fun NowPlayingHeaderBar(
@@ -63,7 +71,10 @@ internal fun NowPlayingHeaderBar(
     onToggleLyrics: () -> Unit,
     onMoreOptions: (AudioTrack) -> Unit,
     onClearError: () -> Unit,
-    onSkipNext: () -> Unit
+    onSkipNext: () -> Unit,
+    activeThemeOverrideLabel: String? = null,
+    liveMeter: com.example.data.model.AudioMeterSnapshot? = null,
+    onOpenBedsideClock: (() -> Unit)? = null
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         AnimatedVisibility(
@@ -106,17 +117,60 @@ internal fun NowPlayingHeaderBar(
                         )
                     }
 
+                    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                    val qualityBadgeText = buildList {
+                        if (track.codecShortName.isNotBlank()) add(track.codecShortName)
+                        val sr = track.sampleRateLabel
+                        when {
+                            !sr.isNullOrBlank() -> add(sr)
+                            track.bitrateKbps != null && track.bitrateKbps > 0 -> add("${track.bitrateKbps} kbps")
+                        }
+                    }.joinToString(" • ")
+
                     Column(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text(
-                            text = stringResource(R.string.now_playing_label),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = animatedAccent,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.now_playing_label),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = animatedAccent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (qualityBadgeText.isNotBlank()) {
+                                Surface(
+                                    color = if (track.isLossless) {
+                                        animatedAccent.copy(alpha = if (isDark) 0.16f else 0.14f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = if (isDark) 0.65f else 0.85f)
+                                    },
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .semantics(mergeDescendants = true) {}
+                                        .testTag("np_quality_pill")
+                                ) {
+                                    Text(
+                                        text = qualityBadgeText,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = if (track.isLossless) FontWeight.SemiBold else FontWeight.Medium,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = if (track.isLossless) animatedAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 0.dp)
+                                    )
+                                }
+                            }
+                        }
                         Text(
                             text = track.album,
                             style = MaterialTheme.typography.bodySmall,
@@ -124,60 +178,114 @@ internal fun NowPlayingHeaderBar(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                    }
-
-                    IconButton(
-                        onClick = onToggleKeepScreenOn,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("np_keep_screen_on_button")
-                    ) {
-                        Icon(
-                            imageVector = if (keepScreenOn) Icons.Filled.LightMode else Icons.Outlined.LightMode,
-                            contentDescription = stringResource(R.string.cd_keep_screen_on),
-                            tint = if (keepScreenOn) animatedAccent else MaterialTheme.colorScheme.onBackground
-                        )
-                    }
-
-                    IconButton(
-                        onClick = onToggleFullBleed,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("np_fullscreen_toggle")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Fullscreen,
-                            contentDescription = stringResource(R.string.cd_stage_fullscreen),
-                            tint = MaterialTheme.colorScheme.onBackground
-                        )
-                    }
-
-                    if (!isTwoPaneMode) {
-                        IconButton(
-                            onClick = onToggleLyrics,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("now_playing_lyrics_toggle")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Lyrics,
-                                contentDescription = stringResource(R.string.cd_lyrics),
-                                tint = if (showLyrics) animatedAccent else MaterialTheme.colorScheme.onBackground
-                            )
+                        if (!activeThemeOverrideLabel.isNullOrBlank()) {
+                            Surface(
+                                color = animatedAccent.copy(alpha = 0.16f),
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .padding(top = 2.dp)
+                                    .testTag("np_active_override_pill")
+                            ) {
+                                Text(
+                                    text = activeThemeOverrideLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = animatedAccent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 1.dp)
+                                )
+                            }
                         }
                     }
 
-                    IconButton(
-                        onClick = { onMoreOptions(track) },
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("now_playing_more")
+                            .liquidGlassSurface(
+                                shape = CircleShape,
+                                isDark = isDark,
+                                baseColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                surfaceAlpha = if (isDark) 0.68f else 0.78f,
+                                accentColor = animatedAccent,
+                                accentRimAlpha = if (isDark) 0.14f else 0.10f,
+                                strokeWidth = 0.75.dp
+                            )
+                            .clip(CircleShape)
+                            .testTag("np_header_actions_capsule")
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.MoreVert,
-                            contentDescription = stringResource(R.string.cd_more_options),
-                            tint = MaterialTheme.colorScheme.onBackground
-                        )
+                        if (onOpenBedsideClock != null) {
+                            IconButton(
+                                onClick = onOpenBedsideClock,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("np_bedside_clock_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Bedtime,
+                                    contentDescription = "Open Bedside Clock mode",
+                                    tint = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+
+                        IconButton(
+                            onClick = onToggleKeepScreenOn,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("np_keep_screen_on_button")
+                        ) {
+                            Icon(
+                                imageVector = if (keepScreenOn) Icons.Filled.LightMode else Icons.Outlined.LightMode,
+                                contentDescription = stringResource(R.string.cd_keep_screen_on),
+                                tint = if (keepScreenOn) animatedAccent else MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = onToggleFullBleed,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("np_fullscreen_toggle")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Fullscreen,
+                                contentDescription = stringResource(R.string.cd_stage_fullscreen),
+                                tint = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        if (!isTwoPaneMode) {
+                            IconButton(
+                                onClick = onToggleLyrics,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("now_playing_lyrics_toggle")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Lyrics,
+                                    contentDescription = stringResource(R.string.cd_lyrics),
+                                    tint = if (showLyrics) animatedAccent else MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+
+                        IconButton(
+                            onClick = { onMoreOptions(track) },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("now_playing_more")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.MoreVert,
+                                contentDescription = stringResource(R.string.cd_more_options),
+                                tint = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -189,10 +297,14 @@ internal fun NowPlayingHeaderBar(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
                 IconButton(
                     onClick = onExitFullBleed,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.65f))
+                        .studioGlassBorder(shape = CircleShape, isDark = isDark, accentColor = animatedAccent, accentRimAlpha = 0.22f)
                         .testTag("np_fullscreen_toggle")
                 ) {
                     Icon(

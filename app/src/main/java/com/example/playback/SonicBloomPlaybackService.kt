@@ -325,6 +325,10 @@ class SonicBloomPlaybackService : MediaLibraryService() {
         target.setDspBandLevelsMb(primary.getDspBandLevelsMb())
         target.setParametricFilters(primary.getParametricFilters(), primary.getParametricPreampDb())
         target.setStereoWidth(primary.getStereoWidth())
+        target.setSpatialWidenerStrength(primary.getSpatialWidenerStrength())
+        val cfg = primary.getConfigSnapshot()
+        target.setCrossfeed(cfg.crossfeedEnabled, cfg.crossfeedStrength)
+        target.setNightCompressorEnabled(cfg.nightCompressorEnabled)
     }
 
     @OptIn(UnstableApi::class)
@@ -429,6 +433,8 @@ class SonicBloomPlaybackService : MediaLibraryService() {
                     processor.setDspEqEnabled(prefs.eqEnabled)
                     processor.setDspBandLevelsMb(prefs.dspBandLevelsMb)
                     processor.setStereoWidth(prefs.stereoWidth)
+                    processor.setCrossfeed(prefs.crossfeedEnabled, prefs.crossfeedStrength)
+                    processor.setNightCompressorEnabled(prefs.nightCompressorEnabled)
                 }
                 stagingAudioProcessor?.setParametricFilters(primary.getParametricFilters(), primary.getParametricPreampDb())
                 shakeSkipDetector?.updateRegistration()

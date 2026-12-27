@@ -64,7 +64,9 @@ fun TrackDetailsDialog(
     onSetMoodTags: ((List<String>) -> Unit)? = null,
     onWriteTagsToFile: ((title: String, artist: String, album: String, genre: String, year: Int) -> Unit)? = null,
     onWriteTagsAndArtToFile: ((title: String, artist: String, album: String, genre: String, year: Int, embedCustomArt: Boolean) -> Unit)? = null,
-    onScanReplayGain: (() -> Unit)? = null
+    onScanReplayGain: (() -> Unit)? = null,
+    linerNote: String = "",
+    onSaveLinerNote: ((String) -> Unit)? = null
 ) {
     var isEditing by remember(track.id) { mutableStateOf(false) }
     var writeToAudioFile by remember(track.id) { mutableStateOf(false) }
@@ -79,6 +81,7 @@ fun TrackDetailsDialog(
     var localRating by remember(track.id, track.rating) { mutableIntStateOf(track.rating) }
     var localMoods by remember(track.id, track.moodTags) { mutableStateOf(track.moodTags) }
     var customMoodText by remember(track.id) { mutableStateOf("") }
+    var localLinerNote by remember(track.id, linerNote) { mutableStateOf(linerNote) }
     val presetMoods = listOf("Chill", "Focus", "Workout", "Late Night", "Euphoric", "Acoustic")
 
     AlertDialog(
@@ -386,6 +389,44 @@ fun TrackDetailsDialog(
                                 }
                             }
                         }
+                    }
+                    if (onSaveLinerNote != null || localLinerNote.isNotBlank()) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Liner Notes & Memo",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (onSaveLinerNote != null && localLinerNote.trim() != linerNote.trim()) {
+                                TextButton(
+                                    onClick = { onSaveLinerNote(localLinerNote.trim()) },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("track_liner_notes_save_button")
+                                ) {
+                                    Text("Save Note")
+                                }
+                            }
+                        }
+                        OutlinedTextField(
+                            value = localLinerNote,
+                            onValueChange = { if (it.length <= 600) localLinerNote = it },
+                            readOnly = onSaveLinerNote == null,
+                            placeholder = { Text("Add session notes, credits, or memories...") },
+                            minLines = 2,
+                            maxLines = 4,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("track_liner_notes_input")
+                        )
                     }
                 }
             }

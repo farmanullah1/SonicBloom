@@ -92,6 +92,7 @@ class CrossfadeSafeForwardingPlayer(
         super.seekToPreviousMediaItem()
     }
 
+    @Suppress("DEPRECATION")
     @Deprecated("Deprecated in Java")
     override fun seekToPreviousWindow() {
         resolveCrossfade(CrossfadeCommand.SEEK_OR_EDIT)
@@ -108,12 +109,14 @@ class CrossfadeSafeForwardingPlayer(
         super.seekToNextMediaItem()
     }
 
+    @Suppress("DEPRECATION")
     @Deprecated("Deprecated in Java")
     override fun seekToNextWindow() {
         if (resolveCrossfade(CrossfadeCommand.SEEK_NEXT)) return
         super.seekToNextWindow()
     }
 
+    @Suppress("DEPRECATION")
     @Deprecated("Deprecated in Java")
     override fun next() {
         if (resolveCrossfade(CrossfadeCommand.SEEK_NEXT)) return

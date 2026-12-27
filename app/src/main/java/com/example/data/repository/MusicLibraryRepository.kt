@@ -86,7 +86,22 @@ data class M3uImportOutcome(
 class MusicLibraryRepository(
     private val context: Context,
     private val dao: SonicBloomDao,
-    private val database: SonicBloomDatabase? = null
+    private val database: SonicBloomDatabase? = null,
+    private val studioPreferencesSnapshotProvider: (suspend () -> com.example.data.local.PlayerPreferences)? = null,
+    private val restoreStudioPreferences: (suspend (
+        customThemePresets: List<com.example.data.model.ThemePresetBundle>,
+        genreEqBindings: Map<String, String>,
+        perTrackAudioMemory: Map<String, com.example.data.model.TrackAudioMemory>,
+        collectionThemeOverrides: Map<String, String>,
+        savedAbLoops: Map<String, List<com.example.data.model.SavedAbLoop>>,
+        bookmarkNotes: Map<String, String>
+    ) -> Unit)? = null,
+    private val restorePhase18Preferences: (suspend (
+        playlistOverrides: Map<Long, com.example.data.model.PlaylistPlaybackOverride>,
+        trackLinerNotes: Map<String, String>,
+        pinnedPlaylistIds: Set<Long>
+    ) -> Unit)? = null,
+    private val onBackupExported: (suspend (Long) -> Unit)? = null
 ) {
     private val scannedMediaStoreTracks = MutableStateFlow<List<AudioTrack>>(emptyList())
     private val isScanningFlow = MutableStateFlow(false)
@@ -112,7 +127,11 @@ class MusicLibraryRepository(
             playlistsProvider = { playlists },
             allTracksProvider = { allTracks },
             createPlaylist = ::createPlaylist,
-            addTracksToPlaylist = ::addTracksToPlaylist
+            addTracksToPlaylist = ::addTracksToPlaylist,
+            studioPreferencesSnapshotProvider = studioPreferencesSnapshotProvider,
+            restoreStudioPreferences = restoreStudioPreferences,
+            restorePhase18Preferences = restorePhase18Preferences,
+            onBackupExported = onBackupExported
         )
     }
 
@@ -456,6 +475,9 @@ class MusicLibraryRepository(
         metadataStore.writeTagsToAudioFiles(tracks, payloadProvider)
     suspend fun saveMeasuredReplayGain(track: AudioTrack, gainDb: Float) = metadataStore.saveMeasuredReplayGain(track, gainDb)
     suspend fun getRawLyricsText(trackId: String): String? = metadataStore.getRawLyricsText(trackId)
+    suspend fun getAllLyricsSnapshot(): List<TrackLyricsEntity> = withContext(Dispatchers.IO) {
+        dao.getAllLyricsSnapshot()
+    }
     fun observeTrackLyrics(trackId: String): Flow<TrackLyrics?> = metadataStore.observeTrackLyrics(trackId)
     suspend fun saveLyricsOffset(track: AudioTrack, currentLyrics: TrackLyrics?, offsetMs: Int) =
         metadataStore.saveLyricsOffset(track, currentLyrics, offsetMs)

@@ -335,8 +335,36 @@ class SonicBloomWidgetProvider : AppWidgetProvider() {
                 R.id.widget_btn_next,
                 serviceActionPendingIntent(context, SonicBloomPlaybackService.ACTION_WIDGET_NEXT, 103)
             )
+            if (layoutTier == WidgetLayoutTier.EXPANDED) {
+                views.setOnClickPendingIntent(
+                    R.id.widget_btn_play_favorites,
+                    shortcutActivityPendingIntent(context, MainActivity.SHORTCUT_PLAY_FAVORITES, 105)
+                )
+                views.setOnClickPendingIntent(
+                    R.id.widget_btn_drive_mode,
+                    shortcutActivityPendingIntent(context, MainActivity.SHORTCUT_DRIVE_MODE, 106)
+                )
+            }
 
             return views
+        }
+
+        private fun shortcutActivityPendingIntent(
+            context: Context,
+            shortcutAction: String,
+            requestCode: Int
+        ): PendingIntent {
+            val intent = Intent(context, MainActivity::class.java).apply {
+                action = Intent.ACTION_VIEW
+                putExtra(MainActivity.EXTRA_SHORTCUT_ACTION, shortcutAction)
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            return PendingIntent.getActivity(
+                context,
+                requestCode,
+                intent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
         }
 
         private fun layoutForTier(layoutTier: WidgetLayoutTier): Int {

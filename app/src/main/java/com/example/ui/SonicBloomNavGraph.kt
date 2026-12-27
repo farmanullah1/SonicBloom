@@ -65,7 +65,8 @@ internal fun SonicBloomNavGraph(
     onEditSmartMix: (CustomSmartPlaylist) -> Unit,
     modifier: Modifier = Modifier,
     reduceMotion: Boolean = LocalReduceMotion.current,
-    bottomOverlayPadding: Dp = 0.dp
+    bottomOverlayPadding: Dp = 0.dp,
+    onInspectSignalChain: ((AudioTrack) -> Unit)? = null
 ) {
     NavHost(
         navController = navController,
@@ -127,7 +128,8 @@ internal fun SonicBloomNavGraph(
                 quickResumePosition = {
                     val mini by viewModel.miniPlayerState.collectAsStateWithLifecycle()
                     mini.positionMs
-                }
+                },
+                onInspectSignalChain = onInspectSignalChain
             )
         }
 
@@ -164,7 +166,8 @@ internal fun SonicBloomNavGraph(
                 onImportAudioFolder = launchers.launchImportFolder,
                 onResetMinDuration = { viewModel.setMinTrackDurationSec(0) },
                 onClearExcludedFolders = viewModel::clearExcludedFolders,
-                bottomOverlayPadding = bottomOverlayPadding
+                bottomOverlayPadding = bottomOverlayPadding,
+                onInspectSignalChain = onInspectSignalChain
             )
         }
 
@@ -247,6 +250,11 @@ internal fun SonicBloomNavGraph(
                 onOpenCustomSmartPlaylist = { smartId ->
                     navController.navigate(CustomSmartPlaylistDetailRoute(smartId))
                 },
+                onDeduplicatePlaylist = viewModel::deduplicatePlaylist,
+                onSmartSortPlaylist = viewModel::smartSortPlaylist,
+                onCreateSmartMixTemplate = viewModel::createSmartMixFromTemplate,
+                onBulkExportPlaylists = viewModel::exportAllPlaylistsZip,
+                onTogglePinPlaylist = viewModel::togglePinnedPlaylist,
                 bottomOverlayPadding = bottomOverlayPadding
             )
         }
@@ -278,7 +286,20 @@ internal fun SonicBloomNavGraph(
                 albumYear = album?.year ?: 0,
                 showTrackNumbers = true,
                 onBatchEditTags = onOpenBatchTagPool,
-                bottomOverlayPadding = bottomOverlayPadding
+                bottomOverlayPadding = bottomOverlayPadding,
+                themeOverridePresetName = album?.let {
+                    libraryState.collectionThemeOverrides[
+                        com.example.data.model.collectionThemeKeyForAlbum(it.title, it.artist)
+                    ]
+                },
+                availableThemePresets = com.example.data.model.ThemePresetBundle.builtInPresets + libraryState.customThemePresets,
+                onSelectThemeOverride = if (album != null) {
+                    val key = com.example.data.model.collectionThemeKeyForAlbum(album.title, album.artist);
+                    { presetName -> viewModel.setCollectionThemeOverride(key, presetName) }
+                } else {
+                    null
+                },
+                onInspectSignalChain = onInspectSignalChain
             )
         }
 
@@ -306,7 +327,8 @@ internal fun SonicBloomNavGraph(
                 onSwipeQueueNext = viewModel::playNext,
                 onSwipeToggleFavorite = viewModel::toggleFavorite,
                 onBatchEditTags = onOpenBatchTagPool,
-                bottomOverlayPadding = bottomOverlayPadding
+                bottomOverlayPadding = bottomOverlayPadding,
+                onInspectSignalChain = onInspectSignalChain
             )
         }
 
@@ -334,7 +356,8 @@ internal fun SonicBloomNavGraph(
                 onSwipeQueueNext = viewModel::playNext,
                 onSwipeToggleFavorite = viewModel::toggleFavorite,
                 onBatchEditTags = onOpenBatchTagPool,
-                bottomOverlayPadding = bottomOverlayPadding
+                bottomOverlayPadding = bottomOverlayPadding,
+                onInspectSignalChain = onInspectSignalChain
             )
         }
 
@@ -362,7 +385,8 @@ internal fun SonicBloomNavGraph(
                 onSwipeQueueNext = viewModel::playNext,
                 onSwipeToggleFavorite = viewModel::toggleFavorite,
                 onBatchEditTags = onOpenBatchTagPool,
-                bottomOverlayPadding = bottomOverlayPadding
+                bottomOverlayPadding = bottomOverlayPadding,
+                onInspectSignalChain = onInspectSignalChain
             )
         }
 
@@ -405,7 +429,13 @@ internal fun SonicBloomNavGraph(
                 onOpenBatchTrackPicker = contextPlaylistId?.let { pid ->
                     { onOpenBatchPickerPlaylist(pid) }
                 },
-                onPlayTracks = viewModel::playTracks,
+                onPlayTracks = { list, idx ->
+                    if (contextPlaylistId != null) {
+                        viewModel.playTracksFromPlaylist(contextPlaylistId, list, idx)
+                    } else {
+                        viewModel.playTracks(list, idx)
+                    }
+                },
                 onToggleFavorite = viewModel::toggleFavorite,
                 onTrackMoreClick = onOpenTrackSheet,
                 selectedTrackIds = selectedTrackIds,
@@ -418,12 +448,35 @@ internal fun SonicBloomNavGraph(
                 onBatchRemoveFromPlaylist = viewModel::batchRemoveFromPlaylist,
                 onSwipeQueueNext = viewModel::playNext,
                 onSwipeToggleFavorite = viewModel::toggleFavorite,
+                themeOverridePresetName = contextPlaylistId?.let { pid ->
+                    libraryState.collectionThemeOverrides[
+                        com.example.data.model.collectionThemeKeyForPlaylist(pid)
+                    ]
+                },
+                availableThemePresets = com.example.data.model.ThemePresetBundle.builtInPresets + libraryState.customThemePresets,
+                onSelectThemeOverride = if (contextPlaylistId != null) {
+                    val key = com.example.data.model.collectionThemeKeyForPlaylist(contextPlaylistId);
+                    { presetName -> viewModel.setCollectionThemeOverride(key, presetName) }
+                } else {
+                    null
+                },
                 onRemoveTrackFromPlaylist = viewModel::removeTrackFromPlaylist,
                 onReorderPlaylistTracks = viewModel::reorderPlaylistTracks,
                 onExportM3u = if (tracks.isNotEmpty()) {
                     { launchers.launchM3uExport(title, tracks) }
                 } else null,
                 onBatchEditTags = onOpenBatchTagPool,
+                onDeduplicatePlaylist = contextPlaylistId?.let { pid ->
+                    { viewModel.deduplicatePlaylist(pid, tracks) }
+                },
+                onSmartSortPlaylist = contextPlaylistId?.let { pid ->
+                    { mode -> viewModel.smartSortPlaylist(pid, tracks, mode) }
+                },
+                playlistOverride = contextPlaylistId?.let { libraryState.playlistOverrides[it] },
+                onSavePlaylistOverride = contextPlaylistId?.let { pid ->
+                    { ov -> viewModel.setPlaylistOverride(pid, ov) }
+                },
+                onInspectSignalChain = onInspectSignalChain,
                 bottomOverlayPadding = bottomOverlayPadding
             )
         }
@@ -456,6 +509,7 @@ internal fun SonicBloomNavGraph(
                     { launchers.launchM3uExport(smart?.name ?: "Smart Mix", tracks) }
                 } else null,
                 onBatchEditTags = onOpenBatchTagPool,
+                onInspectSignalChain = onInspectSignalChain,
                 bottomOverlayPadding = bottomOverlayPadding
             )
         }

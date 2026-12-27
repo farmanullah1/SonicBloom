@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -37,6 +39,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import com.example.data.model.EqualizerBandUi
 import com.example.ui.util.formatFrequencyHz
@@ -79,12 +83,20 @@ internal fun EqualizerCurvePreview(
     }
     val activeBand = activeBandIndex?.let { idx -> sortedBands.find { it.index == idx } }
 
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val panelShape = RoundedCornerShape(18.dp)
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+        color = Color.Transparent,
+        shape = panelShape,
         modifier = modifier
             .fillMaxWidth()
+            .studioRecessedPanel(
+                shape = panelShape,
+                baseColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                isDark = isDark,
+                accentGlow = activeLineColor,
+                glowAlpha = if (isEnabled) 0.14f else 0.0f
+            )
             .testTag("eq_frequency_curve")
     ) {
         Column(
@@ -117,6 +129,22 @@ internal fun EqualizerCurvePreview(
                             maxLines = 1,
                             softWrap = false
                         )
+                    }
+                    if (!autoEqProfileName.isNullOrBlank() && isEnabled) {
+                        Surface(
+                            color = secondaryLineColor.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier.testTag("eq_curve_autoeq_badge")
+                        ) {
+                            Text(
+                                text = "AutoEq",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = secondaryLineColor,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
                 if (activeBand != null) {
@@ -168,10 +196,41 @@ internal fun EqualizerCurvePreview(
                     )
                 }
             } else {
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(112.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .height(104.dp)
+                            .width(26.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        horizontalAlignment = Alignment.End
+                    ) {
+                        Text(
+                            text = "+15",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "0",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "-15",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            maxLines = 1
+                        )
+                    }
+                    Canvas(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(112.dp)
                         .semantics {
                             contentDescription = if (isInteractiveDsp) {
                                 "Interactive 10-band equalizer response curve. Drag up or down at any frequency band to adjust gain."
@@ -327,6 +386,28 @@ internal fun EqualizerCurvePreview(
                             )
                         )
 
+                        // Multi-pass phosphor halo under EQ response curve
+                        if (isEnabled) {
+                            drawPath(
+                                path = linePath,
+                                color = activeLineColor.copy(alpha = 0.14f),
+                                style = Stroke(
+                                    width = 16f,
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round
+                                )
+                            )
+                            drawPath(
+                                path = linePath,
+                                color = activeLineColor.copy(alpha = 0.28f),
+                                style = Stroke(
+                                    width = 8f,
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round
+                                )
+                            )
+                        }
+
                         drawPath(
                             path = linePath,
                             color = activeLineColor,
@@ -342,20 +423,30 @@ internal fun EqualizerCurvePreview(
                             val isBoostedOrCut = isEnabled && abs(db) >= 0.4f
                             if (isActiveNode) {
                                 drawLine(
-                                    color = secondaryLineColor.copy(alpha = 0.5f),
+                                    color = secondaryLineColor.copy(alpha = 0.22f),
                                     start = Offset(pt.x, padV),
                                     end = Offset(pt.x, padV + plotH),
-                                    strokeWidth = 1.5f
+                                    strokeWidth = 7f
+                                )
+                                drawLine(
+                                    color = secondaryLineColor.copy(alpha = 0.72f),
+                                    start = Offset(pt.x, padV),
+                                    end = Offset(pt.x, padV + plotH),
+                                    strokeWidth = 1.6f
                                 )
                                 drawCircle(
-                                    color = secondaryLineColor.copy(alpha = 0.34f),
-                                    radius = 13f,
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(secondaryLineColor.copy(alpha = 0.48f), Color.Transparent),
+                                        center = pt,
+                                        radius = 20f
+                                    ),
+                                    radius = 20f,
                                     center = pt
                                 )
                             } else if (isBoostedOrCut) {
                                 drawCircle(
-                                    color = activeLineColor.copy(alpha = 0.28f),
-                                    radius = 8.5f,
+                                    color = activeLineColor.copy(alpha = 0.30f),
+                                    radius = 9.5f,
                                     center = pt
                                 )
                             }
@@ -367,9 +458,12 @@ internal fun EqualizerCurvePreview(
                         }
                     }
                 }
+                }
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 32.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     listOf("31 Hz", "125 Hz", "500 Hz", "2 kHz", "16 kHz").forEach { label ->

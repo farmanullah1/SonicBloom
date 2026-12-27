@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.LibraryMusic
@@ -37,16 +39,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.AudioTrack
+import com.example.ui.components.CategoryArtType
+import com.example.ui.components.CategoryArtwork
 import com.example.ui.components.FilterRecoveryChipsRow
 import com.example.ui.components.StudioEmptyState
 import com.example.ui.components.TrackArtwork
+import com.example.ui.components.liquidGlassSurface
 import com.example.ui.util.FolderTreeBuilder
 import com.example.ui.util.formatDurationMs
 import com.example.ui.viewmodel.LibraryUiState
@@ -101,6 +109,7 @@ internal fun BrowseAlbumsTab(
                 .padding(bottom = bottomOverlayPadding)
         )
     } else {
+        val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val columns = if (!useTwoPane && maxWidth >= 600.dp) 3 else 2
             LazyVerticalGrid(
@@ -111,22 +120,35 @@ internal fun BrowseAlbumsTab(
             ) {
                 items(libraryState.albums, key = { it.key }) { album ->
                     val isPaneSelected = (effectiveSelection as? BrowseSelection.Album)?.key == album.key
+                    val cardShape = RoundedCornerShape(22.dp)
                     Surface(
-                        color = if (isPaneSelected) {
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
-                        } else {
-                            MaterialTheme.colorScheme.surface
-                        },
+                        color = Color.Transparent,
                         contentColor = MaterialTheme.colorScheme.onSurface,
-                        shape = RoundedCornerShape(18.dp),
+                        shape = cardShape,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(
-                                1.dp,
-                                if (isPaneSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                                RoundedCornerShape(18.dp)
+                            .liquidGlassSurface(
+                                shape = cardShape,
+                                isDark = isDark,
+                                baseColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                accentColor = MaterialTheme.colorScheme.primary,
+                                surfaceAlpha = when {
+                                    isPaneSelected && isDark -> 0.84f
+                                    isPaneSelected -> 0.96f
+                                    isDark -> 0.72f
+                                    else -> 0.88f
+                                },
+                                accentRimAlpha = if (isPaneSelected) 0.34f else 0.08f
                             )
-                            .clip(RoundedCornerShape(18.dp))
+                            .then(
+                                if (isPaneSelected) {
+                                    Modifier.background(
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.24f else 0.32f),
+                                        cardShape
+                                    )
+                                } else Modifier
+                            )
+                            .clip(cardShape)
                             .clickable {
                                 if (useTwoPane) {
                                     onSelectPane(BrowseSelection.Album(album.key))
@@ -145,9 +167,33 @@ internal fun BrowseAlbumsTab(
                                 TrackArtwork(
                                     albumArtUri = album.albumArtUri,
                                     size = 220.dp,
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.fillMaxSize()
                                 )
+                                if (album.year > 0) {
+                                    Surface(
+                                        color = if (isDark) Color.Black.copy(alpha = 0.56f) else Color.White.copy(alpha = 0.84f),
+                                        contentColor = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        shape = CircleShape,
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(6.dp)
+                                            .border(
+                                                0.5.dp,
+                                                if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.08f),
+                                                CircleShape
+                                            )
+                                    ) {
+                                        Text(
+                                            text = album.year.toString(),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
                             }
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
@@ -158,12 +204,8 @@ internal fun BrowseAlbumsTab(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = if (album.year > 0) {
-                                    "${album.artist} • ${album.year} • ${album.trackCount}"
-                                } else {
-                                    "${album.artist} • ${album.trackCount} tracks"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
+                                text = "${album.artist} • ${album.trackCount} ${if (album.trackCount == 1) "track" else "tracks"}",
+                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -218,28 +260,42 @@ internal fun BrowseArtistsTab(
                 .padding(bottom = bottomOverlayPadding)
         )
     } else {
+        val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
         LazyColumn(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp + bottomOverlayPadding),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(libraryState.artists, key = { it.name }) { artist ->
                 val isPaneSelected = (effectiveSelection as? BrowseSelection.Artist)?.name == artist.name
+                val cardShape = RoundedCornerShape(20.dp)
                 Surface(
-                    color = if (isPaneSelected) {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
-                    } else {
-                        MaterialTheme.colorScheme.surface
-                    },
+                    color = Color.Transparent,
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = cardShape,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(
-                            1.dp,
-                            if (isPaneSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                            RoundedCornerShape(16.dp)
+                        .liquidGlassSurface(
+                            shape = cardShape,
+                            isDark = isDark,
+                            baseColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            accentColor = MaterialTheme.colorScheme.primary,
+                            surfaceAlpha = when {
+                                isPaneSelected && isDark -> 0.84f
+                                isPaneSelected -> 0.96f
+                                isDark -> 0.72f
+                                else -> 0.88f
+                            },
+                            accentRimAlpha = if (isPaneSelected) 0.34f else 0.08f
                         )
-                        .clip(RoundedCornerShape(16.dp))
+                        .then(
+                            if (isPaneSelected) {
+                                Modifier.background(
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.24f else 0.32f),
+                                    cardShape
+                                )
+                            } else Modifier
+                        )
+                        .clip(cardShape)
                         .clickable {
                             if (useTwoPane) {
                                 onSelectPane(BrowseSelection.Artist(artist.name))
@@ -253,8 +309,10 @@ internal fun BrowseArtistsTab(
                         modifier = Modifier.padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TrackArtwork(
-                            albumArtUri = artist.coverArtUri,
+                        CategoryArtwork(
+                            artUri = artist.coverArtUri,
+                            categoryType = CategoryArtType.ARTIST,
+                            name = artist.name,
                             size = 52.dp,
                             shape = CircleShape
                         )
@@ -268,11 +326,16 @@ internal fun BrowseArtistsTab(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${artist.albumCount} albums • ${artist.trackCount} tracks",
-                                style = MaterialTheme.typography.bodySmall,
+                                text = "${artist.albumCount} ${if (artist.albumCount == 1) "album" else "albums"} • ${artist.trackCount} ${if (artist.trackCount == 1) "track" else "tracks"}",
+                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                        )
                     }
                 }
             }
@@ -322,28 +385,42 @@ internal fun BrowseGenresTab(
                 .padding(bottom = bottomOverlayPadding)
         )
     } else {
+        val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
         LazyColumn(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp + bottomOverlayPadding),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(libraryState.genres, key = { it.name }) { genre ->
                 val isPaneSelected = (effectiveSelection as? BrowseSelection.Genre)?.name == genre.name
+                val cardShape = RoundedCornerShape(20.dp)
                 Surface(
-                    color = if (isPaneSelected) {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
-                    } else {
-                        MaterialTheme.colorScheme.surface
-                    },
+                    color = Color.Transparent,
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = cardShape,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(
-                            1.dp,
-                            if (isPaneSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                            RoundedCornerShape(16.dp)
+                        .liquidGlassSurface(
+                            shape = cardShape,
+                            isDark = isDark,
+                            baseColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            accentColor = MaterialTheme.colorScheme.primary,
+                            surfaceAlpha = when {
+                                isPaneSelected && isDark -> 0.84f
+                                isPaneSelected -> 0.96f
+                                isDark -> 0.72f
+                                else -> 0.88f
+                            },
+                            accentRimAlpha = if (isPaneSelected) 0.34f else 0.08f
                         )
-                        .clip(RoundedCornerShape(16.dp))
+                        .then(
+                            if (isPaneSelected) {
+                                Modifier.background(
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.24f else 0.32f),
+                                    cardShape
+                                )
+                            } else Modifier
+                        )
+                        .clip(cardShape)
                         .clickable {
                             if (useTwoPane) {
                                 onSelectPane(BrowseSelection.Genre(genre.name))
@@ -357,10 +434,12 @@ internal fun BrowseGenresTab(
                         modifier = Modifier.padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TrackArtwork(
-                            albumArtUri = genre.coverArtUri,
+                        CategoryArtwork(
+                            artUri = genre.coverArtUri,
+                            categoryType = CategoryArtType.GENRE,
+                            name = genre.name,
                             size = 48.dp,
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(14.dp)
                         )
                         Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -372,11 +451,16 @@ internal fun BrowseGenresTab(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${genre.trackCount} tracks • ${formatDurationMs(genre.totalDurationMs)}",
-                                style = MaterialTheme.typography.labelMedium,
+                                text = "${genre.trackCount} ${if (genre.trackCount == 1) "track" else "tracks"} • ${formatDurationMs(genre.totalDurationMs)}",
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                        )
                     }
                 }
             }

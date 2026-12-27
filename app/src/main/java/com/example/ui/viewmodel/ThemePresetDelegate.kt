@@ -10,10 +10,12 @@ import com.example.data.model.HomeCardDensity
 import com.example.data.model.LyricsAlignment
 import com.example.data.model.MiniPlayerStyle
 import com.example.data.model.MiniPlayerSwipeAction
+import com.example.data.model.NightScheduleConfig
 import com.example.data.model.SeekBarStyle
 import com.example.data.model.ThemePresetBundle
 import com.example.data.model.VisualizerStyle
 import com.example.ui.util.ThemePresetCodec
+import com.example.ui.util.ThemePresetSharer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -143,10 +145,42 @@ internal class ThemePresetDelegate(
         }
     }
 
+    fun setCustomAccentColors(primaryHex: String?, secondaryHex: String?) {
+        scope.launch { preferencesRepository.setCustomAccentColors(primaryHex, secondaryHex) }
+    }
+
+    fun setNightSchedule(config: NightScheduleConfig) {
+        scope.launch { preferencesRepository.setNightSchedule(config.sanitized()) }
+    }
+
+    fun setCollectionThemeOverride(collectionKey: String, presetName: String?) {
+        val previous = libraryState.value.collectionThemeOverrides[collectionKey]
+        scope.launch {
+            preferencesRepository.setCollectionThemeOverride(collectionKey, presetName)
+            val msg = if (presetName.isNullOrBlank()) {
+                "Restored global theme for this collection"
+            } else {
+                "Applied \"$presetName\" to this collection"
+            }
+            events.tryEmit(
+                UiEvent.ShowMessage(
+                    message = msg,
+                    actionLabel = if (previous != presetName) "Undo" else null,
+                    onAction = {
+                        scope.launch {
+                            preferencesRepository.setCollectionThemeOverride(collectionKey, previous)
+                        }
+                    }
+                )
+            )
+        }
+    }
+
     fun deleteCustomThemePreset(name: String) {
         val snapshot = libraryState.value.customThemePresets.firstOrNull {
             it.name.equals(name, ignoreCase = true)
         }
+        val previousOverrides = libraryState.value.collectionThemeOverrides
         scope.launch {
             preferencesRepository.deleteCustomThemePreset(name)
             events.tryEmit(
@@ -155,10 +189,37 @@ internal class ThemePresetDelegate(
                     actionLabel = if (snapshot != null) "Undo" else null,
                     onAction = snapshot?.let { saved ->
                         {
-                            scope.launch { preferencesRepository.saveCustomThemePreset(saved) }
+                            scope.launch {
+                                preferencesRepository.saveCustomThemePreset(saved)
+                                preferencesRepository.restoreCollectionThemeOverrides(previousOverrides)
+                            }
                         }
                     }
                 )
+            )
+        }
+    }
+
+    fun shareThemePresetJson(bundle: ThemePresetBundle) {
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                ThemePresetSharer.buildShareIntent(context, bundle)
+            }
+            result.fold(
+                onSuccess = { intent ->
+                    runCatching { context.startActivity(intent) }
+                        .onFailure {
+                            events.tryEmit(UiEvent.ShowMessage("No app available to share preset.", isError = true))
+                        }
+                },
+                onFailure = { err ->
+                    events.tryEmit(
+                        UiEvent.ShowMessage(
+                            err.message ?: "Could not prepare preset for sharing.",
+                            isError = true
+                        )
+                    )
+                }
             )
         }
     }

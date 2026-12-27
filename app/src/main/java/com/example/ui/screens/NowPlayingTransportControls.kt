@@ -62,6 +62,7 @@ import com.example.data.model.AudioTrack
 import com.example.data.model.CrossfadePreviewState
 import com.example.data.model.RepeatModeOption
 import com.example.data.model.SeekBarStyle
+import com.example.data.model.TrackBookmark
 import com.example.data.model.WaveformData
 import com.example.playback.PlaybackUiState
 import com.example.ui.components.InteractiveWaveformBar
@@ -107,7 +108,11 @@ internal fun NowPlayingTransportControls(
     crossfadePreview: CrossfadePreviewState? = null,
     seekBarStyle: SeekBarStyle = SeekBarStyle.WAVEFORM_BARS,
     seekBackSeconds: Int = 10,
-    seekForwardSeconds: Int = 10
+    seekForwardSeconds: Int = 10,
+    bookmarks: List<TrackBookmark> = emptyList(),
+    onSeekTo: (Long) -> Unit = {},
+    savedLoopCount: Int = 0,
+    onOpenSavedAbLoops: (() -> Unit)? = null
 ) {
     val haptics = LocalHapticFeedback.current
     val playInteractionSource = remember { MutableInteractionSource() }
@@ -151,6 +156,11 @@ internal fun NowPlayingTransportControls(
                 }
             }
 
+            val chapterFractions = remember(bookmarks, duration) {
+                if (duration <= 0L) emptyList()
+                else bookmarks.map { (it.positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f) }
+            }
+
             InteractiveWaveformBar(
                 progress = displayedFraction,
                 trackKey = track.id,
@@ -164,8 +174,22 @@ internal fun NowPlayingTransportControls(
                 onScrubEnd = onScrubEnd,
                 crossfadePreview = crossfadePreview,
                 crossfadeColor = secondaryColor,
-                seekBarStyle = seekBarStyle
+                seekBarStyle = seekBarStyle,
+                chapterFractions = chapterFractions,
+                chapterMarkerColor = MaterialTheme.colorScheme.tertiary
             )
+
+            if (bookmarks.isNotEmpty() && !isFullBleedStage) {
+                Spacer(modifier = Modifier.height(6.dp))
+                NowPlayingChapterStrip(
+                    bookmarks = bookmarks,
+                    positionMs = displayedPositionMs,
+                    accentColor = animatedAccent,
+                    outlineColor = outlineColor,
+                    onSeekTo = onSeekTo,
+                    onOpenBookmarks = onOpenBookmarks
+                )
+            }
 
             if (crossfadePreview != null && crossfadePreview.isActive) {
                 val secsRemaining = ((crossfadePreview.remainingMs + 999L) / 1000L).coerceAtLeast(1L)
@@ -258,6 +282,21 @@ internal fun NowPlayingTransportControls(
                                 imageVector = Icons.Filled.Close,
                                 contentDescription = "Clear A-B loop",
                                 tint = animatedAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    if (onOpenSavedAbLoops != null) {
+                        IconButton(
+                            onClick = onOpenSavedAbLoops,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("np_saved_ab_loops_button")
+                        ) {
+                            Icon(
+                                imageVector = androidx.compose.material.icons.Icons.Filled.Repeat,
+                                contentDescription = if (savedLoopCount > 0) "Saved A-B loops ($savedLoopCount)" else "Saved A-B loops",
+                                tint = if (savedLoopCount > 0) animatedAccent else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
                             )
                         }

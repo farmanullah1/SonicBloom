@@ -39,6 +39,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.SleepTimerState
+import com.example.ui.util.formatClockEta
 import com.example.ui.util.formatDurationMs
 
 @Composable
@@ -76,12 +77,24 @@ fun SleepTimerDialog(
                     } else {
                         "Active: ${formatDurationMs(sleepTimer.remainingMs)} remaining"
                     }
-                    Text(
-                        text = statusText,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.padding(bottom = 8.dp)
-                    )
+                    Column(
+                        modifier = Modifier.padding(bottom = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = statusText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                        if (!sleepTimer.stopAfterCurrentTrack) {
+                            Text(
+                                text = "Stops around ${formatClockEta(sleepTimer.remainingMs)}",
+                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("sleep_timer_eta_label")
+                            )
+                        }
+                    }
                 }
 
                 durations.forEach { minutes ->
@@ -224,7 +237,10 @@ fun PlaybackSpeedDialog(
     currentPitch: Float = 1.0f,
     skipSilenceEnabled: Boolean = false,
     onSelectPitch: (Float) -> Unit = {},
-    onToggleSkipSilence: (Boolean) -> Unit = {}
+    onToggleSkipSilence: (Boolean) -> Unit = {},
+    hasSavedTrackMemory: Boolean = false,
+    savedPreampDb: Float = 0f,
+    onResetTrackMemory: (() -> Unit)? = null
 ) {
     val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
     val safeSpeed = if (currentSpeed.isFinite()) currentSpeed.coerceIn(0.5f, 2.0f) else 1.0f
@@ -240,6 +256,43 @@ fun PlaybackSpeedDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                if (hasSavedTrackMemory) {
+                    androidx.compose.material3.Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("track_memory_saved_badge")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val preampNote = if (kotlin.math.abs(savedPreampDb) >= 0.05f) {
+                                String.format(java.util.Locale.US, " • Preamp %+.1f dB", savedPreampDb)
+                            } else ""
+                            Text(
+                                text = "Saved for this track$preampNote",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (onResetTrackMemory != null) {
+                                TextButton(
+                                    onClick = onResetTrackMemory,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("track_memory_reset_button")
+                                ) {
+                                    Text("Reset")
+                                }
+                            }
+                        }
+                    }
+                }
                 Text(
                     text = "Playback Speed",
                     style = MaterialTheme.typography.titleSmall,
@@ -333,6 +386,45 @@ fun PlaybackSpeedDialog(
                         onCheckedChange = onToggleSkipSilence,
                         modifier = Modifier.testTag("skip_silence_switch")
                     )
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+
+                Text(
+                    text = "Quick Mood Presets",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val moodPresets = listOf(
+                        Triple("natural", "Natural", 1.0f to 1.0f),
+                        Triple("slowed", "Slowed", 0.85f to 0.92f),
+                        Triple("nightcore", "Nightcore", 1.25f to 1.15f),
+                        Triple("podcast", "Podcast 1.5x", 1.5f to 1.0f)
+                    )
+                    moodPresets.forEach { (id, label, pair) ->
+                        val (presetSpeed, presetPitch) = pair
+                        val isMatch = kotlin.math.abs(safeSpeed - presetSpeed) < 0.03f &&
+                            kotlin.math.abs(safePitch - presetPitch) < 0.03f
+                        FilterChip(
+                            selected = isMatch,
+                            onClick = {
+                                onSelectSpeed(presetSpeed)
+                                onSelectPitch(presetPitch)
+                            },
+                            label = { Text(label, maxLines = 1, softWrap = false) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                            ),
+                            modifier = Modifier.testTag("speed_preset_$id")
+                        )
+                    }
                 }
             }
         },

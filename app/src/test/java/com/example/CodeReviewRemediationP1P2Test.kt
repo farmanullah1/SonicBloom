@@ -256,6 +256,7 @@ class CodeReviewRemediationP1P2Test {
         )
     }
 
+    @OptIn(coil.annotation.ExperimentalCoilApi::class)
     @Test
     fun application_imageLoaderConfiguresBoundedDiskCacheDirectory() {
         val app = context.applicationContext as? SonicBloomApplication
