@@ -3,6 +3,8 @@ package com.example.ui.components
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -288,8 +290,19 @@ fun SpinningVinylDiscStage(
         // Articulated S-shaped studio tonearm with counterweight, gimbal pivot, headshell, and stylus glow
         val tonearmAngle by animateFloatAsState(
             targetValue = if (isPlaying) 24f else 4f,
-            animationSpec = tween(if (reduceMotion) 0 else 420),
+            animationSpec = if (reduceMotion) {
+                snap()
+            } else if (isPlaying) {
+                spring(dampingRatio = 0.72f, stiffness = 220f)
+            } else {
+                tween(durationMillis = 360)
+            },
             label = "vinyl_tonearm"
+        )
+        val tonearmLift by animateFloatAsState(
+            targetValue = if (isPlaying) 0f else 1f,
+            animationSpec = if (reduceMotion) snap() else tween(durationMillis = 280),
+            label = "vinyl_tonearm_lift"
         )
         Canvas(modifier = Modifier.fillMaxSize()) {
             val pivot = Offset(size.width * 0.86f, size.height * 0.14f)
@@ -318,13 +331,13 @@ fun SpinningVinylDiscStage(
                 lineTo(headshellTip.x, headshellTip.y)
             }
 
-            // Grounded shadow beneath arm
+            // Grounded shadow beneath arm (spreads further when arm is lifted)
             val shadowPath = Path().apply {
-                addPath(armPath, offset = Offset(3f, 5f))
+                addPath(armPath, offset = Offset(3f + tonearmLift * 4f, 4f + tonearmLift * 6f))
             }
             drawPath(
                 path = shadowPath,
-                color = armShadow,
+                color = armShadow.copy(alpha = (0.44f - tonearmLift * 0.14f).coerceAtLeast(0.18f)),
                 style = Stroke(width = 7f, cap = StrokeCap.Round, join = StrokeJoin.Round)
             )
 

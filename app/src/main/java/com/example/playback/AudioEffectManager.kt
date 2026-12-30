@@ -23,13 +23,6 @@ class AudioEffectManager(
     private val stereoProcessor: StereoBalanceAudioProcessor? = null
 ) {
 
-    private var equalizer: Equalizer? = null
-    private var bassBoost: BassBoost? = null
-    private var loudnessEnhancer: LoudnessEnhancer? = null
-    private var currentSessionId: Int = 0
-    @Volatile
-    private var hardwareEffectsSuspended: Boolean = false
-
     private var normalizationEnabled: Boolean = false
     private var currentSuggestedGainDb: Float = 0f
     private var customPresetsMap: Map<String, CustomEqPreset> = emptyMap()
@@ -37,126 +30,24 @@ class AudioEffectManager(
 
     private val _state = MutableStateFlow(EqualizerState())
     val state: StateFlow<EqualizerState> = _state.asStateFlow()
+    private val dspBridge = AudioEffectDspBridge(stereoProcessor, _state)
+    private val hw = AudioEffectHardwareLifecycle(stereoProcessor, _state)
+
+    private val equalizer: Equalizer? get() = hw.equalizer
+    private val bassBoost: BassBoost? get() = hw.bassBoost
+    private val loudnessEnhancer: LoudnessEnhancer? get() = hw.loudnessEnhancer
+    private val hardwareEffectsSuspended: Boolean get() = hw.hardwareEffectsSuspended
 
     internal val isHardwareSuspended: Boolean
-        get() = hardwareEffectsSuspended
+        get() = hw.hardwareEffectsSuspended
 
-    val builtInPresetNames: List<String> = listOf(
-        "Flat",
-        "Bass Boost",
-        "Acoustic",
-        "Electronic",
-        "Vocal",
-        "Late Night"
-    )
+    val builtInPresetNames: List<String> = AudioEffectPresets.builtInNames
 
     val presetNames: List<String>
         get() = builtInPresetNames
 
-    fun attachToAudioSession(audioSessionId: Int) {
-        if (audioSessionId <= 0 || audioSessionId == currentSessionId) return
-        releaseEffects()
-        currentSessionId = audioSessionId
-
-        val eqActive = _state.value.isEnabled && !hardwareEffectsSuspended
-        val eqResult = runCatching {
-            Equalizer(0, audioSessionId).apply {
-                enabled = eqActive
-            }
-        }
-        val eq = eqResult.getOrNull()
-        val bb = runCatching {
-            BassBoost(0, audioSessionId).apply {
-                enabled = eqActive
-                if (strengthSupported) {
-                    setStrength(_state.value.bassBoostStrength.toShort())
-                }
-            }
-        }.getOrNull()
-
-        val enhancer = runCatching {
-            LoudnessEnhancer(audioSessionId).apply {
-                enabled = normalizationEnabled && !hardwareEffectsSuspended
-                if (normalizationEnabled) {
-                    val safeGainDb = currentSuggestedGainDb.takeIf { it.isFinite() }?.coerceIn(-6.0f, 8.0f) ?: 0f
-                    setTargetGain((safeGainDb * 100f).roundToInt())
-                }
-            }
-        }.getOrNull()
-
-        equalizer = eq
-        bassBoost = bb
-        loudnessEnhancer = enhancer
-
-        val (minMb, maxMb) = sanitizeBandRange(eq?.let { runCatching { it.bandLevelRange }.getOrNull() })
-        val count = eq?.let { runCatching { it.numberOfBands.toInt() }.getOrNull() }?.coerceAtLeast(0) ?: 0
-        val previousState = _state.value
-        val isManualOrDevicePreset = previousState.activePreset == "Custom" ||
-            previousState.activePreset.startsWith("Device:")
-        val hasCustomDsp = previousState.dspBands.any { it.levelMb != 0 }
-        val preserveDsp = isManualOrDevicePreset || hasCustomDsp
-
-        val bands = if (eq != null && count > 0) {
-            if (isManualOrDevicePreset && previousState.bands.isNotEmpty()) {
-                (0 until count).map { idx ->
-                    val band = idx.toShort()
-                    val preservedLevel = previousState.bands.getOrNull(idx)?.levelMb?.coerceIn(minMb, maxMb)
-                        ?: runCatching { eq.getBandLevel(band).toInt() }.getOrDefault(0).coerceIn(minMb, maxMb)
-                    runCatching { eq.setBandLevel(band, preservedLevel.toShort()) }
-                    EqualizerBandUi(
-                        index = idx,
-                        centerFreqHz = runCatching { eq.getCenterFreq(band) / 1000 }.getOrDefault(0),
-                        levelMb = preservedLevel
-                    )
-                }
-            } else {
-                (0 until count).map { idx ->
-                    val band = idx.toShort()
-                    EqualizerBandUi(
-                        index = idx,
-                        centerFreqHz = runCatching { eq.getCenterFreq(band) / 1000 }.getOrDefault(0),
-                        levelMb = runCatching { eq.getBandLevel(band).toInt() }.getOrDefault(0).coerceIn(minMb, maxMb)
-                    )
-                }
-            }
-        } else {
-            emptyList()
-        }
-
-        val eqError = eqResult.exceptionOrNull()
-        if (eqError != null) {
-            AppErrorLogger.logNonFatal(
-                component = "AudioEffectManager",
-                message = "Failed to attach hardware equalizer to session; using DSP equalizer fallback.",
-                throwable = eqError,
-                severity = ErrorSeverity.WARNING,
-                contextSummary = "AudioSession=$audioSessionId"
-            )
-        }
-
-        _state.value = previousState.copy(
-            isAvailable = count > 0,
-            minLevelMb = minMb,
-            maxLevelMb = maxMb,
-            bands = bands,
-            virtualizerAvailable = stereoProcessor != null,
-            normalizationAvailable = enhancer != null,
-            statusMessage = eqError?.let {
-                it.localizedMessage ?: "Hardware equalizer is unavailable on this audio output."
-            }
-        )
-        stereoProcessor?.setDspEqEnabled(previousState.isEnabled)
-        stereoProcessor?.setSpatialWidenerStrength(previousState.virtualizerStrength)
-        if (preserveDsp) {
-            stereoProcessor?.setDspBandLevelsMb(previousState.dspBands.map { it.levelMb })
-            stereoProcessor?.setStereoWidth(previousState.stereoWidth)
-            if (eq != null && !isManualOrDevicePreset) {
-                applyHardwarePresetOnly(eq, previousState.activePreset)
-            }
-        } else {
-            applyPreset(previousState.activePreset)
-        }
-    }
+    fun attachToAudioSession(audioSessionId: Int) =
+        hw.attachToAudioSession(audioSessionId, normalizationEnabled, currentSuggestedGainDb, ::applyPreset)
 
     fun updateCustomPresets(presets: List<CustomEqPreset>) {
         val wasEmpty = customPresetsMap.isEmpty()
@@ -359,19 +250,26 @@ class AudioEffectManager(
         setDspBandLevels(List(STUDIO_10_BAND_FREQS_HZ.size) { 0 }, presetName = "Flat")
     }
 
-    fun setStereoWidth(width: Float) {
-        val clamped = width.takeIf { it.isFinite() }?.coerceIn(0.0f, 2.0f) ?: 1.0f
-        stereoProcessor?.setStereoWidth(clamped)
-        _state.value = _state.value.copy(stereoWidth = clamped)
-    }
-
-    fun setCrossfeed(enabled: Boolean, strength: Float) {
-        stereoProcessor?.setCrossfeed(enabled, strength)
-    }
-
-    fun setNightCompressorEnabled(enabled: Boolean) {
-        stereoProcessor?.setNightCompressorEnabled(enabled)
-    }
+    fun setStereoWidth(width: Float) = dspBridge.setStereoWidth(width)
+    fun setCrossfeed(enabled: Boolean, strength: Float) = dspBridge.setCrossfeed(enabled, strength)
+    fun setNightCompressorEnabled(enabled: Boolean) = dspBridge.setNightCompressorEnabled(enabled)
+    fun setTubeWarmth(strength: Float) = dspBridge.setTubeWarmth(strength)
+    fun setRoomAmbience(strength: Float) = dspBridge.setRoomAmbience(strength)
+    fun setCompareBypassActive(bypass: Boolean) = dspBridge.setCompareBypassActive(bypass)
+    fun isCompareBypassActive(): Boolean = dspBridge.isCompareBypassActive()
+    fun setLoudnessMatchedEqAb(enabled: Boolean) = dspBridge.setLoudnessMatchedEqAb(enabled)
+    fun isLoudnessMatchedEqAb(): Boolean = dspBridge.isLoudnessMatchedEqAb()
+    fun getAbLoudnessMatchDb(): Float = dspBridge.getAbLoudnessMatchDb()
+    fun setSubBassMonoCutoffHz(cutoffHz: Int) = dspBridge.setSubBassMonoCutoffHz(cutoffHz)
+    fun setTiltEqDb(db: Float) = dspBridge.setTiltEqDb(db)
+    fun getTiltEqDb(): Float = dspBridge.getTiltEqDb()
+    fun setVolumeCapDb(db: Float) = dspBridge.setVolumeCapDb(db)
+    fun getVolumeCapDb(): Float = dspBridge.getVolumeCapDb()
+    fun isVolumeGuardActive(): Boolean = dspBridge.isVolumeGuardActive()
+    fun setStereoSwapChannels(enabled: Boolean) = dspBridge.setStereoSwapChannels(enabled)
+    fun isStereoSwapChannels(): Boolean = dspBridge.isStereoSwapChannels()
+    fun setPhaseInvertEnabled(enabled: Boolean) = dspBridge.setPhaseInvertEnabled(enabled)
+    fun isPhaseInvertEnabled(): Boolean = dspBridge.isPhaseInvertEnabled()
 
     fun setActiveOutputRoute(
         route: AudioOutputRoute,
@@ -415,31 +313,7 @@ class AudioEffectManager(
         dspLevelsMb: List<Int>,
         route: AudioOutputRoute,
         label: String
-    ) {
-        val eq = equalizer
-        val currentBands = _state.value.bands
-        if (eq != null && currentBands.isNotEmpty()) {
-            val minMb = _state.value.minLevelMb
-            val maxMb = _state.value.maxLevelMb
-            val updatedBands = currentBands.mapIndexed { idx, band ->
-                val targetLevel = dspLevelsMb.getOrElse(idx * 2) {
-                    dspLevelsMb.getOrElse(idx) { 0 }
-                }.coerceIn(minMb, maxMb)
-                runCatching { eq.setBandLevel(idx.toShort(), targetLevel.toShort()) }
-                band.copy(levelMb = targetLevel)
-            }
-            _state.value = _state.value.copy(
-                bands = updatedBands,
-                activeOutputRoute = route,
-                activePreset = label
-            )
-        } else {
-            _state.value = _state.value.copy(
-                activeOutputRoute = route,
-                activePreset = label
-            )
-        }
-    }
+    ) = hw.applyHardwareLevelsFromDsp(dspLevelsMb, route, label)
 
     fun applyPreset(presetName: String) {
         val custom = customPresetsMap[presetName]
@@ -458,10 +332,7 @@ class AudioEffectManager(
                     runCatching { eq.setBandLevel(idx.toShort(), level.toShort()) }
                     band.copy(levelMb = level)
                 }
-                _state.value = _state.value.copy(
-                    bands = updatedBands,
-                    activePreset = presetName
-                )
+                _state.value = _state.value.copy(bands = updatedBands, activePreset = presetName)
             } else {
                 _state.value = _state.value.copy(activePreset = presetName)
             }
@@ -470,126 +341,25 @@ class AudioEffectManager(
             return
         }
 
-        val dspPresetMb = when (presetName) {
-            "Bass Boost" -> listOf(750, 600, 400, 150, 0, 0, 50, 100, 150, 200)
-            "Acoustic" -> listOf(250, 200, 100, 150, 200, 250, 350, 450, 350, 250)
-            "Electronic" -> listOf(650, 500, 250, -100, -150, 100, 300, 450, 600, 650)
-            "Vocal" -> listOf(-300, -200, 50, 250, 500, 550, 450, 250, 100, -100)
-            "Late Night" -> listOf(-350, -200, 100, 250, 300, 250, 150, 50, -150, -300)
-            else -> List(STUDIO_10_BAND_FREQS_HZ.size) { 0 }
-        }
+        val dspPresetMb = AudioEffectPresets.dspLevelsMbForPreset(presetName)
         setDspBandLevels(dspPresetMb, presetName)
 
         if (eq == null || currentBands.isEmpty()) {
             _state.value = _state.value.copy(activePreset = presetName)
             return
         }
-        applyHardwarePresetOnly(eq, presetName)
+        hw.applyHardwarePresetOnly(eq, presetName)
     }
 
-    private fun applyHardwarePresetOnly(eq: Equalizer, presetName: String) {
-        val currentBands = _state.value.bands
-        if (currentBands.isEmpty()) {
-            _state.value = _state.value.copy(activePreset = presetName)
-            return
-        }
-        val minMb = _state.value.minLevelMb
-        val maxMb = _state.value.maxLevelMb
-        val targetNorms: List<Float> = when (presetName) {
-            "Bass Boost" -> listOf(0.75f, 0.45f, 0.05f, 0.1f, 0.2f)
-            "Acoustic" -> listOf(0.25f, 0.1f, 0.2f, 0.45f, 0.35f)
-            "Electronic" -> listOf(0.65f, 0.25f, -0.15f, 0.35f, 0.6f)
-            "Vocal" -> listOf(-0.25f, 0.1f, 0.55f, 0.45f, 0.15f)
-            "Late Night" -> listOf(-0.35f, 0.15f, 0.3f, 0.2f, -0.25f)
-            else -> List(currentBands.size) { 0f }
-        }
+    fun suspendHardwareEffectsForCrossfade() = hw.suspendHardwareEffectsForCrossfade()
 
-        val updatedBands = currentBands.mapIndexed { idx, band ->
-            val norm = targetNorms.getOrElse(idx) { 0f }.takeIf { it.isFinite() } ?: 0f
-            val level = if (norm >= 0f) {
-                (norm * maxMb).roundToInt()
-            } else {
-                (-norm * minMb).roundToInt()
-            }.coerceIn(minMb, maxMb)
+    fun resumeHardwareEffectsAfterCrossfade(audioSessionId: Int) =
+        hw.resumeHardwareEffectsAfterCrossfade(audioSessionId, normalizationEnabled, ::attachToAudioSession)
 
-            runCatching { eq.setBandLevel(idx.toShort(), level.toShort()) }
-            band.copy(levelMb = level)
-        }
-
-        _state.value = _state.value.copy(
-            bands = updatedBands,
-            activePreset = presetName
-        )
-    }
-
-    fun suspendHardwareEffectsForCrossfade() {
-        hardwareEffectsSuspended = true
-        runCatching { equalizer?.enabled = false }
-        runCatching { bassBoost?.enabled = false }
-        runCatching { loudnessEnhancer?.enabled = false }
-    }
-
-    fun resumeHardwareEffectsAfterCrossfade(audioSessionId: Int) {
-        hardwareEffectsSuspended = false
-        if (audioSessionId > 0 && audioSessionId != currentSessionId) {
-            attachToAudioSession(audioSessionId)
-            return
-        }
-        val eqEnabled = _state.value.isEnabled
-        runCatching { equalizer?.enabled = eqEnabled }.onFailure { err ->
-            AppErrorLogger.logNonFatal(
-                component = "AudioEffectManager",
-                message = "Hardware equalizer resume failed after route/crossfade transition; detaching effect.",
-                throwable = err,
-                severity = ErrorSeverity.WARNING
-            )
-            runCatching { equalizer?.release() }
-            equalizer = null
-            _state.value = _state.value.copy(isAvailable = false)
-        }
-        runCatching { bassBoost?.enabled = eqEnabled }.onFailure { err ->
-            AppErrorLogger.logNonFatal(
-                component = "AudioEffectManager",
-                message = "BassBoost resume failed after route/crossfade transition; detaching effect.",
-                throwable = err,
-                severity = ErrorSeverity.WARNING
-            )
-            runCatching { bassBoost?.release() }
-            bassBoost = null
-        }
-        runCatching { loudnessEnhancer?.enabled = normalizationEnabled }.onFailure { err ->
-            AppErrorLogger.logNonFatal(
-                component = "AudioEffectManager",
-                message = "LoudnessEnhancer resume failed after route/crossfade transition; detaching effect.",
-                throwable = err,
-                severity = ErrorSeverity.WARNING
-            )
-            runCatching { loudnessEnhancer?.release() }
-            loudnessEnhancer = null
-            _state.value = _state.value.copy(normalizationAvailable = false)
-        }
-    }
-
-    fun releaseEffects() {
-        runCatching { equalizer?.release() }
-        runCatching { bassBoost?.release() }
-        runCatching { loudnessEnhancer?.release() }
-        equalizer = null
-        bassBoost = null
-        loudnessEnhancer = null
-        currentSessionId = 0
-    }
+    fun releaseEffects() = hw.releaseEffects()
 
     companion object {
-        internal fun sanitizeBandRange(rawRange: ShortArray?): Pair<Int, Int> {
-            if (rawRange == null || rawRange.size < 2) return -1500 to 1500
-            val rawMin = rawRange[0].toInt()
-            val rawMax = rawRange[1].toInt()
-            return if (rawMin < rawMax) {
-                rawMin to rawMax
-            } else {
-                -1500 to 1500
-            }
-        }
+        internal fun sanitizeBandRange(rawRange: ShortArray?): Pair<Int, Int> =
+            AudioEffectPresets.sanitizeBandRange(rawRange)
     }
 }

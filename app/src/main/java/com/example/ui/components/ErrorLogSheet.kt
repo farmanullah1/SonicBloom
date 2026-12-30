@@ -129,206 +129,26 @@ fun ErrorLogSheet(
                 .testTag("error_log_sheet"),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.BugReport,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Column {
-                        Text(
-                            text = stringResource(R.string.error_log_title),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Shield,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = "$allLogsCount total • Offline • Max 500 / 30 days • Redacted on export",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-                Surface(
-                    color = if (unresolvedCount > 0) {
-                        MaterialTheme.colorScheme.errorContainer
-                    } else {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    },
-                    shape = RoundedCornerShape(999.dp)
-                ) {
-                    Text(
-                        text = if (unresolvedCount > 0) "$unresolvedCount open" else "All Clear",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (unresolvedCount > 0) {
-                            MaterialTheme.colorScheme.onErrorContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSecondaryContainer
-                        },
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
-            }
-
-            OutlinedTextField(
-                value = filter.query,
-                onValueChange = onQueryChange,
-                singleLine = true,
-                placeholder = { Text(stringResource(R.string.error_log_search_hint)) },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (filter.query.isNotEmpty()) {
-                        IconButton(
-                            onClick = { onQueryChange("") },
-                            modifier = Modifier.minimumInteractiveComponentSize()
-                        ) {
-                            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.action_clear_filters))
-                        }
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("error_log_search_input")
+            ErrorLogHeaderAndFilters(
+                allLogsCount = allLogsCount,
+                unresolvedCount = unresolvedCount,
+                filter = filter,
+                onQueryChange = onQueryChange,
+                onToggleSeverity = onToggleSeverity,
+                onToggleStatus = onToggleStatus,
+                onToggleCause = onToggleCause,
+                onClearFilters = onClearFilters
             )
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ErrorSeverity.entries.forEach { sev ->
-                        FilterChip(
-                            selected = filter.severity == sev,
-                            onClick = { onToggleSeverity(sev) },
-                            label = { Text(sev.displayName) },
-                            modifier = Modifier.testTag("error_filter_severity_${sev.name}")
-                        )
-                    }
-                    ErrorStatus.entries.forEach { status ->
-                        FilterChip(
-                            selected = filter.status == status,
-                            onClick = { onToggleStatus(status) },
-                            label = { Text(status.displayName) },
-                            modifier = Modifier.testTag("error_filter_status_${status.name}")
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ErrorCause.entries.forEach { cause ->
-                        FilterChip(
-                            selected = filter.likelyCause == cause,
-                            onClick = { onToggleCause(cause) },
-                            label = { Text(cause.displayName) },
-                            modifier = Modifier.testTag("error_filter_cause_${cause.name}")
-                        )
-                    }
-                    if (filter.hasActiveFilters) {
-                        TextButton(
-                            onClick = onClearFilters,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("error_filter_clear_button")
-                        ) {
-                            Text(stringResource(R.string.action_clear_filters))
-                        }
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = { pendingFormatPrompt = PendingTransferMode.SHARE to filteredLogs },
-                    enabled = filteredLogs.isNotEmpty(),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("error_log_share_button")
-                ) {
-                    Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.error_log_share))
-                }
-                OutlinedButton(
-                    onClick = { pendingFormatPrompt = PendingTransferMode.SAVE to filteredLogs },
-                    enabled = filteredLogs.isNotEmpty(),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("error_log_export_button")
-                ) {
-                    Icon(Icons.Filled.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.error_log_export))
-                }
-                OutlinedButton(
-                    onClick = { onCopyLogs(filteredLogs) },
-                    enabled = filteredLogs.isNotEmpty(),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("error_log_copy_button")
-                ) {
-                    Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.error_log_copy))
-                }
-                TextButton(
-                    onClick = onClearResolved,
-                    enabled = allLogsCount > 0,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("error_log_clear_resolved_button")
-                ) {
-                    Text(stringResource(R.string.error_log_clear_resolved))
-                }
-                TextButton(
-                    onClick = { showClearAllDialog = true },
-                    enabled = allLogsCount > 0,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("error_log_clear_all_button")
-                ) {
-                    Icon(
-                        Icons.Filled.DeleteSweep,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = stringResource(R.string.error_log_clear_all),
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-            }
+            ErrorLogTransferBar(
+                allLogsCount = allLogsCount,
+                hasFilteredLogs = filteredLogs.isNotEmpty(),
+                onShare = { pendingFormatPrompt = PendingTransferMode.SHARE to filteredLogs },
+                onExport = { pendingFormatPrompt = PendingTransferMode.SAVE to filteredLogs },
+                onCopy = { onCopyLogs(filteredLogs) },
+                onClearResolved = onClearResolved,
+                onClearAll = { showClearAllDialog = true }
+            )
 
             if (filteredLogs.isEmpty()) {
                 Surface(
@@ -482,109 +302,6 @@ fun ErrorLogSheet(
                 }
             }
         )
-    }
-}
-
-@Composable
-private fun ErrorLogItemCard(
-    entry: ErrorLogEntry,
-    onClick: () -> Unit,
-    onCycleStatus: (ErrorStatus) -> Unit
-) {
-    val (sevContainer, sevOnContainer) = severityBadgeColors(entry.severity)
-    val nextStatus = when (entry.status) {
-        ErrorStatus.NEW -> ErrorStatus.OPEN
-        ErrorStatus.OPEN -> ErrorStatus.RESOLVED
-        ErrorStatus.RESOLVED -> ErrorStatus.IGNORED
-        ErrorStatus.IGNORED -> ErrorStatus.NEW
-    }
-
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .testTag("error_log_card_${entry.id}")
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    LogPill(entry.severity.displayName, sevContainer, sevOnContainer)
-                    LogPill(
-                        entry.likelyCause.displayName,
-                        MaterialTheme.colorScheme.secondaryContainer,
-                        MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .clickable { onCycleStatus(nextStatus) }
-                        .testTag("error_log_status_pill_${entry.id}"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        shape = RoundedCornerShape(999.dp)
-                    ) {
-                        Text(
-                            text = entry.status.displayName,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
-                    }
-                }
-            }
-
-            Text(
-                text = "${entry.component} • ${entry.errorType}",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Text(
-                text = entry.message,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = formatLocalTimestamp(entry.timestampMs),
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = "${entry.stepsToReproduce.size} step(s)",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
     }
 }
 

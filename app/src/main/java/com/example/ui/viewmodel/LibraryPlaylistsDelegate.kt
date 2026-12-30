@@ -103,6 +103,54 @@ internal class LibraryPlaylistsDelegate(
         }
     }
 
+    fun clonePlaylist(playlistId: Long, onOpenPlaylist: ((Long) -> Unit)? = null) {
+        val source = libraryStateProvider().playlists.find { it.id == playlistId } ?: return
+        scope.launch {
+            val existingNames = libraryStateProvider().playlists.map { it.name }
+            val cloneName = computeClonedPlaylistName(source.name, existingNames)
+            runCatching {
+                val trackSnapshot = libraryRepository.getPlaylistTracksSnapshot(playlistId)
+                    .sortedBy { it.position }
+                    .map { it.trackId }
+                val newId = libraryRepository.createPlaylist(cloneName)
+                if (trackSnapshot.isNotEmpty()) {
+                    libraryRepository.addTracksToPlaylist(newId, trackSnapshot)
+                }
+                newId
+            }.onSuccess { newId ->
+                emitEvent(
+                    UiEvent.ShowMessage(
+                        message = "Cloned \"$cloneName\".",
+                        actionLabel = if (onOpenPlaylist != null) "Open" else null,
+                        onAction = onOpenPlaylist?.let { cb -> { cb(newId) } }
+                    )
+                )
+            }.onFailure { err ->
+                emitEvent(
+                    UiEvent.ShowMessage(
+                        err.localizedMessage ?: "Could not clone playlist.",
+                        isError = true
+                    )
+                )
+            }
+        }
+    }
+
+    companion object {
+        fun computeClonedPlaylistName(sourceName: String, existingNames: Collection<String>): String {
+            val base = sourceName.trim().ifBlank { "Playlist" }
+            val taken = existingNames.map { it.trim().lowercase() }.toSet()
+            val firstCandidate = "$base (Copy)"
+            if (firstCandidate.lowercase() !in taken) return firstCandidate
+            var index = 2
+            while (true) {
+                val candidate = "$base (Copy $index)"
+                if (candidate.lowercase() !in taken) return candidate
+                index++
+            }
+        }
+    }
+
     fun addTrackToPlaylist(playlistId: Long, trackId: String) {
         scope.launch {
             runCatching { libraryRepository.addTrackToPlaylist(playlistId, trackId) }

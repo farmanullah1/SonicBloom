@@ -3,7 +3,9 @@ package com.example.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.example.data.model.AudioTrack
@@ -16,29 +18,16 @@ import com.example.data.model.GlobalSearchResults
 import com.example.data.model.withAnnotation
 import com.example.playback.PlaybackHeaderState
 import com.example.ui.components.AddToPlaylistDialog
+import com.example.ui.components.BackupPreviewDialog
 import com.example.ui.components.BatchTagEditorDialog
-import com.example.ui.components.DuplicateTracksSheet
-import com.example.ui.components.EqualizerBottomSheet
-import com.example.ui.components.ErrorLogSheet
-import com.example.ui.components.GlobalSearchSheet
-import com.example.ui.components.HomeCustomizeDialog
-import com.example.ui.components.ListeningInsightsSheet
-import com.example.ui.components.LyricsSyncStudioSheet
 import com.example.ui.components.MultiTrackPickerDialog
-import com.example.ui.components.PlaybackSpeedDialog
-import com.example.ui.components.QueueBottomSheet
-import com.example.ui.components.SleepTimerDialog
-import com.example.ui.components.SmartPlaylistBuilderSheet
+import com.example.ui.components.QuickTrackPeekSheet
 import com.example.ui.components.StudioSettingsSheet
-import com.example.ui.components.TrackBookmarksSheet
 import com.example.ui.components.TrackDetailsDialog
 import com.example.ui.components.TrackOptionsBottomSheet
 import com.example.ui.navigation.AlbumDetailRoute
 import com.example.ui.navigation.ArtistDetailRoute
-import com.example.ui.navigation.GenreDetailRoute
-import com.example.ui.navigation.PlaylistDetailRoute
-import com.example.ui.util.LyricsSyncCodec
-import com.example.ui.util.SyncStudioLine
+import com.example.ui.navigation.FolderDetailRoute
 import com.example.ui.viewmodel.LibraryUiState
 import com.example.ui.viewmodel.SonicBloomViewModel
 
@@ -127,8 +116,19 @@ internal fun SonicBloomModalHost(
     showLibraryHealthSheet: Boolean = false,
     onOpenLibraryHealth: () -> Unit = {},
     onDismissLibraryHealth: () -> Unit = {},
-    onLaunchEqPresetJsonImport: () -> Unit = {}
+    onLaunchEqPresetJsonImport: () -> Unit = {},
+    onInspectSignalChain: ((AudioTrack) -> Unit)? = null
 ) {
+    var showBatchReplayGain by remember { mutableStateOf(false) }
+    var peekTrack by remember { mutableStateOf<AudioTrack?>(null) }
+    val backupPreviewState by viewModel.backupPreviewState.collectAsStateWithLifecycle()
+
+    BackupPreviewDialog(
+        state = backupPreviewState,
+        onConfirmRestore = viewModel::confirmPendingBackupRestore,
+        onDismiss = viewModel::dismissBackupPreview
+    )
+
     sheetTrack?.let { track ->
         TrackOptionsBottomSheet(
             track = track,
@@ -141,7 +141,34 @@ internal fun SonicBloomModalHost(
             onShowDetails = { onShowDetailsForTrack(track) },
             onRemoveFromPlaylist = sheetPlaylistId?.let { pid ->
                 { viewModel.removeTrackFromPlaylist(pid, track.id) }
-            }
+            },
+            onQuickPeek = { peekTrack = track }
+        )
+    }
+
+    peekTrack?.let { track ->
+        val trackAnnotations by viewModel.trackAnnotations.collectAsStateWithLifecycle()
+        val baseTrack = libraryState.allTracks.find { it.id == track.id } ?: track
+        val latestTrack = baseTrack.withAnnotation(trackAnnotations[baseTrack.id])
+        QuickTrackPeekSheet(
+            track = latestTrack,
+            onDismiss = { peekTrack = null },
+            onGoToAlbum = {
+                navController.navigate(AlbumDetailRoute("${latestTrack.album}||${latestTrack.artist}"))
+            },
+            onGoToArtist = {
+                navController.navigate(ArtistDetailRoute(latestTrack.artist))
+            },
+            onOpenFolder = {
+                navController.navigate(
+                    FolderDetailRoute(
+                        folderName = latestTrack.folderName,
+                        relativePath = latestTrack.relativeFolderPath
+                    )
+                )
+            },
+            onPlayNext = { viewModel.playNext(latestTrack) },
+            onOpenSignalChain = onInspectSignalChain?.let { cb -> { cb(latestTrack) } }
         )
     }
 
@@ -347,143 +374,37 @@ internal fun SonicBloomModalHost(
             onCollectionThemeOverridesChange = viewModel::setCollectionThemeOverridesEnabled,
             onPerTrackAudioMemoryChange = viewModel::setPerTrackAudioMemoryEnabled,
             onOpenMissingCovers = onOpenMissingCovers,
-            onOpenLibraryHealth = onOpenLibraryHealth
+            onOpenLibraryHealth = onOpenLibraryHealth,
+            onSelectCrossfadeCurve = viewModel::setCrossfadeCurvePreset,
+            onFadeOnPauseChange = viewModel::setFadeOnPauseEnabled,
+            onSilenceAwareTransitionsChange = viewModel::setSilenceAwareTransitionsEnabled,
+            onOpenBatchReplayGain = { showBatchReplayGain = true }
         )
     }
 
-    if (showErrorLogSheet) {
-        val allErrorLogs by viewModel.errorLogs.collectAsStateWithLifecycle()
-        val filteredErrorLogs by viewModel.filteredErrorLogs.collectAsStateWithLifecycle()
-        val errorLogFilter by viewModel.errorLogFilter.collectAsStateWithLifecycle()
-        val unresolvedErrorCount by viewModel.unresolvedErrorCount.collectAsStateWithLifecycle()
-        ErrorLogSheet(
-            allLogsCount = allErrorLogs.size,
-            filteredLogs = filteredErrorLogs,
-            unresolvedCount = unresolvedErrorCount,
-            filter = errorLogFilter,
-            onQueryChange = viewModel::updateErrorLogSearchQuery,
-            onToggleSeverity = viewModel::setErrorLogSeverityFilter,
-            onToggleStatus = viewModel::setErrorLogStatusFilter,
-            onToggleCause = viewModel::setErrorLogCauseFilter,
-            onClearFilters = viewModel::clearErrorLogFilters,
-            onUpdateStatus = viewModel::updateErrorLogStatus,
-            onDeleteEntry = viewModel::deleteErrorLog,
-            onClearResolved = viewModel::clearResolvedErrorLogs,
-            onClearAll = viewModel::clearAllErrorLogs,
-            onShareLogs = onShareErrorLogs,
-            onExportLogs = onExportErrorLogs,
-            onCopyLogs = onCopyErrorLogs,
-            onDismiss = onDismissErrorLog
-        )
-    }
-
-    if (showEqualizer) {
-        val liveAudioMeter by viewModel.liveAudioMeter.collectAsStateWithLifecycle()
-        EqualizerBottomSheet(
-            equalizerState = equalizerState,
-            presets = viewModel.builtInEqualizerPresets,
-            onDismiss = onDismissEqualizer,
-            onToggleEnabled = viewModel::setEqEnabled,
-            onSelectPreset = viewModel::applyEqPreset,
-            onBandLevelChange = viewModel::setEqBandLevel,
-            onBassBoostChange = viewModel::setBassBoost,
-            onVirtualizerChange = viewModel::setVirtualizerStrength,
-            stereoBalance = playbackHeaderState.stereoBalance,
-            onStereoBalanceChange = viewModel::setStereoBalance,
-            preampGainDb = playbackHeaderState.preampGainDb,
-            onPreampGainChange = viewModel::setPreampGainDb,
-            monoDownmixEnabled = playbackHeaderState.monoDownmixEnabled,
-            onMonoDownmixChange = viewModel::setMonoDownmixEnabled,
-            onSaveCustomPreset = viewModel::saveCustomEqPreset,
-            onDeleteCustomPreset = viewModel::deleteCustomEqPreset,
-            onDspBandLevelChange = viewModel::setDspBandLevel,
-            onResetDspBands = viewModel::resetDspBands,
-            onStereoWidthChange = viewModel::setStereoWidth,
-            onSelectOutputRoute = viewModel::selectOutputProfileRoute,
-            onAutoSwitchOutputChange = viewModel::setAutoSwitchDeviceEq,
-            onSaveCurrentProfileForRoute = viewModel::saveCurrentProfileForRoute,
-            onImportAutoEqProfile = onLaunchAutoEqImport,
-            onSelectAutoEqProfile = viewModel::selectAutoEqProfile,
-            onDeleteAutoEqProfile = viewModel::deleteAutoEqProfile,
-            onBindAutoEqToRoute = viewModel::bindAutoEqProfileToRoute,
-            onBindAutoEqToBluetoothDevice = viewModel::bindAutoEqProfileToBluetoothDevice,
-            onRemoveBluetoothDeviceBinding = viewModel::removeBluetoothDeviceBinding,
-            autoSwitchGenreEqEnabled = libraryState.autoSwitchGenreEqEnabled,
-            genreEqBindings = libraryState.genreEqBindings,
-            availableGenres = libraryState.genres.map { it.name },
-            currentTrackGenre = playbackHeaderState.currentTrack?.genre,
-            onAutoSwitchGenreEqChange = viewModel::setAutoSwitchGenreEqEnabled,
-            onSetGenreEqBinding = viewModel::setGenreEqBinding,
-            crossfeedEnabled = libraryState.crossfeedEnabled,
-            crossfeedStrength = libraryState.crossfeedStrength,
-            nightCompressorEnabled = libraryState.nightCompressorEnabled,
-            liveMeter = liveAudioMeter,
-            onCrossfeedEnabledChange = viewModel::setCrossfeedEnabled,
-            onCrossfeedStrengthChange = viewModel::setCrossfeedStrength,
-            onNightCompressorChange = viewModel::setNightCompressorEnabled,
-            onShareEqPresetJson = viewModel::shareCurrentEqPresetJson,
-            onImportEqPresetJson = onLaunchEqPresetJsonImport
-        )
-    }
-
-    if (showSleepTimer) {
-        SleepTimerDialog(
-            sleepTimer = playbackHeaderState.sleepTimer,
-            onDismiss = onDismissSleepTimer,
-            onSelectMinutes = viewModel::startSleepTimerMinutes,
-            onSelectEndOfTrack = viewModel::startSleepAfterCurrentTrack,
-            onCancelTimer = viewModel::cancelSleepTimer,
-            onToggleFadeOut = viewModel::setSleepTimerFadeOut,
-            onToggleAutoBookmark = viewModel::setSleepTimerAutoBookmark
-        )
-    }
-
-    if (showSpeedDialog) {
-        val activeTrackId = playbackHeaderState.currentTrack?.id
-        val savedMemory = activeTrackId?.let { libraryState.perTrackAudioMemory[it] }
-        PlaybackSpeedDialog(
-            currentSpeed = playbackHeaderState.playbackSpeed,
-            onDismiss = onDismissSpeedDialog,
-            onSelectSpeed = viewModel::setPlaybackSpeed,
-            currentPitch = playbackHeaderState.playbackPitch,
-            skipSilenceEnabled = playbackHeaderState.skipSilenceEnabled,
-            onSelectPitch = viewModel::setPlaybackPitch,
-            onToggleSkipSilence = viewModel::setSkipSilenceEnabled,
-            hasSavedTrackMemory = libraryState.perTrackAudioMemoryEnabled && savedMemory != null,
-            savedPreampDb = savedMemory?.preampGainDb ?: 0f,
-            onResetTrackMemory = { viewModel.clearMemoryForCurrentTrack() }
-        )
-    }
-
-    if (showQueueSheet) {
-        val queueSnapshots by viewModel.queueSnapshots.collectAsStateWithLifecycle()
-        QueueBottomSheet(
-            queue = playbackHeaderState.queue,
-            currentIndex = playbackHeaderState.currentIndex,
-            isPlaying = playbackHeaderState.isPlaying,
-            onDismiss = onDismissQueueSheet,
-            onJumpToIndex = viewModel::jumpToQueueIndex,
-            onMoveItem = viewModel::moveQueueItem,
-            onRemoveIndex = viewModel::removeFromQueue,
-            onClearQueue = viewModel::clearQueue,
-            onSaveQueueAsPlaylist = viewModel::saveCurrentQueueAsPlaylist,
-            isDuplicatePlaylistName = { name -> viewModel.isPlaylistNameDuplicate(name) },
-            infiniteRadioEnabled = playbackHeaderState.infiniteRadioEnabled,
-            onToggleInfiniteRadio = viewModel::setInfiniteRadioEnabled,
-            queueHistory = playbackHeaderState.queueHistory,
-            onJumpToHistoryTrack = viewModel::jumpToHistoryTrack,
-            onClearHistory = viewModel::clearQueueHistory,
-            pinnedTrackIds = playbackHeaderState.pinnedTrackIds,
-            onTogglePinTrack = viewModel::togglePinQueueTrack,
-            onMoveToPlayNext = viewModel::moveQueueItemToPlayNext,
-            onMoveToEnd = viewModel::moveQueueItemToEnd,
-            onClearUnpinned = viewModel::clearUnpinnedQueue,
-            queueSnapshots = queueSnapshots,
-            onSaveQueueWorkspace = viewModel::saveQueueWorkspace,
-            onRestoreQueueWorkspace = viewModel::restoreQueueWorkspace,
-            onDeleteQueueWorkspace = viewModel::deleteQueueWorkspace
-        )
-    }
+    SonicBloomCoreAudioModals(
+        viewModel = viewModel,
+        libraryState = libraryState,
+        playbackHeaderState = playbackHeaderState,
+        equalizerState = equalizerState,
+        showBatchReplayGain = showBatchReplayGain,
+        onDismissBatchReplayGain = { showBatchReplayGain = false },
+        showErrorLogSheet = showErrorLogSheet,
+        onDismissErrorLog = onDismissErrorLog,
+        onShareErrorLogs = onShareErrorLogs,
+        onExportErrorLogs = onExportErrorLogs,
+        onCopyErrorLogs = onCopyErrorLogs,
+        showEqualizer = showEqualizer,
+        onDismissEqualizer = onDismissEqualizer,
+        onLaunchAutoEqImport = onLaunchAutoEqImport,
+        onLaunchEqPresetJsonImport = onLaunchEqPresetJsonImport,
+        showSleepTimer = showSleepTimer,
+        onDismissSleepTimer = onDismissSleepTimer,
+        showSpeedDialog = showSpeedDialog,
+        onDismissSpeedDialog = onDismissSpeedDialog,
+        showQueueSheet = showQueueSheet,
+        onDismissQueueSheet = onDismissQueueSheet
+    )
 
     SonicBloomToolModals(
         viewModel = viewModel,

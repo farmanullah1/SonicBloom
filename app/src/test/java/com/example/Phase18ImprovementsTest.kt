@@ -79,7 +79,7 @@ class Phase18ImprovementsTest {
             trackLinerNotes = mapOf("t1" to "Recorded live in Berlin."),
             pinnedPlaylistIds = setOf(7L, 42L)
         )
-        assertEquals(4, snapshot.schemaVersion)
+        assertEquals(7, snapshot.schemaVersion)
         val encoded = LibraryBackupCodec.encode(snapshot)
         val decoded = LibraryBackupCodec.decode(encoded).getOrThrow()
         assertEquals(6, decoded.playlistOverrides[7L]?.crossfadeSeconds)

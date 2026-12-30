@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,7 +53,9 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.AudioTrack
 import com.example.data.model.PlaylistPlaybackOverride
+import com.example.ui.components.PlaylistCollageArtwork
 import com.example.ui.components.TrackArtwork
+import com.example.ui.components.liquidGlassSurface
 import com.example.ui.util.PlaylistSmartSortMode
 import com.example.ui.util.formatCompactStorageSize
 import com.example.ui.util.formatDurationMs
@@ -298,7 +301,9 @@ internal fun CollectionDetailHeroCard(
     coverArtUri: String?,
     tracks: List<AudioTrack>,
     onPlayAll: () -> Unit,
-    onShuffleAll: () -> Unit
+    onShuffleAll: () -> Unit,
+    albumTags: List<String> = emptyList(),
+    onToggleAlbumTag: ((String) -> Unit)? = null
 ) {
     val totalDurationMs = remember(tracks) { tracks.sumOf { it.durationMs.coerceAtLeast(0L) } }
     val totalSizeBytes = remember(tracks) { tracks.sumOf { it.sizeBytes.coerceAtLeast(0L) } }
@@ -308,21 +313,33 @@ internal fun CollectionDetailHeroCard(
     }
     val heroGlowPrimary = MaterialTheme.colorScheme.primary
     val heroGlowSecondary = MaterialTheme.colorScheme.secondary
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.4f
+    val heroShape = RoundedCornerShape(24.dp)
+    val distinctCovers = remember(coverArtUri, tracks) {
+        val list = tracks.mapNotNull { it.albumArtUri }.distinct().take(4)
+        if (list.size >= 2) list else listOfNotNull(coverArtUri ?: list.firstOrNull())
+    }
 
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(22.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+        color = Color.Transparent,
+        shape = heroShape,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp)
+            .liquidGlassSurface(
+                shape = heroShape,
+                isDark = isDark,
+                baseColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                surfaceAlpha = if (isDark) 0.56f else 0.80f,
+                accentColor = heroGlowPrimary
+            )
     ) {
         Column(
             modifier = Modifier
                 .drawBehind {
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(heroGlowPrimary.copy(alpha = 0.14f), Color.Transparent),
+                            colors = listOf(heroGlowPrimary.copy(alpha = 0.16f), Color.Transparent),
                             center = Offset(size.width * 0.15f, size.height * 0.25f),
                             radius = size.maxDimension * 0.7f
                         ),
@@ -331,7 +348,7 @@ internal fun CollectionDetailHeroCard(
                     )
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(heroGlowSecondary.copy(alpha = 0.10f), Color.Transparent),
+                            colors = listOf(heroGlowSecondary.copy(alpha = 0.11f), Color.Transparent),
                             center = Offset(size.width * 0.9f, size.height * 0.75f),
                             radius = size.maxDimension * 0.55f
                         ),
@@ -346,11 +363,20 @@ internal fun CollectionDetailHeroCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TrackArtwork(
-                    albumArtUri = coverArtUri ?: tracks.firstNotNullOfOrNull { it.albumArtUri },
-                    size = 92.dp,
-                    shape = RoundedCornerShape(18.dp)
-                )
+                if (distinctCovers.size >= 2) {
+                    PlaylistCollageArtwork(
+                        artUris = distinctCovers,
+                        playlistName = title,
+                        size = 92.dp,
+                        shape = RoundedCornerShape(18.dp)
+                    )
+                } else {
+                    TrackArtwork(
+                        albumArtUri = coverArtUri ?: tracks.firstNotNullOfOrNull { it.albumArtUri },
+                        size = 92.dp,
+                        shape = RoundedCornerShape(18.dp)
+                    )
+                }
                 Spacer(modifier = Modifier.width(16.dp))
                 Column(
                     modifier = Modifier.weight(1f),
@@ -380,8 +406,8 @@ internal fun CollectionDetailHeroCard(
 
             // Compact collection stats strip
             Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f),
-                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = if (isDark) 0.36f else 0.62f),
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("collection_stats_strip")
@@ -425,6 +451,13 @@ internal fun CollectionDetailHeroCard(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(stringResource(R.string.action_shuffle_all), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+            }
+
+            if (onToggleAlbumTag != null) {
+                com.example.ui.components.AlbumTagChipsRow(
+                    selectedTags = albumTags,
+                    onToggleTag = onToggleAlbumTag
+                )
             }
         }
     }

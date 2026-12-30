@@ -55,6 +55,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.model.BackupExportBaseline
+import com.example.data.model.computeBackupDiff
 import com.example.ui.util.formatDurationMs
 import com.example.ui.util.formatFileSize
 import com.example.ui.viewmodel.LibraryUiState
@@ -421,6 +423,31 @@ internal fun SettingsLibraryFootprintCard(
                 },
                 modifier = Modifier.testTag("settings_last_backup_label")
             )
+            val backupDiff = remember(
+                libraryState.backupExportBaseline,
+                libraryState.lastBackupTimestampMs,
+                libraryState.favoriteTracks.size,
+                libraryState.playlists.size,
+                libraryState.allTracks,
+                libraryState.customSmartPlaylists.size,
+                libraryState.albumTags.size,
+                libraryState.customThemePresets.size,
+                libraryState.perTrackAudioMemory.size
+            ) {
+                val currentBaseline = BackupExportBaseline(
+                    timestampMs = libraryState.lastBackupTimestampMs,
+                    favoriteCount = libraryState.favoriteTracks.size,
+                    playlistCount = libraryState.playlists.size,
+                    overrideCount = libraryState.allTracks.count { it.isMetadataOverridden },
+                    annotationCount = libraryState.backupExportBaseline?.annotationCount ?: 0,
+                    smartPlaylistCount = libraryState.customSmartPlaylists.size,
+                    albumTagCount = libraryState.albumTags.size,
+                    themePresetCount = libraryState.customThemePresets.size,
+                    audioMemoryCount = libraryState.perTrackAudioMemory.size
+                )
+                computeBackupDiff(libraryState.backupExportBaseline, currentBaseline)
+            }
+            BackupReminderDiffStrip(diff = backupDiff)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)

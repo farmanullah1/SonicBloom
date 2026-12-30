@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.playback.PlaybackUiState
+import com.example.ui.components.liquidGlassSurface
 import com.example.ui.util.formatDurationMs
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -147,11 +148,17 @@ fun BedsideClockScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (playbackState.sleepTimer.isActive) {
                             Surface(
-                                color = Color(0xFF191513),
+                                color = Color.Transparent,
                                 shape = RoundedCornerShape(999.dp),
-                                border = BorderStroke(1.dp, warmTint.copy(alpha = 0.45f)),
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
+                                    .liquidGlassSurface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        isDark = true,
+                                        baseColor = Color(0xFF191513),
+                                        surfaceAlpha = 0.62f,
+                                        accentColor = warmTint
+                                    )
                                     .clip(RoundedCornerShape(999.dp))
                                     .clickable(onClick = onOpenSleepTimer)
                                     .testTag("bedside_sleep_badge")
@@ -263,11 +270,17 @@ fun BedsideClockScreen(
                         }
 
                         Surface(
-                            color = Color(0xFF1A1614),
+                            color = Color.Transparent,
                             shape = CircleShape,
-                            border = BorderStroke(1.dp, warmTint.copy(alpha = 0.45f)),
                             modifier = Modifier
                                 .size(76.dp)
+                                .liquidGlassSurface(
+                                    shape = CircleShape,
+                                    isDark = true,
+                                    baseColor = Color(0xFF1A1614),
+                                    surfaceAlpha = 0.68f,
+                                    accentColor = warmTint
+                                )
                                 .clip(CircleShape)
                                 .clickable(onClick = onTogglePlayPause)
                                 .testTag("bedside_play_pause_button")

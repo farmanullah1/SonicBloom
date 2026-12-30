@@ -44,10 +44,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.model.CrossfadeCurvePreset
 import com.example.data.model.ReplayGainScanState
 import com.example.data.model.StudioAccentPreset
 import com.example.data.model.ThemeMode
@@ -67,12 +69,20 @@ internal fun SettingsAppearanceCard(
     onAmoledBlackChange: (Boolean) -> Unit = {},
     onHighContrastChange: (Boolean) -> Unit = {}
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.4f
+    val cardShape = RoundedCornerShape(18.dp)
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(16.dp),
+        color = Color.Transparent,
+        shape = cardShape,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+            .liquidGlassSurface(
+                shape = cardShape,
+                isDark = isDark,
+                baseColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                surfaceAlpha = if (isDark) 0.56f else 0.80f,
+                accentColor = MaterialTheme.colorScheme.primary
+            )
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -250,14 +260,26 @@ internal fun SettingsAudioEngineCard(
     onPerTrackAudioMemoryChange: (Boolean) -> Unit = {},
     replayGainScanState: ReplayGainScanState = ReplayGainScanState(),
     onStartReplayGainScan: (Boolean) -> Unit = {},
-    onCancelReplayGainScan: () -> Unit = {}
+    onCancelReplayGainScan: () -> Unit = {},
+    onSelectCrossfadeCurve: ((CrossfadeCurvePreset) -> Unit)? = null,
+    onFadeOnPauseChange: ((Boolean) -> Unit)? = null,
+    onSilenceAwareTransitionsChange: ((Boolean) -> Unit)? = null,
+    onOpenBatchReplayGain: (() -> Unit)? = null
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.4f
+    val cardShape = RoundedCornerShape(18.dp)
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(16.dp),
+        color = Color.Transparent,
+        shape = cardShape,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+            .liquidGlassSurface(
+                shape = cardShape,
+                isDark = isDark,
+                baseColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                surfaceAlpha = if (isDark) 0.56f else 0.80f,
+                accentColor = MaterialTheme.colorScheme.primary
+            )
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -298,6 +320,14 @@ internal fun SettingsAudioEngineCard(
                     .fillMaxWidth()
                     .testTag("settings_crossfade_slider")
             )
+            if (onSelectCrossfadeCurve != null && onFadeOnPauseChange != null) {
+                CrossfadeCurveControls(
+                    selectedCurve = libraryState.crossfadeCurvePreset,
+                    fadeOnPauseEnabled = libraryState.fadeOnPauseEnabled,
+                    onSelectCurve = onSelectCrossfadeCurve,
+                    onFadeOnPauseChange = onFadeOnPauseChange
+                )
+            }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             SettingsToggleRow(
                 title = stringResource(R.string.settings_normalization),
@@ -354,6 +384,16 @@ internal fun SettingsAudioEngineCard(
                 onCheckedChange = onSoftResumeFadeInChange,
                 testTag = "settings_soft_fade_in_switch"
             )
+            if (onSilenceAwareTransitionsChange != null) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                SettingsToggleRow(
+                    title = "Silence-Aware Transitions",
+                    subtitle = "Trim trailing dead air at the end of tracks before advancing",
+                    checked = libraryState.silenceAwareTransitionsEnabled,
+                    onCheckedChange = onSilenceAwareTransitionsChange,
+                    testTag = "settings_silence_transitions_switch"
+                )
+            }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             SettingsToggleRow(
                 title = stringResource(R.string.settings_bt_autoswitch_toast),
@@ -374,7 +414,8 @@ internal fun SettingsAudioEngineCard(
             ReplayGainScannerSection(
                 scanState = replayGainScanState,
                 onStartScan = onStartReplayGainScan,
-                onCancelScan = onCancelReplayGainScan
+                onCancelScan = onCancelReplayGainScan,
+                onOpenDashboard = onOpenBatchReplayGain
             )
         }
     }
@@ -384,7 +425,8 @@ internal fun SettingsAudioEngineCard(
 private fun ReplayGainScannerSection(
     scanState: ReplayGainScanState,
     onStartScan: (Boolean) -> Unit,
-    onCancelScan: () -> Unit
+    onCancelScan: () -> Unit,
+    onOpenDashboard: (() -> Unit)? = null
 ) {
     var embedTags by remember { mutableStateOf(true) }
     Column(
@@ -441,6 +483,16 @@ private fun ReplayGainScannerSection(
                 Icon(Icons.Filled.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(stringResource(R.string.settings_rg_scan_library))
+            }
+        }
+        if (onOpenDashboard != null) {
+            OutlinedButton(
+                onClick = onOpenDashboard,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("rg_open_dashboard_button")
+            ) {
+                Text("Open Scan Dashboard")
             }
         }
         scanState.lastSummary?.let { summary ->

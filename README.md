@@ -14,7 +14,7 @@
     <img src="https://img.shields.io/badge/Media3-ExoPlayer%201.5.1-0F9D58?style=flat-square" alt="Media3 1.5.1" />
     <img src="https://img.shields.io/badge/Room-v10%20%E2%80%A2%2019%20Entities-FFD43B?style=flat-square&labelColor=09090B" alt="Room v10" />
     <img src="https://img.shields.io/badge/Android-API%2024%20%E2%80%93%2036-3DDC84?style=flat-square" alt="API 24 to 36" />
-    <img src="https://img.shields.io/badge/Tests-295%2F295%20Passing-2EA043?style=flat-square" alt="295 of 295 Tests Passing" />
+    <img src="https://img.shields.io/badge/Tests-322%2F322%20Passing-2EA043?style=flat-square" alt="322 of 322 Tests Passing" />
     <img src="https://img.shields.io/badge/Lint-0%20Errors-2EA043?style=flat-square" alt="0 Lint Errors" />
   </p>
 
@@ -463,7 +463,7 @@ SonicBloom has **no cloud backend, no sign-in, no telemetry, no analytics SDKs, 
 # Build Debug APK
 ./gradlew :app:assembleDebug
 
-# Run all 34 JVM & Robolectric unit test suites (295 tests)
+# Run all 37 JVM & Robolectric unit test suites (322 tests)
 ./gradlew :app:testDebugUnitTest
 
 # Run offline Robolectric tests in container environments
@@ -480,13 +480,16 @@ SonicBloom has **no cloud backend, no sign-in, no telemetry, no analytics SDKs, 
 | Check | Result |
 | :--- | :--- |
 | **Debug Build (`:app:assembleDebug`)** | Passing |
-| **Unit & Robolectric Tests (`:app:testDebugUnitTest`)** | **295 / 295 passed** across **34 suites** (`0` failures, `0` errors, `0` skipped) |
-| **Android Lint (`:app:lintDebug`)** | **0 errors** (`36` pre-existing environment/dependency/icon-shape warnings; zero code warnings) |
+| **Unit & Robolectric Tests (`:app:testDebugUnitTest`)** | **322 / 322 passed** across **37 suites** (`0` failures, `0` errors, `0` skipped) |
+| **Android Lint (`:app:lintDebug`)** | **0 errors** (zero code warnings; pre-existing environment/dependency/icon-shape warnings) |
 
 ---
 
 ## Recent Release Milestones
 
+- **Phase 23 — Loudness-Matched EQ A/B, Sub-Bass Mono, Spatial Presets, Backup Preview v6 & Secondary Liquid Glass:** Added smoothed dry/wet RMS loudness-matched EQ A/B comparison with live dB readout, Mid/Side 2nd-order Butterworth sub-bass mono maker (`Off / 60 / 90 / 120 Hz`), one-tap Spatial Soundstage presets (`Off / Intimate / Studio / Concert Hall / Custom`), album mood tag cover micro-badges, `trackAnnotations`-powered mood mixes, two-step Backup Restore Preview dialog (`schemaVersion = 6`, compatible with `v1–v6`), one-tap playlist cloning, searchable Recently Played timeline with confirmed clear & Undo, contrast-clamped album-art ambient tinting on the mini-player/bottom bar/nav rail, unified Liquid Glass + wide-screen framing across all remaining secondary sheets/dialogs, and split the top 5 largest source files strictly below 450 lines.
+- **Phase 22 — Backup v5, EQ A/B Compare, Silence-Aware Transitions & Core Liquid Glass Unification:** Wired the live Batch ReplayGain dashboard, soft fade-out-and-pause interception, silence-aware track transitions, non-destructive one-tap EQ A/B bypass comparison, album mood tag assignment with Browse & Tracks filtering, dedicated long-form audiobook chapter bar inside Now Playing, JSON backup schema `v5` (backwards-compatible with `v1–v4`), Liquid Glass styling across six core modal sheets/dialogs, wide-viewport EQ framing, and refactored the five largest remaining source files.
+- **Phase 21 — Analog DSP, Crossfade Curves, Playlist Collages & Full Liquid Glass:** Added Tube Warmth and Room Ambience PCM DSP stages with live signal-chain entries, selectable crossfade curve presets and soft fade-out pause, a Batch ReplayGain scanner dashboard, enhanced audiobook chapter progress bars, 2×2 playlist collage artwork, day-grouped Recently Played timeline, album tag chips, listening-history mood mixes, unified Apple Liquid Glass styling across Folders, Playlists, Collection Detail, Drive Mode, and Bedside Clock, and refactored the five largest source files below 450 lines.
 - **Phase 20 — Liquid Glass Detail & Cohesive Artwork:** Regenerated all 3 Browse category glass sculptures (`artist`, `folder`, `genre`) and detailed frosted blossom launcher icon; added Home hero live dot, lossless badge & runtime telemetry; codec micro-badges on recent tracks; pill-shaped Tracks search, filters & live count/duration summary; Browse Liquid Glass cards with album year overlays & chevrons; calm grouped Now Playing glass action capsule with zero-height-growth inline audio quality pill.
 - **Phase 19 — Sunlit Yellow-Gold & Apple Liquid Glass System:** Switched default theme accent to `StudioAccentPreset.AMBER` (pure white `#FFFFFF` / `#946D00` light & obsidian `#09090B` / `#FFD43B` dark), added `Modifier.liquidGlassSurface(...)`, defaulted `MiniPlayerStyle.GLASS_PILL`, introduced the floating glass capsule bottom navigation bar, regenerated studio artwork, and memoized Coil `ImageRequest`s.
 - **Phase 18 — Backup v4, Pinned Playlists & Queue Ergonomics:** Upgraded JSON backups to schema `v4`, added relative backup freshness timestamps, pinned custom playlists, queue search & remaining ETA, shareable health reports, speed mood presets, bedtime ETA clocks, and collection stats strips.

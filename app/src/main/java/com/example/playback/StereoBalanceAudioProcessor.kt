@@ -8,12 +8,11 @@ import androidx.media3.common.util.UnstableApi
 import com.example.data.model.AudioMeterSnapshot
 import com.example.data.model.AutoEqFilterSpec
 import com.example.data.model.STUDIO_10_BAND_FREQS_HZ
+import com.example.data.model.sanitizeTiltEqDb
+import com.example.data.model.sanitizeVolumeCapDb
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
-import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.sqrt
 
 /**
  * Lock-free, zero-allocation PCM audio DSP processor providing:
@@ -61,57 +60,27 @@ class StereoBalanceAudioProcessor(
         val effectivePreampLinear: Float = 1.0f,
         val crossfeedEnabled: Boolean = false,
         val crossfeedStrength: Float = 0.35f,
-        val nightCompressorEnabled: Boolean = false
+        val nightCompressorEnabled: Boolean = false,
+        val tubeWarmthStrength: Float = 0.0f,
+        val roomAmbienceStrength: Float = 0.0f,
+        val compareBypassActive: Boolean = false,
+        val loudnessMatchedEqAb: Boolean = true,
+        val subBassMonoCutoffHz: Int = 0,
+        val tiltEqDb: Float = 0f,
+        val volumeCapDb: Float = 0f,
+        val stereoSwapChannels: Boolean = false,
+        val phaseInvertEnabled: Boolean = false
     ) {
         val effectiveStereoWidth: Float
-            get() = if (dspEqEnabled && spatialWidenerStrength > 0) {
+            get() = if (dspEqEnabled && !compareBypassActive && spatialWidenerStrength > 0) {
                 (stereoWidth + (spatialWidenerStrength.coerceIn(0, 1000) / 1000f) * 0.65f).coerceIn(0.0f, 2.0f)
             } else {
                 stereoWidth
             }
 
-        override fun equals(other: Any?): Boolean {
-            if (this === other) return true
-            if (other !is DspConfigSnapshot) return false
-            return balance == other.balance &&
-                leftGain == other.leftGain &&
-                rightGain == other.rightGain &&
-                preampDb == other.preampDb &&
-                preampLinear == other.preampLinear &&
-                monoDownmix == other.monoDownmix &&
-                stereoWidth == other.stereoWidth &&
-                spatialWidenerStrength == other.spatialWidenerStrength &&
-                dspEqEnabled == other.dspEqEnabled &&
-                configuredSampleRateHz == other.configuredSampleRateHz &&
-                hasActiveEq == other.hasActiveEq &&
-                dspBandLevelsMb.contentEquals(other.dspBandLevelsMb) &&
-                bandCoefficients.contentEquals(other.bandCoefficients) &&
-                parametricFilters == other.parametricFilters &&
-                parametricCoefficients.contentEquals(other.parametricCoefficients) &&
-                parametricPreampDb == other.parametricPreampDb &&
-                hasActiveParametric == other.hasActiveParametric &&
-                effectivePreampLinear == other.effectivePreampLinear &&
-                crossfeedEnabled == other.crossfeedEnabled &&
-                crossfeedStrength == other.crossfeedStrength &&
-                nightCompressorEnabled == other.nightCompressorEnabled
-        }
+        override fun equals(other: Any?): Boolean = dSnapshotEquals(this, other)
 
-        override fun hashCode(): Int {
-            var result = balance.hashCode()
-            result = 31 * result + preampDb.hashCode()
-            result = 31 * result + parametricPreampDb.hashCode()
-            result = 31 * result + monoDownmix.hashCode()
-            result = 31 * result + stereoWidth.hashCode()
-            result = 31 * result + spatialWidenerStrength
-            result = 31 * result + dspEqEnabled.hashCode()
-            result = 31 * result + configuredSampleRateHz
-            result = 31 * result + dspBandLevelsMb.contentHashCode()
-            result = 31 * result + parametricFilters.hashCode()
-            result = 31 * result + crossfeedEnabled.hashCode()
-            result = 31 * result + crossfeedStrength.hashCode()
-            result = 31 * result + nightCompressorEnabled.hashCode()
-            return result
-        }
+        override fun hashCode(): Int = dSnapshotHashCode(this)
     }
 
     class SharedMeterSlot {
@@ -120,6 +89,8 @@ class StereoBalanceAudioProcessor(
         @Volatile var rightLevel: Float = 0f
         @Volatile var peakLinear: Float = 0f
         @Volatile var clipHoldFrames: Int = 0
+        @Volatile var abLoudnessMatchDb: Float = 0f
+        @Volatile var volumeGuardActive: Boolean = false
         val spectrumBands = FloatArray(16)
 
         fun reset() {
@@ -127,28 +98,10 @@ class StereoBalanceAudioProcessor(
             rightLevel = 0f
             peakLinear = 0f
             clipHoldFrames = 0
+            abLoudnessMatchDb = 0f
+            volumeGuardActive = false
             for (i in spectrumBands.indices) spectrumBands[i] = 0f
             version.incrementAndGet()
-        }
-    }
-
-    private class BiquadState {
-        var x1 = 0.0
-        var x2 = 0.0
-        var y1 = 0.0
-        var y2 = 0.0
-
-        fun reset() {
-            x1 = 0.0; x2 = 0.0; y1 = 0.0; y2 = 0.0
-        }
-
-        fun process(input: Double, c: BiquadCoefficients): Double {
-            if (!input.isFinite()) { reset(); return 0.0 }
-            if (c.isUnity) return input
-            val y = c.b0 * input + c.b1 * x1 + c.b2 * x2 - c.a1 * y1 - c.a2 * y2
-            if (!y.isFinite()) { reset(); return input.coerceIn(-1.5, 1.5) }
-            x2 = x1; x1 = input; y2 = y1; y1 = y
-            return y
         }
     }
 
@@ -157,8 +110,14 @@ class StereoBalanceAudioProcessor(
     private val rightFilters = Array(STUDIO_10_BAND_FREQS_HZ.size) { BiquadState() }
     private val leftParametricFilters = Array(MAX_PARAMETRIC_FILTERS) { BiquadState() }
     private val rightParametricFilters = Array(MAX_PARAMETRIC_FILTERS) { BiquadState() }
+    private val tiltEqStage = TiltEqStage()
     private val crossfeedStage = HeadphoneCrossfeedStage()
     private val nightCompressor = NightCompressorStage()
+    private val tubeWarmthStage = TubeWarmthStage()
+    private val roomAmbienceStage = RoomAmbienceStage()
+    private val subBassMonoStage = SubBassMonoStage()
+    private val loudnessMatchTracker = LoudnessMatchTracker()
+    private val hearingSafeCapStage = HearingSafeCapStage()
 
     @Volatile private var pendingFilterReset = false
     @Volatile var isMeterPublisher: Boolean = true
@@ -169,6 +128,22 @@ class StereoBalanceAudioProcessor(
     private var lastMaterializedMeterVersion = -1L
     private val scratchBandAccum = FloatArray(16)
     private val scratchBandCounts = IntArray(16)
+    private val sampleLoop = StereoProcessorSampleLoop(
+        leftFilters = leftFilters,
+        rightFilters = rightFilters,
+        leftParametricFilters = leftParametricFilters,
+        rightParametricFilters = rightParametricFilters,
+        tiltEqStage = tiltEqStage,
+        crossfeedStage = crossfeedStage,
+        nightCompressor = nightCompressor,
+        tubeWarmthStage = tubeWarmthStage,
+        roomAmbienceStage = roomAmbienceStage,
+        subBassMonoStage = subBassMonoStage,
+        loudnessMatchTracker = loudnessMatchTracker,
+        hearingSafeCapStage = hearingSafeCapStage,
+        scratchBandAccum = scratchBandAccum,
+        scratchBandCounts = scratchBandCounts
+    )
 
     fun sharedMeterReference(): AtomicReference<AudioMeterSnapshot> = meterSnapshotRef
 
@@ -238,6 +213,18 @@ class StereoBalanceAudioProcessor(
         if (!enabled) pendingFilterReset = true
     }
 
+    fun setTubeWarmth(strength: Float) {
+        val clamped = strength.takeIf { it.isFinite() }?.coerceIn(0.0f, 1.0f) ?: 0.0f
+        updateConfig { it.copy(tubeWarmthStrength = clamped) }
+        if (clamped < 0.005f) pendingFilterReset = true
+    }
+
+    fun setRoomAmbience(strength: Float) {
+        val clamped = strength.takeIf { it.isFinite() }?.coerceIn(0.0f, 1.0f) ?: 0.0f
+        updateConfig { it.copy(roomAmbienceStrength = clamped) }
+        if (clamped < 0.005f) pendingFilterReset = true
+    }
+
     fun setDspBandLevelsMb(levelsMb: List<Int>) {
         val normalized = IntArray(STUDIO_10_BAND_FREQS_HZ.size) { idx ->
             levelsMb.getOrElse(idx) { 0 }.coerceIn(-1500, 1500)
@@ -288,6 +275,48 @@ class StereoBalanceAudioProcessor(
     }
 
     fun isDspEqEnabled(): Boolean = configRef.get().dspEqEnabled
+    fun setCompareBypassActive(bypass: Boolean) {
+        updateConfig { current ->
+            if (current.compareBypassActive == bypass) current else current.copy(compareBypassActive = bypass)
+        }
+        pendingFilterReset = true
+    }
+    fun isCompareBypassActive(): Boolean = configRef.get().compareBypassActive
+    fun setLoudnessMatchedEqAb(enabled: Boolean) {
+        updateConfig { current ->
+            if (current.loudnessMatchedEqAb == enabled) current else current.copy(loudnessMatchedEqAb = enabled)
+        }
+    }
+    fun isLoudnessMatchedEqAb(): Boolean = configRef.get().loudnessMatchedEqAb
+    fun getAbLoudnessMatchDb(): Float = meterSlot.abLoudnessMatchDb
+    fun setSubBassMonoCutoffHz(cutoffHz: Int) {
+        val safe = com.example.data.model.sanitizeSubBassMonoCutoffHz(cutoffHz)
+        updateConfig { current ->
+            if (current.subBassMonoCutoffHz == safe) current else current.copy(subBassMonoCutoffHz = safe)
+        }
+        if (safe == 0) pendingFilterReset = true
+    }
+    fun getSubBassMonoCutoffHz(): Int = configRef.get().subBassMonoCutoffHz
+    fun setTiltEqDb(db: Float) {
+        val safe = sanitizeTiltEqDb(db)
+        updateConfig { current -> if (current.tiltEqDb == safe) current else current.copy(tiltEqDb = safe) }
+        if (kotlin.math.abs(safe) < 0.05f) pendingFilterReset = true
+    }
+    fun getTiltEqDb(): Float = configRef.get().tiltEqDb
+    fun setVolumeCapDb(db: Float) {
+        val safe = sanitizeVolumeCapDb(db)
+        updateConfig { current -> if (current.volumeCapDb == safe) current else current.copy(volumeCapDb = safe) }
+    }
+    fun getVolumeCapDb(): Float = configRef.get().volumeCapDb
+    fun isVolumeGuardActive(): Boolean = meterSlot.volumeGuardActive
+    fun setStereoSwapChannels(enabled: Boolean) {
+        updateConfig { current -> if (current.stereoSwapChannels == enabled) current else current.copy(stereoSwapChannels = enabled) }
+    }
+    fun isStereoSwapChannels(): Boolean = configRef.get().stereoSwapChannels
+    fun setPhaseInvertEnabled(enabled: Boolean) {
+        updateConfig { current -> if (current.phaseInvertEnabled == enabled) current else current.copy(phaseInvertEnabled = enabled) }
+    }
+    fun isPhaseInvertEnabled(): Boolean = configRef.get().phaseInvertEnabled
     fun getDspBandLevelsMb(): List<Int> = configRef.get().dspBandLevelsMb.toList()
     fun getParametricFilters(): List<AutoEqFilterSpec> = configRef.get().parametricFilters.toList()
     fun getParametricPreampDb(): Float = configRef.get().parametricPreampDb
@@ -301,7 +330,8 @@ class StereoBalanceAudioProcessor(
                 rightLevel = meterSlot.rightLevel,
                 spectrumBands = List(16) { idx -> meterSlot.spectrumBands[idx].coerceIn(0.05f, 1f) },
                 peakDb = BiquadDspMath.linearPeakToDb(peak),
-                isClipping = meterSlot.clipHoldFrames > 0 || peak >= AudioMeterTapSink.CLIP_THRESHOLD_LINEAR
+                isClipping = meterSlot.clipHoldFrames > 0 || peak >= AudioMeterTapSink.CLIP_THRESHOLD_LINEAR,
+                volumeGuardActive = meterSlot.volumeGuardActive
             )
             meterSnapshotRef.set(built)
             lastMaterializedMeterVersion = currentVersion
@@ -318,16 +348,7 @@ class StereoBalanceAudioProcessor(
         }
     }
 
-    private fun resetFilterStates() {
-        for (i in leftFilters.indices) {
-            leftFilters[i].reset(); rightFilters[i].reset()
-        }
-        for (i in leftParametricFilters.indices) {
-            leftParametricFilters[i].reset(); rightParametricFilters[i].reset()
-        }
-        crossfeedStage.reset()
-        nightCompressor.reset()
-    }
+    private fun resetFilterStates() = sampleLoop.resetAll(meterSlot)
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.channelCount != 2 && inputAudioFormat.channelCount != 1) {
@@ -335,8 +356,7 @@ class StereoBalanceAudioProcessor(
         }
         if (inputAudioFormat.sampleRate > 0) {
             val targetRate = inputAudioFormat.sampleRate
-            crossfeedStage.configureSampleRate(targetRate)
-            nightCompressor.configureSampleRate(targetRate)
+            sampleLoop.configureSampleRate(targetRate, configRef.get())
             if (configRef.get().configuredSampleRateHz != targetRate) {
                 updateConfig { current ->
                     val coeffs = BiquadDspMath.buildCoefficientsArray(targetRate, current.dspBandLevelsMb)
@@ -367,160 +387,20 @@ class StereoBalanceAudioProcessor(
         pendingFilterReset = false
     }
 
-    private fun applyEqStereo(inL: Float, inR: Float, config: DspConfigSnapshot): Pair<Double, Double> {
-        var eqL = inL.toDouble()
-        var eqR = inR.toDouble()
-        if (config.hasActiveParametric) {
-            val para = config.parametricCoefficients
-            for (p in para.indices) {
-                val c = para[p]
-                if (!c.isUnity) {
-                    eqL = leftParametricFilters[p].process(eqL, c)
-                    eqR = rightParametricFilters[p].process(eqR, c)
-                }
-            }
-        }
-        if (config.hasActiveEq) {
-            val eq = config.bandCoefficients
-            for (b in eq.indices) {
-                val c = eq[b]
-                if (!c.isUnity) {
-                    eqL = leftFilters[b].process(eqL, c)
-                    eqR = rightFilters[b].process(eqR, c)
-                }
-            }
-        }
-        return eqL to eqR
-    }
-
     override fun queueInput(inputBuffer: ByteBuffer) {
         val remaining = inputBuffer.remaining()
         if (remaining <= 0) return
         if (pendingFilterReset) { resetFilterStates(); pendingFilterReset = false }
-
         val outBuffer = replaceOutputBuffer(remaining)
-        val config = configRef.get()
-        val width = config.effectiveStereoWidth
-        val applyWidth = !config.monoDownmix && abs(width - 1.0f) >= 0.001f
-        val halfWidth = 0.5f * width
-        val useCrossfeed = !config.monoDownmix && config.crossfeedEnabled && config.crossfeedStrength > 0.005f
-        val useNightComp = config.nightCompressorEnabled
-        val channels = outputAudioFormat.channelCount
-        val encoding = outputAudioFormat.encoding
-
-        val recordInlineMeters = !externalMeterTapActive && isMeterPublisher
-        var sumLeftSq = 0.0
-        var sumRightSq = 0.0
-        var blockPeak = 0f
-        var frameCount = 0
-        if (recordInlineMeters) {
-            for (i in 0 until 16) { scratchBandAccum[i] = 0f; scratchBandCounts[i] = 0 }
-        }
-
-        val isPcm16 = encoding == C.ENCODING_PCM_16BIT
-        val isPcmFloat = encoding == C.ENCODING_PCM_FLOAT
-        if (!isPcm16 && !isPcmFloat) {
-            outBuffer.put(inputBuffer)
-            outBuffer.flip()
-            return
-        }
-        val frameBytes = (if (isPcm16) 2 else 4) * channels
-
-        while (inputBuffer.remaining() >= frameBytes) {
-            var sampleL = if (isPcm16) inputBuffer.short.toFloat() / 32768f else inputBuffer.float.let { if (it.isFinite()) it else 0f }
-            var sampleR = if (channels == 2) {
-                if (isPcm16) inputBuffer.short.toFloat() / 32768f else inputBuffer.float.let { if (it.isFinite()) it else 0f }
-            } else {
-                sampleL
-            }
-
-            if (config.hasActiveEq || config.hasActiveParametric) {
-                val (eqL, eqR) = applyEqStereo(sampleL, sampleR, config)
-                sampleL = eqL.toFloat()
-                sampleR = if (channels == 2) eqR.toFloat() else eqL.toFloat()
-            }
-
-            var baseL: Float
-            var baseR: Float
-            if (channels == 1) {
-                baseL = sampleL
-                baseR = sampleL
-            } else if (config.monoDownmix) {
-                val summed = (sampleL + sampleR) * 0.5f
-                baseL = summed; baseR = summed
-            } else if (applyWidth) {
-                val mid = (sampleL + sampleR) * 0.5f
-                val side = (sampleL - sampleR) * halfWidth
-                baseL = mid + side; baseR = mid - side
-            } else {
-                baseL = sampleL; baseR = sampleR
-            }
-
-            if (useCrossfeed && channels == 2) {
-                crossfeedStage.process(baseL, baseR, config.crossfeedStrength)
-                baseL = crossfeedStage.outLeft
-                baseR = crossfeedStage.outRight
-            }
-
-            val compGain = if (useNightComp) nightCompressor.computeGain(baseL, baseR) else 1.0f
-            val procL = BiquadDspMath.softLimit(baseL * config.effectivePreampLinear * config.leftGain * compGain)
-            val procR = if (channels == 2) {
-                BiquadDspMath.softLimit(baseR * config.effectivePreampLinear * config.rightGain * compGain)
-            } else {
-                procL
-            }
-
-            if (isPcm16) {
-                outBuffer.putShort((procL * 32767f).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort())
-                if (channels == 2) {
-                    outBuffer.putShort((procR * 32767f).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort())
-                }
-            } else {
-                outBuffer.putFloat(procL)
-                if (channels == 2) outBuffer.putFloat(procR)
-            }
-
-            if (recordInlineMeters) {
-                sumLeftSq += procL * procL
-                sumRightSq += procR * procR
-                blockPeak = max(blockPeak, max(abs(procL), abs(procR)))
-                val bucket = frameCount and 15
-                scratchBandAccum[bucket] += (abs(procL) + abs(procR)) * 0.5f
-                scratchBandCounts[bucket]++
-            }
-            frameCount++
-        }
-
-        while (inputBuffer.hasRemaining()) outBuffer.put(inputBuffer.get())
-        outBuffer.flip()
-
-        if (recordInlineMeters && frameCount > 0) {
-            publishPrimitiveMeters(sumLeftSq, sumRightSq, blockPeak, frameCount)
-        }
-    }
-
-    private fun publishPrimitiveMeters(sumLeftSq: Double, sumRightSq: Double, blockPeak: Float, frameCount: Int) {
-        val rmsL = sqrt(sumLeftSq / frameCount).toFloat().let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f }
-        val rmsR = sqrt(sumRightSq / frameCount).toFloat().let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f }
-        val prevL = meterSlot.leftLevel.let { if (it.isFinite()) it else 0f }
-        val prevR = meterSlot.rightLevel.let { if (it.isFinite()) it else 0f }
-        meterSlot.leftLevel = (prevL * 0.45f + (rmsL * 1.85f).coerceIn(0f, 1f) * 0.55f).coerceIn(0f, 1f)
-        meterSlot.rightLevel = (prevR * 0.45f + (rmsR * 1.85f).coerceIn(0f, 1f) * 0.55f).coerceIn(0f, 1f)
-        val safePeak = if (blockPeak.isFinite()) blockPeak.coerceIn(0f, 2f) else 0f
-        meterSlot.peakLinear = max(safePeak, meterSlot.peakLinear * 0.88f)
-        if (safePeak >= AudioMeterTapSink.CLIP_THRESHOLD_LINEAR) {
-            meterSlot.clipHoldFrames = AudioMeterTapSink.CLIP_HOLD_BLOCKS
-        } else if (meterSlot.clipHoldFrames > 0) {
-            meterSlot.clipHoldFrames--
-        }
-        for (idx in 0 until 16) {
-            val count = scratchBandCounts[idx]
-            val rawBand = if (count > 0) (scratchBandAccum[idx] / count) * 2.2f else 0f
-            val safeRaw = if (rawBand.isFinite()) rawBand.coerceIn(0f, 1f) else 0f
-            val prevVal = meterSlot.spectrumBands[idx].let { if (it.isFinite()) it else 0f }
-            meterSlot.spectrumBands[idx] = (prevVal * 0.4f + safeRaw * 0.6f).coerceIn(0.05f, 1f)
-        }
-        meterSlot.version.incrementAndGet()
+        sampleLoop.processBuffer(
+            inputBuffer = inputBuffer,
+            outBuffer = outBuffer,
+            config = configRef.get(),
+            channels = outputAudioFormat.channelCount,
+            encoding = outputAudioFormat.encoding,
+            recordInlineMeters = !externalMeterTapActive && isMeterPublisher,
+            meterSlot = meterSlot
+        )
     }
 
     override fun onReset() {

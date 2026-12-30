@@ -24,7 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.FilledTonalButton
@@ -37,11 +37,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.ui.components.liquidGlassSurface
 import com.example.R
 import com.example.data.model.AudioTrack
 import com.example.ui.components.CategoryArtType
@@ -151,7 +154,7 @@ internal fun BrowseFoldersTab(
                     }
                     segments.forEachIndexed { idx, seg ->
                         Icon(
-                            imageVector = Icons.Filled.ChevronRight,
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp)
@@ -244,22 +247,22 @@ internal fun BrowseFoldersTab(
                 ) {
                     items(visibleChildren, key = { "sub_${it.fullPath}" }) { child ->
                         val isPaneSelected = (effectiveSelection as? BrowseSelection.FolderPath)?.relativePath == child.fullPath
+                        val isDark = MaterialTheme.colorScheme.background.luminance() < 0.4f
+                        val cardShape = RoundedCornerShape(18.dp)
                         Surface(
-                            color = if (isPaneSelected) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
-                            } else {
-                                MaterialTheme.colorScheme.surface
-                            },
+                            color = Color.Transparent,
                             contentColor = MaterialTheme.colorScheme.onSurface,
-                            shape = RoundedCornerShape(16.dp),
+                            shape = cardShape,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .border(
-                                    1.dp,
-                                    if (isPaneSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                                    RoundedCornerShape(16.dp)
+                                .liquidGlassSurface(
+                                    shape = cardShape,
+                                    isDark = isDark,
+                                    baseColor = if (isPaneSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                                    surfaceAlpha = if (isPaneSelected) (if (isDark) 0.42f else 0.78f) else (if (isDark) 0.52f else 0.80f),
+                                    accentColor = if (isPaneSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
                                 )
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(cardShape)
                                 .clickable {
                                     onFolderPathChange(child.fullPath)
                                     if (useTwoPane) {
@@ -302,7 +305,7 @@ internal fun BrowseFoldersTab(
                                     )
                                 }
                                 Icon(
-                                    imageVector = Icons.Filled.ChevronRight,
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -364,22 +367,22 @@ internal fun BrowseFoldersTab(
         ) {
             items(libraryState.folders, key = { it.name }) { folder ->
                 val isPaneSelected = (effectiveSelection as? BrowseSelection.Folder)?.name == folder.name
+                val isDark = MaterialTheme.colorScheme.background.luminance() < 0.4f
+                val cardShape = RoundedCornerShape(18.dp)
                 Surface(
-                    color = if (isPaneSelected) {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
-                    } else {
-                        MaterialTheme.colorScheme.surface
-                    },
+                    color = Color.Transparent,
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = cardShape,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(
-                            1.dp,
-                            if (isPaneSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                            RoundedCornerShape(16.dp)
+                        .liquidGlassSurface(
+                            shape = cardShape,
+                            isDark = isDark,
+                            baseColor = if (isPaneSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                            surfaceAlpha = if (isPaneSelected) (if (isDark) 0.42f else 0.78f) else (if (isDark) 0.52f else 0.80f),
+                            accentColor = if (isPaneSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
                         )
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(cardShape)
                         .clickable {
                             if (useTwoPane) {
                                 onSelectPane(BrowseSelection.Folder(folder.name))

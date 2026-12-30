@@ -69,10 +69,8 @@ import com.example.data.model.TrackLyrics
 import com.example.playback.PlaybackUiState
 import com.example.ui.components.LyricsPanel
 import com.example.ui.components.UpNextInlinePanel
-import com.example.ui.util.ChapterNavigator
-import com.example.ui.util.formatDurationMs
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.ui.graphics.luminance
+import com.example.ui.components.liquidGlassSurface
 import java.util.Locale
 
 @Composable
@@ -270,13 +268,21 @@ internal fun NowPlayingUtilityStrip(
         enter = if (reduceMotion) EnterTransition.None else fadeIn() + expandVertically(),
         exit = if (reduceMotion) ExitTransition.None else fadeOut() + shrinkVertically()
     ) {
+        val isDark = MaterialTheme.colorScheme.background.luminance() < 0.4f
+        val stripShape = RoundedCornerShape(22.dp)
         Surface(
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            color = Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onSurface,
-            shape = RoundedCornerShape(18.dp),
+            shape = stripShape,
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, outlineColor, RoundedCornerShape(18.dp))
+                .liquidGlassSurface(
+                    shape = stripShape,
+                    isDark = isDark,
+                    baseColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    surfaceAlpha = if (isDark) 0.56f else 0.78f,
+                    accentColor = animatedAccent
+                )
         ) {
             FlowRow(
                 modifier = Modifier
@@ -476,98 +482,6 @@ internal fun NowPlayingTabletSidePane(
                     .weight(1f)
                     .fillMaxWidth()
             )
-        }
-    }
-}
-
-@Composable
-internal fun NowPlayingChapterStrip(
-    bookmarks: List<TrackBookmark>,
-    positionMs: Long,
-    accentColor: Color,
-    outlineColor: Color,
-    onSeekTo: (Long) -> Unit,
-    onOpenBookmarks: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    if (bookmarks.isEmpty()) return
-    val sorted = androidx.compose.runtime.remember(bookmarks) {
-        bookmarks.sortedBy { it.positionMs }
-    }
-    val activeIdx = ChapterNavigator.activeChapterIndex(sorted, positionMs)
-    val activeBookmark = if (activeIdx >= 0) sorted[activeIdx] else null
-    val prevTarget = ChapterNavigator.previousChapterTargetMs(sorted, positionMs)
-    val nextTarget = ChapterNavigator.nextChapterTargetMs(sorted, positionMs)
-
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(14.dp),
-        modifier = modifier
-            .fillMaxWidth()
-            .border(1.dp, outlineColor, RoundedCornerShape(14.dp))
-            .testTag("np_chapter_strip")
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            IconButton(
-                onClick = { prevTarget?.let(onSeekTo) },
-                enabled = prevTarget != null,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("np_chapter_prev_button")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                    contentDescription = "Previous chapter",
-                    tint = if (prevTarget != null) accentColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                )
-            }
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = 48.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(onClick = onOpenBookmarks)
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-                    .testTag("np_chapter_active_label")
-            ) {
-                val label = activeBookmark?.label?.ifBlank { "Chapter ${activeIdx + 1}" } ?: "Intro"
-                val indexBadge = if (activeIdx >= 0) "${activeIdx + 1}/${sorted.size}" else "0/${sorted.size}"
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "$indexBadge • ${formatDurationMs(activeBookmark?.positionMs ?: 0L)}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                    color = accentColor,
-                    maxLines = 1
-                )
-            }
-
-            IconButton(
-                onClick = { nextTarget?.let(onSeekTo) },
-                enabled = nextTarget != null,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("np_chapter_next_button")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = "Next chapter",
-                    tint = if (nextTarget != null) accentColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                )
-            }
         }
     }
 }

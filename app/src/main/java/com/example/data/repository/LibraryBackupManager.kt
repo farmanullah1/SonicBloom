@@ -16,10 +16,14 @@ import com.example.data.local.TrackBookmarkEntity
 import com.example.data.local.TrackLyricsEntity
 import com.example.data.local.TrackMetadataOverrideEntity
 import com.example.data.model.AudioTrack
+import com.example.data.model.BackupExportBaseline
+import com.example.data.model.BackupPreviewSummary
 import com.example.data.model.PlaylistInfo
 import com.example.ui.util.BackupRestoreSummary
 import com.example.ui.util.LibraryBackupCodec
 import com.example.ui.util.M3uPlaylistCodec
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -48,7 +52,32 @@ internal class LibraryBackupManager(
         trackLinerNotes: Map<String, String>,
         pinnedPlaylistIds: Set<Long>
     ) -> Unit)? = null,
-    private val onBackupExported: (suspend (Long) -> Unit)? = null
+    private val restorePhase22Preferences: (suspend (
+        crossfadeCurvePreset: String?,
+        fadeOnPauseEnabled: Boolean?,
+        tubeWarmthStrength: Float?,
+        roomAmbienceStrength: Float?,
+        albumTags: Map<String, List<String>>,
+        historyTimestamps: Map<String, Long>,
+        silenceAwareTransitionsEnabled: Boolean?
+    ) -> Unit)? = null,
+    private val restorePhase23Preferences: (suspend (
+        loudnessMatchedEqAb: Boolean?,
+        subBassMonoCutoffHz: Int?,
+        spatialSoundstagePreset: String?
+    ) -> Unit)? = null,
+    private val restorePhase24Preferences: (suspend (
+        tiltEqDb: Float?,
+        volumeCapDb: Float?,
+        stereoSwapChannels: Boolean?,
+        phaseInvertEnabled: Boolean?,
+        eqSnapshotSlotA: String?,
+        eqSnapshotSlotB: String?,
+        radioMoodLock: String?,
+        radioSkippedArtists: List<String>
+    ) -> Unit)? = null,
+    private val onBackupExported: (suspend (Long) -> Unit)? = null,
+    private val onBackupBaselineExported: (suspend (BackupExportBaseline) -> Unit)? = null
 ) {
     suspend fun exportPlaylistToM3u(
         targetUri: Uri,
@@ -142,17 +171,59 @@ internal class LibraryBackupManager(
                 bookmarkNotes = studioPrefs?.bookmarkNotes.orEmpty(),
                 playlistOverrides = studioPrefs?.playlistOverrides.orEmpty(),
                 trackLinerNotes = studioPrefs?.trackLinerNotes.orEmpty(),
-                pinnedPlaylistIds = studioPrefs?.pinnedPlaylistIds.orEmpty()
+                pinnedPlaylistIds = studioPrefs?.pinnedPlaylistIds.orEmpty(),
+                crossfadeCurvePreset = studioPrefs?.crossfadeCurvePreset?.name,
+                fadeOnPauseEnabled = studioPrefs?.fadeOnPauseEnabled,
+                tubeWarmthStrength = studioPrefs?.tubeWarmthStrength,
+                roomAmbienceStrength = studioPrefs?.roomAmbienceStrength,
+                albumTags = studioPrefs?.albumTags.orEmpty(),
+                historyTimestamps = studioPrefs?.historyTimestamps.orEmpty(),
+                silenceAwareTransitionsEnabled = studioPrefs?.silenceAwareTransitionsEnabled,
+                loudnessMatchedEqAb = studioPrefs?.loudnessMatchedEqAb,
+                subBassMonoCutoffHz = studioPrefs?.subBassMonoCutoffHz,
+                spatialSoundstagePreset = studioPrefs?.spatialSoundstagePreset?.name,
+                tiltEqDb = studioPrefs?.tiltEqDb,
+                volumeCapDb = studioPrefs?.volumeCapDb,
+                stereoSwapChannels = studioPrefs?.stereoSwapChannels,
+                phaseInvertEnabled = studioPrefs?.phaseInvertEnabled,
+                eqSnapshotSlotA = studioPrefs?.eqSnapshotSlotA?.let { Json.encodeToString(it.sanitized()) },
+                eqSnapshotSlotB = studioPrefs?.eqSnapshotSlotB?.let { Json.encodeToString(it.sanitized()) },
+                radioMoodLock = studioPrefs?.radioMoodLock,
+                radioSkippedArtists = studioPrefs?.radioSkippedArtists?.toList()?.sorted().orEmpty()
             )
             val encoded = LibraryBackupCodec.encode(snapshot)
             context.contentResolver.openOutputStream(targetUri)?.bufferedWriter()?.use { writer ->
                 writer.write(encoded)
             } ?: error("Unable to open backup destination.")
-            onBackupExported?.invoke(System.currentTimeMillis())
+            val exportTs = System.currentTimeMillis()
+            onBackupExported?.invoke(exportTs)
+            onBackupBaselineExported?.invoke(
+                BackupExportBaseline(
+                    timestampMs = exportTs,
+                    favoriteCount = favs.size,
+                    playlistCount = playlistPairs.size,
+                    overrideCount = overrides.size,
+                    annotationCount = annotations.size,
+                    smartPlaylistCount = smartPlaylists.size,
+                    albumTagCount = studioPrefs?.albumTags?.size ?: 0,
+                    themePresetCount = studioPrefs?.customThemePresets?.size ?: 0,
+                    audioMemoryCount = studioPrefs?.perTrackAudioMemory?.size ?: 0
+                )
+            )
             playlistPairs.size + favs.size + bookmarks.size + overrides.size + annotations.size +
                 smartPlaylists.size + (studioPrefs?.customThemePresets?.size ?: 0) +
                 (studioPrefs?.perTrackAudioMemory?.size ?: 0) + (studioPrefs?.genreEqBindings?.size ?: 0) +
                 (studioPrefs?.playlistOverrides?.size ?: 0) + (studioPrefs?.trackLinerNotes?.size ?: 0)
+        }
+    }
+
+    suspend fun inspectLibraryBackupJson(sourceUri: Uri): Result<BackupPreviewSummary> = withContext(Dispatchers.IO) {
+        runCatching {
+            val raw = context.contentResolver.openInputStream(sourceUri)?.bufferedReader()?.use { it.readText() }
+                ?.takeIf { it.isNotBlank() }
+                ?: error("Backup file is empty or unreadable.")
+            val backup = LibraryBackupCodec.decode(raw).getOrThrow()
+            LibraryBackupCodec.buildPreviewSummary(backup)
         }
     }
 
@@ -313,6 +384,30 @@ internal class LibraryBackupManager(
                     backup.playlistOverrides,
                     backup.trackLinerNotes,
                     backup.pinnedPlaylistIds
+                )
+                restorePhase22Preferences?.invoke(
+                    backup.crossfadeCurvePreset,
+                    backup.fadeOnPauseEnabled,
+                    backup.tubeWarmthStrength,
+                    backup.roomAmbienceStrength,
+                    backup.albumTags,
+                    backup.historyTimestamps,
+                    backup.silenceAwareTransitionsEnabled
+                )
+                restorePhase23Preferences?.invoke(
+                    backup.loudnessMatchedEqAb,
+                    backup.subBassMonoCutoffHz,
+                    backup.spatialSoundstagePreset
+                )
+                restorePhase24Preferences?.invoke(
+                    backup.tiltEqDb,
+                    backup.volumeCapDb,
+                    backup.stereoSwapChannels,
+                    backup.phaseInvertEnabled,
+                    backup.eqSnapshotSlotA,
+                    backup.eqSnapshotSlotB,
+                    backup.radioMoodLock,
+                    backup.radioSkippedArtists
                 )
 
                 BackupRestoreSummary(

@@ -187,7 +187,8 @@ internal fun SonicBloomToolModals(
             inspectedTrack?.id, equalizerState, playbackHeaderState.preampGainDb,
             playbackHeaderState.stereoBalance, playbackHeaderState.monoDownmixEnabled,
             libraryState.volumeNormalizationEnabled, libraryState.crossfeedEnabled,
-            libraryState.crossfeedStrength, libraryState.nightCompressorEnabled, albumTrim
+            libraryState.crossfeedStrength, libraryState.nightCompressorEnabled,
+            libraryState.tubeWarmthStrength, libraryState.roomAmbienceStrength, albumTrim
         ) {
             buildAudioSignalChain(
                 track = inspectedTrack,
@@ -199,7 +200,9 @@ internal fun SonicBloomToolModals(
                 crossfeedEnabled = libraryState.crossfeedEnabled,
                 crossfeedStrength = libraryState.crossfeedStrength,
                 nightCompressorEnabled = libraryState.nightCompressorEnabled,
-                albumTrim = albumTrim
+                albumTrim = albumTrim,
+                tubeWarmthStrength = libraryState.tubeWarmthStrength,
+                roomAmbienceStrength = libraryState.roomAmbienceStrength
             )
         }
         SignalChainInspectorSheet(

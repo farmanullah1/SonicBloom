@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -34,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -53,9 +55,22 @@ fun SleepTimerDialog(
     onToggleAutoBookmark: (Boolean) -> Unit = {}
 ) {
     val durations = listOf(15, 30, 45, 60)
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val dialogShape = RoundedCornerShape(28.dp)
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
+        shape = dialogShape,
+        modifier = Modifier
+            .widthIn(max = 600.dp)
+            .liquidGlassSurface(
+                shape = dialogShape,
+                isDark = isDark,
+                baseColor = MaterialTheme.colorScheme.surface,
+                surfaceAlpha = if (isDark) 0.90f else 0.95f,
+                accentColor = MaterialTheme.colorScheme.primary,
+                accentRimAlpha = 0.16f
+            ),
+        containerColor = Color.Transparent,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurface,
         icon = {
@@ -245,9 +260,22 @@ fun PlaybackSpeedDialog(
     val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
     val safeSpeed = if (currentSpeed.isFinite()) currentSpeed.coerceIn(0.5f, 2.0f) else 1.0f
     val safePitch = if (currentPitch.isFinite()) currentPitch.coerceIn(0.5f, 2.0f) else 1.0f
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val dialogShape = RoundedCornerShape(28.dp)
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
+        shape = dialogShape,
+        modifier = Modifier
+            .widthIn(max = 600.dp)
+            .liquidGlassSurface(
+                shape = dialogShape,
+                isDark = isDark,
+                baseColor = MaterialTheme.colorScheme.surface,
+                surfaceAlpha = if (isDark) 0.90f else 0.95f,
+                accentColor = MaterialTheme.colorScheme.secondary,
+                accentRimAlpha = 0.16f
+            ),
+        containerColor = Color.Transparent,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurface,
         title = { Text("Speed, Pitch & Timing") },

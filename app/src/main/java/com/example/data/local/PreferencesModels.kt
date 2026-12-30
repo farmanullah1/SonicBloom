@@ -8,6 +8,9 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import com.example.data.model.AlbumTrimConfig
 import com.example.data.model.AppFontPreset
 import com.example.data.model.ArtworkStageMode
+import com.example.data.model.BackupExportBaseline
+import com.example.data.model.CrossfadeCurvePreset
+import com.example.data.model.EqSnapshotSlot
 import com.example.data.model.PlaylistPlaybackOverride
 import com.example.data.model.RouteErgonomicsProfile
 import com.example.data.model.BottomNavLabelMode
@@ -21,6 +24,7 @@ import com.example.data.model.NightScheduleConfig
 import com.example.data.model.RepeatModeOption
 import com.example.data.model.SavedAbLoop
 import com.example.data.model.SeekBarStyle
+import com.example.data.model.SpatialSoundstagePreset
 import com.example.data.model.StudioAccentPreset
 import com.example.data.model.ThemeMode
 import com.example.data.model.ThemePresetBundle
@@ -121,7 +125,30 @@ data class PlayerPreferences(
     val trackLinerNotes: Map<String, String> = emptyMap(),
     // Phase 18 Pinned Playlists & Backup Freshness
     val pinnedPlaylistIds: Set<Long> = emptySet(),
-    val lastBackupTimestampMs: Long = 0L
+    val lastBackupTimestampMs: Long = 0L,
+    // Phase 21 DSP, Crossfade Curves, Album Tags & History Timeline
+    val crossfadeCurvePreset: CrossfadeCurvePreset = CrossfadeCurvePreset.EQUAL_POWER,
+    val fadeOnPauseEnabled: Boolean = true,
+    val tubeWarmthStrength: Float = 0f,
+    val roomAmbienceStrength: Float = 0f,
+    val albumTags: Map<String, List<String>> = emptyMap(),
+    val historyTimestamps: Map<String, Long> = emptyMap(),
+    // Phase 22 Silence-Aware Transitions
+    val silenceAwareTransitionsEnabled: Boolean = false,
+    // Phase 23 DSP: Loudness-Matched EQ A/B, Sub-Bass Mono Maker, Spatial Soundstage Presets
+    val loudnessMatchedEqAb: Boolean = true,
+    val subBassMonoCutoffHz: Int = 0,
+    val spatialSoundstagePreset: SpatialSoundstagePreset = SpatialSoundstagePreset.OFF,
+    // Phase 24 DSP, EQ Snapshots, Smart Radio Steering & Backup Baseline
+    val tiltEqDb: Float = 0f,
+    val volumeCapDb: Float = 0f,
+    val stereoSwapChannels: Boolean = false,
+    val phaseInvertEnabled: Boolean = false,
+    val eqSnapshotSlotA: EqSnapshotSlot? = null,
+    val eqSnapshotSlotB: EqSnapshotSlot? = null,
+    val radioMoodLock: String? = null,
+    val radioSkippedArtists: Set<String> = emptySet(),
+    val backupExportBaseline: BackupExportBaseline? = null
 ) {
     fun toThemePresetBundle(name: String): ThemePresetBundle = ThemePresetBundle(
         name = name,
@@ -270,4 +297,27 @@ internal object PreferencesKeys {
     // Phase 18 Pinned Playlists & Backup Freshness
     val PINNED_PLAYLIST_IDS_JSON = stringPreferencesKey("pinned_playlist_ids_json")
     val LAST_BACKUP_TIMESTAMP_MS = longPreferencesKey("last_backup_timestamp_ms")
+    // Phase 21 DSP, Crossfade Curves, Album Tags & History Timeline
+    val CROSSFADE_CURVE_PRESET = stringPreferencesKey("crossfade_curve_preset")
+    val FADE_ON_PAUSE_ENABLED = booleanPreferencesKey("fade_on_pause_enabled")
+    val TUBE_WARMTH_STRENGTH = floatPreferencesKey("tube_warmth_strength")
+    val ROOM_AMBIENCE_STRENGTH = floatPreferencesKey("room_ambience_strength")
+    val ALBUM_TAGS_JSON = stringPreferencesKey("album_tags_json")
+    val HISTORY_TIMESTAMPS_JSON = stringPreferencesKey("history_timestamps_json")
+    // Phase 22 Silence-Aware Transitions
+    val SILENCE_AWARE_TRANSITIONS = booleanPreferencesKey("silence_aware_transitions")
+    // Phase 23 DSP
+    val LOUDNESS_MATCHED_EQ_AB = booleanPreferencesKey("loudness_matched_eq_ab")
+    val SUB_BASS_MONO_CUTOFF_HZ = intPreferencesKey("sub_bass_mono_cutoff_hz")
+    val SPATIAL_SOUNDSTAGE_PRESET = stringPreferencesKey("spatial_soundstage_preset")
+    // Phase 24
+    val TILT_EQ_DB = floatPreferencesKey("tilt_eq_db")
+    val VOLUME_CAP_DB = floatPreferencesKey("volume_cap_db")
+    val STEREO_SWAP_CHANNELS = booleanPreferencesKey("stereo_swap_channels")
+    val PHASE_INVERT_ENABLED = booleanPreferencesKey("phase_invert_enabled")
+    val EQ_SNAPSHOT_SLOT_A_JSON = stringPreferencesKey("eq_snapshot_slot_a_json")
+    val EQ_SNAPSHOT_SLOT_B_JSON = stringPreferencesKey("eq_snapshot_slot_b_json")
+    val RADIO_MOOD_LOCK = stringPreferencesKey("radio_mood_lock")
+    val RADIO_SKIPPED_ARTISTS_JSON = stringPreferencesKey("radio_skipped_artists_json")
+    val BACKUP_EXPORT_BASELINE_JSON = stringPreferencesKey("backup_export_baseline_json")
 }

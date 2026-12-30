@@ -10,6 +10,7 @@ import com.example.data.local.TrackAnnotationEntity
 import com.example.data.local.TrackBookmarkEntity
 import com.example.data.local.TrackLyricsEntity
 import com.example.data.local.TrackMetadataOverrideEntity
+import com.example.data.model.BackupPreviewSummary
 import com.example.data.model.PlaylistPlaybackOverride
 import com.example.data.model.SavedAbLoop
 import com.example.data.model.ThemePresetBundle
@@ -101,7 +102,7 @@ data class BackupDeviceEqProfileEntry(
 
 @Serializable
 data class SonicBloomBackupV1(
-    val schemaVersion: Int = 4,
+    val schemaVersion: Int = 7,
     val exportedAt: Long = System.currentTimeMillis(),
     val favoriteTrackIds: List<String> = emptyList(),
     val playlists: List<BackupPlaylistEntry> = emptyList(),
@@ -124,7 +125,28 @@ data class SonicBloomBackupV1(
     // Phase 18 additions (backwards-compatible with v1-v3)
     val playlistOverrides: Map<Long, PlaylistPlaybackOverride> = emptyMap(),
     val trackLinerNotes: Map<String, String> = emptyMap(),
-    val pinnedPlaylistIds: Set<Long> = emptySet()
+    val pinnedPlaylistIds: Set<Long> = emptySet(),
+    // Phase 22 additions (backwards-compatible with v1-v4)
+    val crossfadeCurvePreset: String? = null,
+    val fadeOnPauseEnabled: Boolean? = null,
+    val tubeWarmthStrength: Float? = null,
+    val roomAmbienceStrength: Float? = null,
+    val albumTags: Map<String, List<String>> = emptyMap(),
+    val historyTimestamps: Map<String, Long> = emptyMap(),
+    val silenceAwareTransitionsEnabled: Boolean? = null,
+    // Phase 23 additions (backwards-compatible with v1-v5)
+    val loudnessMatchedEqAb: Boolean? = null,
+    val subBassMonoCutoffHz: Int? = null,
+    val spatialSoundstagePreset: String? = null,
+    // Phase 24 additions (backwards-compatible with v1-v6)
+    val tiltEqDb: Float? = null,
+    val volumeCapDb: Float? = null,
+    val stereoSwapChannels: Boolean? = null,
+    val phaseInvertEnabled: Boolean? = null,
+    val eqSnapshotSlotA: String? = null,
+    val eqSnapshotSlotB: String? = null,
+    val radioMoodLock: String? = null,
+    val radioSkippedArtists: List<String> = emptyList()
 )
 
 data class BackupRestoreSummary(
@@ -168,10 +190,28 @@ object LibraryBackupCodec {
         bookmarkNotes: Map<String, String> = emptyMap(),
         playlistOverrides: Map<Long, PlaylistPlaybackOverride> = emptyMap(),
         trackLinerNotes: Map<String, String> = emptyMap(),
-        pinnedPlaylistIds: Set<Long> = emptySet()
+        pinnedPlaylistIds: Set<Long> = emptySet(),
+        crossfadeCurvePreset: String? = null,
+        fadeOnPauseEnabled: Boolean? = null,
+        tubeWarmthStrength: Float? = null,
+        roomAmbienceStrength: Float? = null,
+        albumTags: Map<String, List<String>> = emptyMap(),
+        historyTimestamps: Map<String, Long> = emptyMap(),
+        silenceAwareTransitionsEnabled: Boolean? = null,
+        loudnessMatchedEqAb: Boolean? = null,
+        subBassMonoCutoffHz: Int? = null,
+        spatialSoundstagePreset: String? = null,
+        tiltEqDb: Float? = null,
+        volumeCapDb: Float? = null,
+        stereoSwapChannels: Boolean? = null,
+        phaseInvertEnabled: Boolean? = null,
+        eqSnapshotSlotA: String? = null,
+        eqSnapshotSlotB: String? = null,
+        radioMoodLock: String? = null,
+        radioSkippedArtists: List<String> = emptyList()
     ): SonicBloomBackupV1 {
         return SonicBloomBackupV1(
-            schemaVersion = 4,
+            schemaVersion = 7,
             favoriteTrackIds = favorites.map { it.trackId },
             playlists = playlists.map { (name, ids) -> BackupPlaylistEntry(name, ids) },
             playHistory = playHistory.map { BackupPlayHistoryEntry(it.trackId, it.playCount, it.lastPlayedAt) },
@@ -244,15 +284,62 @@ object LibraryBackupCodec {
             bookmarkNotes = bookmarkNotes,
             playlistOverrides = playlistOverrides,
             trackLinerNotes = trackLinerNotes,
-            pinnedPlaylistIds = pinnedPlaylistIds
+            pinnedPlaylistIds = pinnedPlaylistIds,
+            crossfadeCurvePreset = crossfadeCurvePreset,
+            fadeOnPauseEnabled = fadeOnPauseEnabled,
+            tubeWarmthStrength = tubeWarmthStrength,
+            roomAmbienceStrength = roomAmbienceStrength,
+            albumTags = albumTags,
+            historyTimestamps = historyTimestamps,
+            silenceAwareTransitionsEnabled = silenceAwareTransitionsEnabled,
+            loudnessMatchedEqAb = loudnessMatchedEqAb,
+            subBassMonoCutoffHz = subBassMonoCutoffHz,
+            spatialSoundstagePreset = spatialSoundstagePreset,
+            tiltEqDb = tiltEqDb,
+            volumeCapDb = volumeCapDb,
+            stereoSwapChannels = stereoSwapChannels,
+            phaseInvertEnabled = phaseInvertEnabled,
+            eqSnapshotSlotA = eqSnapshotSlotA,
+            eqSnapshotSlotB = eqSnapshotSlotB,
+            radioMoodLock = radioMoodLock,
+            radioSkippedArtists = radioSkippedArtists
         )
     }
+
+    fun buildPreviewSummary(backup: SonicBloomBackupV1): BackupPreviewSummary =
+        BackupPreviewSummary(
+            schemaVersion = backup.schemaVersion,
+            exportedAtMs = backup.exportedAt,
+            favoriteCount = backup.favoriteTrackIds.size,
+            playlistCount = backup.playlists.size,
+            bookmarkCount = backup.bookmarks.size,
+            overrideCount = backup.metadataOverrides.size,
+            lyricsCount = backup.lyrics.size,
+            annotationCount = backup.trackAnnotations.size,
+            smartPlaylistCount = backup.customSmartPlaylists.size,
+            themePresetCount = backup.customThemePresets.size,
+            audioMemoryCount = backup.perTrackAudioMemory.size,
+            genreBindingCount = backup.genreEqBindings.size,
+            historyTimestampCount = backup.historyTimestamps.size,
+            albumTagCount = backup.albumTags.size,
+            hasPhase23DspSettings = backup.loudnessMatchedEqAb != null ||
+                backup.subBassMonoCutoffHz != null ||
+                backup.spatialSoundstagePreset != null,
+            hasPhase24DspSettings = backup.tiltEqDb != null ||
+                backup.volumeCapDb != null ||
+                backup.stereoSwapChannels != null ||
+                backup.phaseInvertEnabled != null ||
+                backup.eqSnapshotSlotA != null ||
+                backup.eqSnapshotSlotB != null,
+            hasRadioSettings = !backup.radioMoodLock.isNullOrBlank() ||
+                backup.radioSkippedArtists.isNotEmpty()
+        )
 
     fun encode(snapshot: SonicBloomBackupV1): String = json.encodeToString(snapshot)
 
     fun decode(rawJson: String): Result<SonicBloomBackupV1> = runCatching {
         val parsed = json.decodeFromString<SonicBloomBackupV1>(rawJson)
-        require(parsed.schemaVersion in 1..4) { "Unsupported backup schema version: ${parsed.schemaVersion}" }
+        require(parsed.schemaVersion in 1..7) { "Unsupported backup schema version: ${parsed.schemaVersion}" }
         parsed
     }
 }

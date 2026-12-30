@@ -8,6 +8,7 @@ import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.example.data.local.PreferencesRepository
 import com.example.data.local.SonicBloomDatabase
+import com.example.data.repository.BackupPreferenceHooks
 import com.example.data.repository.ErrorLogRepository
 import com.example.data.repository.MusicLibraryRepository
 import com.example.diagnostics.AppErrorLogger
@@ -33,31 +34,64 @@ class AppContainer(application: Application) {
         context = application,
         dao = database.sonicBloomDao(),
         database = database,
-        studioPreferencesSnapshotProvider = { preferencesRepository.preferences.first() },
-        restoreStudioPreferences = { presets, genreBindings, audioMemory, collectionOverrides, savedLoops, bookmarkNotes ->
-            preferencesRepository.restoreStudioPreferencesFromBackup(
-                customThemePresets = presets,
-                genreEqBindings = genreBindings,
-                perTrackAudioMemory = audioMemory,
-                collectionThemeOverrides = collectionOverrides,
-                savedAbLoops = savedLoops,
-                bookmarkNotes = bookmarkNotes
-            )
-        },
-        restorePhase18Preferences = { playlistOverrides, trackLinerNotes, pinnedPlaylistIds ->
-            preferencesRepository.restoreStudioPreferencesFromBackup(
-                customThemePresets = emptyList(),
-                genreEqBindings = emptyMap(),
-                perTrackAudioMemory = emptyMap(),
-                collectionThemeOverrides = emptyMap(),
-                savedAbLoops = emptyMap(),
-                bookmarkNotes = emptyMap(),
-                playlistOverrides = playlistOverrides,
-                trackLinerNotes = trackLinerNotes,
-                pinnedPlaylistIds = pinnedPlaylistIds
-            )
-        },
-        onBackupExported = { ts -> preferencesRepository.setLastBackupTimestampMs(ts) }
+        backupHooks = BackupPreferenceHooks(
+            snapshotProvider = { preferencesRepository.preferences.first() },
+            restoreStudio = { presets, genreBindings, audioMemory, collectionOverrides, savedLoops, bookmarkNotes ->
+                preferencesRepository.restoreStudioPreferencesFromBackup(
+                    customThemePresets = presets,
+                    genreEqBindings = genreBindings,
+                    perTrackAudioMemory = audioMemory,
+                    collectionThemeOverrides = collectionOverrides,
+                    savedAbLoops = savedLoops,
+                    bookmarkNotes = bookmarkNotes
+                )
+            },
+            restorePhase18 = { playlistOverrides, trackLinerNotes, pinnedPlaylistIds ->
+                preferencesRepository.restoreStudioPreferencesFromBackup(
+                    customThemePresets = emptyList(),
+                    genreEqBindings = emptyMap(),
+                    perTrackAudioMemory = emptyMap(),
+                    collectionThemeOverrides = emptyMap(),
+                    savedAbLoops = emptyMap(),
+                    bookmarkNotes = emptyMap(),
+                    playlistOverrides = playlistOverrides,
+                    trackLinerNotes = trackLinerNotes,
+                    pinnedPlaylistIds = pinnedPlaylistIds
+                )
+            },
+            restorePhase22 = { curve, fadeOnPause, tube, room, tags, historyTs, silenceAware ->
+                preferencesRepository.restorePhase22PreferencesFromBackup(
+                    crossfadeCurvePreset = curve,
+                    fadeOnPauseEnabled = fadeOnPause,
+                    tubeWarmthStrength = tube,
+                    roomAmbienceStrength = room,
+                    albumTags = tags,
+                    historyTimestamps = historyTs,
+                    silenceAwareTransitionsEnabled = silenceAware
+                )
+            },
+            restorePhase23 = { loudnessMatched, subBassCutoffHz, spatialPreset ->
+                preferencesRepository.restorePhase23PreferencesFromBackup(
+                    loudnessMatchedEqAb = loudnessMatched,
+                    subBassMonoCutoffHz = subBassCutoffHz,
+                    spatialSoundstagePreset = spatialPreset
+                )
+            },
+            restorePhase24 = { tiltEqDb, volumeCapDb, swapChannels, phaseInvert, slotA, slotB, moodLock, skippedArtists ->
+                preferencesRepository.restorePhase24PreferencesFromBackup(
+                    tiltEqDb = tiltEqDb,
+                    volumeCapDb = volumeCapDb,
+                    stereoSwapChannels = swapChannels,
+                    phaseInvertEnabled = phaseInvert,
+                    eqSnapshotSlotA = slotA,
+                    eqSnapshotSlotB = slotB,
+                    radioMoodLock = moodLock,
+                    radioSkippedArtists = skippedArtists
+                )
+            },
+            onBackupExported = { ts -> preferencesRepository.setLastBackupTimestampMs(ts) },
+            onBackupBaselineExported = { baseline -> preferencesRepository.setBackupExportBaseline(baseline) }
+        )
     )
     val stereoBalanceAudioProcessor: StereoBalanceAudioProcessor = StereoBalanceAudioProcessor()
     val audioEffectManager: AudioEffectManager = AudioEffectManager(stereoBalanceAudioProcessor)

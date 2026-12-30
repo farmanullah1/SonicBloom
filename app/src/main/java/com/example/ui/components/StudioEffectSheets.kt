@@ -2,36 +2,28 @@ package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Equalizer
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -45,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -99,22 +92,51 @@ fun EqualizerBottomSheet(
     onCrossfeedStrengthChange: (Float) -> Unit = {},
     onNightCompressorChange: (Boolean) -> Unit = {},
     onShareEqPresetJson: (() -> Unit)? = null,
-    onImportEqPresetJson: (() -> Unit)? = null
+    onImportEqPresetJson: (() -> Unit)? = null,
+    tubeWarmthStrength: Float = 0f,
+    roomAmbienceStrength: Float = 0f,
+    onTubeWarmthChange: ((Float) -> Unit)? = null,
+    onRoomAmbienceChange: ((Float) -> Unit)? = null,
+    compareBypassActive: Boolean = false,
+    onToggleCompareBypass: (() -> Unit)? = null,
+    loudnessMatchedEqAb: Boolean = true,
+    abLoudnessMatchDb: Float = 0f,
+    onLoudnessMatchedEqAbChange: ((Boolean) -> Unit)? = null,
+    subBassMonoCutoffHz: Int = 0,
+    onSubBassMonoCutoffChange: ((Int) -> Unit)? = null,
+    spatialSoundstagePreset: com.example.data.model.SpatialSoundstagePreset = com.example.data.model.SpatialSoundstagePreset.OFF,
+    onApplySpatialSoundstagePreset: ((com.example.data.model.SpatialSoundstagePreset) -> Unit)? = null,
+    tiltEqDb: Float = 0f,
+    onTiltEqDbChange: ((Float) -> Unit)? = null,
+    eqSnapshotSlotA: com.example.data.model.EqSnapshotSlot? = null,
+    eqSnapshotSlotB: com.example.data.model.EqSnapshotSlot? = null,
+    onSaveEqSnapshotSlot: ((Boolean) -> Unit)? = null,
+    onLoadEqSnapshotSlot: ((Boolean) -> Unit)? = null,
+    onClearEqSnapshotSlot: ((Boolean) -> Unit)? = null,
+    volumeCapDb: Float = 0f,
+    stereoSwapChannels: Boolean = false,
+    phaseInvertEnabled: Boolean = false,
+    onVolumeCapDbChange: ((Float) -> Unit)? = null,
+    onStereoSwapChannelsChange: ((Boolean) -> Unit)? = null,
+    onPhaseInvertEnabledChange: ((Boolean) -> Unit)? = null
 ) {
     var showSaveDialog by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val reduceMotion = LocalReduceMotion.current
 
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.95f else 0.97f),
         contentColor = MaterialTheme.colorScheme.onSurface,
         contentWindowInsets = { WindowInsets.navigationBars }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .widthIn(max = 780.dp)
+                .align(Alignment.CenterHorizontally)
                 .padding(horizontal = 20.dp)
         ) {
             Row(
@@ -143,6 +165,45 @@ fun EqualizerBottomSheet(
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (onToggleCompareBypass != null && equalizerState.isEnabled) {
+                        val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (compareBypassActive) {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                if (compareBypassActive) {
+                                    MaterialTheme.colorScheme.secondary
+                                } else {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                }
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable {
+                                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                    onToggleCompareBypass()
+                                }
+                                .testTag("eq_ab_compare_button")
+                        ) {
+                            Text(
+                                text = if (compareBypassActive) "A/B: Raw" else "A/B: EQ",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (compareBypassActive) {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                },
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
                     TextButton(
                         onClick = { showSaveDialog = true },
                         enabled = equalizerState.bands.isNotEmpty() || equalizerState.dspBands.isNotEmpty(),
@@ -203,14 +264,29 @@ fun EqualizerBottomSheet(
                     )
                 }
 
+                EqualizerCompareAndTiltBar(
+                    isEqEnabled = equalizerState.isEnabled,
+                    compareBypassActive = compareBypassActive,
+                    loudnessMatchedEqAb = loudnessMatchedEqAb,
+                    abLoudnessMatchDb = abLoudnessMatchDb,
+                    onLoudnessMatchedEqAbChange = onLoudnessMatchedEqAbChange,
+                    tiltEqDb = tiltEqDb,
+                    onTiltEqDbChange = onTiltEqDbChange,
+                    eqSnapshotSlotA = eqSnapshotSlotA,
+                    eqSnapshotSlotB = eqSnapshotSlotB,
+                    onSaveEqSnapshotSlot = onSaveEqSnapshotSlot,
+                    onLoadEqSnapshotSlot = onLoadEqSnapshotSlot,
+                    onClearEqSnapshotSlot = onClearEqSnapshotSlot
+                )
+
                 EqualizerCurvePreview(
                     bands = equalizerState.bands,
                     dspBands = equalizerState.dspBands,
                     preampGainDb = preampGainDb,
                     autoEqProfileName = equalizerState.activeAutoEqProfileName,
                     autoEqPreampDb = equalizerState.autoEqPreampDb,
-                    isEnabled = equalizerState.isEnabled,
-                    activePreset = equalizerState.activePreset,
+                    isEnabled = equalizerState.isEnabled && !compareBypassActive,
+                    activePreset = if (compareBypassActive) "A/B: Raw" else equalizerState.activePreset,
                     reduceMotion = reduceMotion,
                     onDspBandLevelChange = onDspBandLevelChange
                 )
@@ -250,7 +326,21 @@ fun EqualizerBottomSheet(
                     liveMeter = liveMeter,
                     onCrossfeedEnabledChange = onCrossfeedEnabledChange,
                     onCrossfeedStrengthChange = onCrossfeedStrengthChange,
-                    onNightCompressorChange = onNightCompressorChange
+                    onNightCompressorChange = onNightCompressorChange,
+                    tubeWarmthStrength = tubeWarmthStrength,
+                    roomAmbienceStrength = roomAmbienceStrength,
+                    onTubeWarmthChange = onTubeWarmthChange,
+                    onRoomAmbienceChange = onRoomAmbienceChange,
+                    subBassMonoCutoffHz = subBassMonoCutoffHz,
+                    onSubBassMonoCutoffChange = onSubBassMonoCutoffChange,
+                    spatialSoundstagePreset = spatialSoundstagePreset,
+                    onApplySpatialSoundstagePreset = onApplySpatialSoundstagePreset,
+                    volumeCapDb = volumeCapDb,
+                    stereoSwapChannels = stereoSwapChannels,
+                    phaseInvertEnabled = phaseInvertEnabled,
+                    onVolumeCapDbChange = onVolumeCapDbChange,
+                    onStereoSwapChannelsChange = onStereoSwapChannelsChange,
+                    onPhaseInvertEnabledChange = onPhaseInvertEnabledChange
                 )
 
                 if (onShareEqPresetJson != null && onImportEqPresetJson != null) {
@@ -303,146 +393,4 @@ fun EqualizerBottomSheet(
             }
         )
     }
-}
-
-@Composable
-private fun EqualizerPresetRow(
-    equalizerState: EqualizerState,
-    presets: List<String>,
-    onSelectPreset: (String) -> Unit,
-    onDeleteCustomPreset: (String) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        presets.forEach { preset ->
-            val selected = equalizerState.activePreset == preset
-            FilterChip(
-                selected = selected,
-                onClick = { onSelectPreset(preset) },
-                label = { Text(preset, maxLines = 1, softWrap = false) },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    labelColor = MaterialTheme.colorScheme.onSurface
-                ),
-                modifier = Modifier.testTag("eq_preset_$preset")
-            )
-        }
-        equalizerState.customPresets.forEach { customName ->
-            val selected = equalizerState.activePreset == customName
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = if (selected) {
-                    MaterialTheme.colorScheme.secondaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                },
-                border = BorderStroke(
-                    1.dp,
-                    if (selected) {
-                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.7f)
-                    } else {
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-                    }
-                )
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .clickable { onSelectPreset(customName) }
-                            .padding(start = 14.dp, end = 4.dp)
-                            .testTag("eq_custom_preset_$customName"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = customName,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.onSecondaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                    IconButton(
-                        onClick = { onDeleteCustomPreset(customName) },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("eq_delete_preset_$customName")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Close,
-                            contentDescription = "Delete preset $customName",
-                            tint = if (selected) {
-                                MaterialTheme.colorScheme.onSecondaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SaveCustomEqPresetDialog(
-    presets: List<String>,
-    onDismiss: () -> Unit,
-    onSave: (String) -> Unit
-) {
-    var presetName by remember { mutableStateOf("") }
-    val trimmed = presetName.trim()
-    val invalidBuiltin = presets.any { it.equals(trimmed, ignoreCase = true) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        titleContentColor = MaterialTheme.colorScheme.onSurface,
-        textContentColor = MaterialTheme.colorScheme.onSurface,
-        title = { Text(stringResource(R.string.equalizer_save_preset)) },
-        text = {
-            OutlinedTextField(
-                value = presetName,
-                onValueChange = { presetName = it },
-                label = { Text("Preset name") },
-                isError = invalidBuiltin,
-                supportingText = if (invalidBuiltin) {
-                    { Text("Built-in preset names cannot be overwritten.") }
-                } else null,
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("eq_save_preset_input")
-            )
-        },
-        confirmButton = {
-            TextButton(
-                enabled = trimmed.isNotEmpty() && !invalidBuiltin,
-                onClick = { onSave(trimmed) },
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("eq_save_preset_confirm")
-            ) {
-                Text(stringResource(R.string.action_save))
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.minimumInteractiveComponentSize()
-            ) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        }
-    )
 }

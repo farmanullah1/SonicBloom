@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -51,6 +52,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -96,20 +99,33 @@ fun SmartPlaylistBuilderSheet(
         SmartPlaylistEvaluator.matchingTracks(allTracks, currentRuleSet).size
     }
 
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
+        shape = sheetShape,
+        containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurface,
         contentWindowInsets = { WindowInsets.navigationBars }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .widthIn(max = 720.dp)
+                .align(Alignment.CenterHorizontally)
+                .liquidGlassSurface(
+                    shape = sheetShape,
+                    isDark = isDark,
+                    baseColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    surfaceAlpha = if (isDark) 0.88f else 0.95f,
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    accentRimAlpha = 0.16f
+                )
                 .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp)
+                .padding(top = 12.dp, bottom = 28.dp)
                 .testTag("smart_builder_sheet"),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {

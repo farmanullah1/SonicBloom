@@ -66,7 +66,9 @@ fun buildAudioSignalChain(
     crossfeedEnabled: Boolean,
     crossfeedStrength: Float,
     nightCompressorEnabled: Boolean,
-    albumTrim: AlbumTrimConfig? = null
+    albumTrim: AlbumTrimConfig? = null,
+    tubeWarmthStrength: Float = 0f,
+    roomAmbienceStrength: Float = 0f
 ): List<SignalChainStage> {
     val sourceDetail = if (track != null) {
         buildList {
@@ -137,6 +139,11 @@ fun buildAudioSignalChain(
         "Full track playback"
     }
 
+    val tubePct = (tubeWarmthStrength.coerceIn(0f, 1f) * 100f).toInt()
+    val tubeActive = tubeWarmthStrength > 0.01f
+    val roomPct = (roomAmbienceStrength.coerceIn(0f, 1f) * 100f).toInt()
+    val roomActive = roomAmbienceStrength > 0.01f
+
     return listOf(
         SignalChainStage("source", "Decoder & Source", sourceDetail, track != null),
         SignalChainStage("trim", "Album Intro / Outro Trim", trimDetail, trimActive),
@@ -146,6 +153,8 @@ fun buildAudioSignalChain(
         SignalChainStage("dsp10", "10-Band Precision DSP EQ", dspDetail, equalizerState.isEnabled && activeDspBands > 0),
         SignalChainStage("hwfx", "Bass Boost & Virtualizer", hwFxDetail, hwFxActive),
         SignalChainStage("crossfeed", "Headphone Crossfeed", crossfeedDetail, crossfeedEnabled),
+        SignalChainStage("tube", "Analog Tube Warmth", if (tubeActive) "Triode harmonic drive • $tubePct%" else "Bypassed", tubeActive),
+        SignalChainStage("room", "Room Ambience", if (roomActive) "Early-reflection bloom • $roomPct%" else "Bypassed", roomActive),
         SignalChainStage("night", "Late-Night Leveler", if (nightCompressorEnabled) "3.5:1 gentle comp active" else "Bypassed", nightCompressorEnabled),
         SignalChainStage("spatial", "Stereo Stage & Balance", spatialDetail, spatialParts.isNotEmpty()),
         SignalChainStage("limiter", "Soft-Clip Safety Limiter", "Always guarding 0 dBFS headroom", true)

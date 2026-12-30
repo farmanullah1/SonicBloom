@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -29,13 +31,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +59,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.AudioTrack
+import com.example.data.model.groupAlbumsByDecade
+import com.example.ui.components.BrowseDecadeTimeline
 import com.example.ui.components.CategoryArtType
 import com.example.ui.components.CategoryArtwork
 import com.example.ui.components.FilterRecoveryChipsRow
@@ -77,9 +89,85 @@ internal fun BrowseAlbumsTab(
     onResetMinDuration: () -> Unit,
     onClearExcludedFolders: () -> Unit,
     bottomOverlayPadding: Dp,
-    emptyModifier: Modifier
+    emptyModifier: Modifier,
+    selectedAlbumMoodTag: String? = null,
+    onSelectAlbumMoodTag: (String?) -> Unit = {}
 ) {
-    if (libraryState.albums.isEmpty()) {
+    val decades = remember(libraryState.albums) {
+        groupAlbumsByDecade(libraryState.albums)
+    }
+    var selectedDecadeStart by rememberSaveable { mutableStateOf<Int?>(null) }
+    var selectedYear by rememberSaveable { mutableStateOf<Int?>(null) }
+
+    val availableMoodTags = remember(libraryState.albumTags) {
+        libraryState.albumTags.values.flatten().distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
+    }
+    val filteredAlbums = remember(
+        libraryState.albums,
+        libraryState.albumTags,
+        selectedAlbumMoodTag,
+        selectedDecadeStart,
+        selectedYear
+    ) {
+        libraryState.albums.filter { album ->
+            val moodMatch = selectedAlbumMoodTag.isNullOrBlank() ||
+                libraryState.albumTags[album.key].orEmpty().any { it.equals(selectedAlbumMoodTag, ignoreCase = true) }
+            val decadeMatch = when {
+                selectedYear != null -> album.year == selectedYear
+                selectedDecadeStart == null -> true
+                selectedDecadeStart == 0 -> album.year !in 1900..2100
+                else -> album.year in selectedDecadeStart!!..(selectedDecadeStart!! + 9)
+            }
+            moodMatch && decadeMatch
+        }
+    }
+
+    if (decades.size >= 2 || (decades.size == 1 && decades.first().decadeStart > 0)) {
+        BrowseDecadeTimeline(
+            decades = decades,
+            selectedDecadeStart = selectedDecadeStart,
+            selectedYear = selectedYear,
+            onSelectDecade = { selectedDecadeStart = it },
+            onSelectYear = { selectedYear = it }
+        )
+    }
+
+    if (availableMoodTags.isNotEmpty() || !selectedAlbumMoodTag.isNullOrBlank()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .testTag("browse_album_mood_filter_row"),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (!selectedAlbumMoodTag.isNullOrBlank()) {
+                FilterChip(
+                    selected = true,
+                    onClick = { onSelectAlbumMoodTag(null) },
+                    leadingIcon = { Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text(selectedAlbumMoodTag, maxLines = 1, softWrap = false) },
+                    shape = CircleShape,
+                    modifier = Modifier.testTag("browse_album_mood_clear_chip")
+                )
+            }
+            availableMoodTags.filterNot { it.equals(selectedAlbumMoodTag, ignoreCase = true) }.forEach { tag ->
+                FilterChip(
+                    selected = false,
+                    onClick = { onSelectAlbumMoodTag(tag) },
+                    label = { Text(tag, maxLines = 1, softWrap = false) },
+                    shape = CircleShape,
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.82f)
+                    ),
+                    modifier = Modifier.testTag("browse_album_mood_chip_${tag.lowercase().replace(" ", "_")}")
+                )
+            }
+        }
+    }
+
+    if (filteredAlbums.isEmpty()) {
         StudioEmptyState(
             icon = {
                 Icon(
@@ -89,7 +177,9 @@ internal fun BrowseAlbumsTab(
                 )
             },
             title = "No matching albums",
-            subtitle = if (libraryState.browseSearchQuery.isNotBlank()) {
+            subtitle = if (!selectedAlbumMoodTag.isNullOrBlank()) {
+                "No albums tagged \"$selectedAlbumMoodTag\" match right now."
+            } else if (libraryState.browseSearchQuery.isNotBlank()) {
                 stringResource(R.string.empty_search_subtitle)
             } else {
                 stringResource(R.string.empty_library_subtitle)
@@ -118,7 +208,7 @@ internal fun BrowseAlbumsTab(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                items(libraryState.albums, key = { it.key }) { album ->
+                items(filteredAlbums, key = { it.key }) { album ->
                     val isPaneSelected = (effectiveSelection as? BrowseSelection.Album)?.key == album.key
                     val cardShape = RoundedCornerShape(22.dp)
                     Surface(
@@ -170,6 +260,37 @@ internal fun BrowseAlbumsTab(
                                     shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.fillMaxSize()
                                 )
+                                val cardMoodTags = libraryState.albumTags[album.key].orEmpty().take(2)
+                                if (cardMoodTags.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomStart)
+                                            .padding(6.dp)
+                                            .testTag("album_mood_badges_${album.title}"),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        cardMoodTags.forEach { tag ->
+                                            Surface(
+                                                color = if (isDark) Color.Black.copy(alpha = 0.62f) else Color.White.copy(alpha = 0.86f),
+                                                contentColor = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
+                                                shape = CircleShape,
+                                                modifier = Modifier.border(
+                                                    0.5.dp,
+                                                    MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.36f else 0.24f),
+                                                    CircleShape
+                                                )
+                                            ) {
+                                                Text(
+                                                    text = tag,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                                 if (album.year > 0) {
                                     Surface(
                                         color = if (isDark) Color.Black.copy(alpha = 0.56f) else Color.White.copy(alpha = 0.84f),

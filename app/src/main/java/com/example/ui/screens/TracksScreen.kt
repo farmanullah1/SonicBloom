@@ -94,8 +94,10 @@ import com.example.ui.components.SonicBloomTopBar
 import com.example.ui.components.StudioEmptyState
 import com.example.ui.components.StudioErrorBanner
 import com.example.ui.components.TrackRowItem
+import com.example.ui.components.liquidGlassSurface
 import com.example.ui.theme.LocalReduceMotion
 import com.example.ui.viewmodel.LibraryUiState
+import androidx.compose.ui.graphics.luminance
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -133,7 +135,9 @@ fun TracksScreen(
     onResetMinDuration: () -> Unit = {},
     onClearExcludedFolders: () -> Unit = {},
     bottomOverlayPadding: Dp = 0.dp,
-    onInspectSignalChain: ((AudioTrack) -> Unit)? = null
+    onInspectSignalChain: ((AudioTrack) -> Unit)? = null,
+    selectedAlbumMoodTag: String? = null,
+    onSelectAlbumMoodTag: (String?) -> Unit = {}
 ) {
     val reduceMotion = LocalReduceMotion.current
     var multiSelectToggle by remember { mutableStateOf(false) }
@@ -149,9 +153,23 @@ fun TracksScreen(
     val isSelectionMode = selectedTrackIds.isNotEmpty() || multiSelectToggle
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
-    val playingIndex = remember(libraryState.filteredTracks, currentTrackId) {
+    val availableAlbumTags = remember(libraryState.albumTags) {
+        libraryState.albumTags.values.flatten().distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
+    }
+    val displayedTracks = remember(libraryState.filteredTracks, libraryState.albumTags, selectedAlbumMoodTag) {
+        if (selectedAlbumMoodTag.isNullOrBlank()) {
+            libraryState.filteredTracks
+        } else {
+            val matchingAlbumKeys = libraryState.albumTags.entries
+                .filter { (_, tags) -> tags.any { it.equals(selectedAlbumMoodTag, ignoreCase = true) } }
+                .map { it.key }
+                .toSet()
+            libraryState.filteredTracks.filter { track -> "${track.album}||${track.artist}" in matchingAlbumKeys }
+        }
+    }
+    val playingIndex = remember(displayedTracks, currentTrackId) {
         if (currentTrackId == null) -1
-        else libraryState.filteredTracks.indexOfFirst { it.id == currentTrackId }
+        else displayedTracks.indexOfFirst { it.id == currentTrackId }
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -167,118 +185,21 @@ fun TracksScreen(
                 onOpenGlobalSearch = onOpenGlobalSearch,
                 trailingAction = if (showInlineTopActions) {
                     {
-                        Row {
-                            IconButton(
-                                onClick = onImportAudioFiles,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("tracks_import_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.AudioFile,
-                                    contentDescription = stringResource(R.string.action_import_audio_files),
-                                    tint = MaterialTheme.colorScheme.secondary
-                                )
-                            }
-                            IconButton(
-                                onClick = onImportAudioFolder,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("tracks_import_folder_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.CreateNewFolder,
-                                    contentDescription = stringResource(R.string.action_import_folder),
-                                    tint = MaterialTheme.colorScheme.secondary
-                                )
-                            }
-                            IconButton(
-                                onClick = onRescanLibrary,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("tracks_rescan_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Refresh,
-                                    contentDescription = stringResource(R.string.action_rescan_library),
-                                    tint = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
+                        TracksInlineTopActions(
+                            onImportAudioFiles = onImportAudioFiles,
+                            onImportAudioFolder = onImportAudioFolder,
+                            onRescanLibrary = onRescanLibrary
+                        )
                     }
                 } else null
             )
 
             if (!showInlineTopActions && !isSelectionMode) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedButton(
-                        onClick = onImportAudioFiles,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("tracks_import_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.AudioFile,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.action_import_audio_files),
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onImportAudioFolder,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("tracks_import_folder_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.CreateNewFolder,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.action_import_folder),
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onRescanLibrary,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("tracks_rescan_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Refresh,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.action_rescan_library),
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1
-                        )
-                    }
-                }
+                TracksCompactActionsRow(
+                    onImportAudioFiles = onImportAudioFiles,
+                    onImportAudioFolder = onImportAudioFolder,
+                    onRescanLibrary = onRescanLibrary
+                )
             }
 
         if (libraryState.isScanning) {
@@ -316,23 +237,60 @@ fun TracksScreen(
             }
         )
 
-        AnimatedVisibility(visible = isSelectionMode && libraryState.filteredTracks.isNotEmpty()) {
+        if (availableAlbumTags.isNotEmpty() || !selectedAlbumMoodTag.isNullOrBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .testTag("tracks_mood_tag_filter_row"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (!selectedAlbumMoodTag.isNullOrBlank()) {
+                    FilterChip(
+                        selected = true,
+                        onClick = { onSelectAlbumMoodTag(null) },
+                        leadingIcon = {
+                            Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        label = { Text(selectedAlbumMoodTag, maxLines = 1, softWrap = false) },
+                        shape = CircleShape,
+                        modifier = Modifier.testTag("tracks_mood_tag_clear_chip")
+                    )
+                }
+                availableAlbumTags.filterNot { it.equals(selectedAlbumMoodTag, ignoreCase = true) }.forEach { tag ->
+                    FilterChip(
+                        selected = false,
+                        onClick = { onSelectAlbumMoodTag(tag) },
+                        label = { Text(tag, maxLines = 1, softWrap = false) },
+                        shape = CircleShape,
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.82f)
+                        ),
+                        modifier = Modifier.testTag("tracks_mood_tag_chip_${tag.lowercase().replace(" ", "_")}")
+                    )
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = isSelectionMode && displayedTracks.isNotEmpty()) {
             BatchSelectionBar(
                 selectedCount = selectedTrackIds.size,
-                onSelectAll = { onSelectAllTracks(libraryState.filteredTracks) },
+                onSelectAll = { onSelectAllTracks(displayedTracks) },
                 onPlayNext = {
                     multiSelectToggle = false
-                    onBatchPlayNext(libraryState.filteredTracks)
+                    onBatchPlayNext(displayedTracks)
                 },
                 onAddToQueue = {
                     multiSelectToggle = false
-                    onBatchAddToQueue(libraryState.filteredTracks)
+                    onBatchAddToQueue(displayedTracks)
                 },
                 onAddToPlaylist = {
                     onBatchOpenPlaylistPicker()
                 },
                 onEditTags = onBatchEditTags?.let { fn ->
-                    { fn(libraryState.filteredTracks) }
+                    { fn(displayedTracks) }
                 },
                 onClearSelection = {
                     multiSelectToggle = false
@@ -341,7 +299,7 @@ fun TracksScreen(
             )
         }
 
-        if (libraryState.filteredTracks.isNotEmpty() && !isSelectionMode) {
+        if (displayedTracks.isNotEmpty() && !isSelectionMode) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -349,7 +307,7 @@ fun TracksScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Button(
-                    onClick = { onPlayTracks(libraryState.filteredTracks, 0) },
+                    onClick = { onPlayTracks(displayedTracks, 0) },
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
@@ -365,8 +323,8 @@ fun TracksScreen(
                 }
                 FilledTonalButton(
                     onClick = {
-                        val idx = libraryState.filteredTracks.indices.random()
-                        onPlayTracks(libraryState.filteredTracks, idx)
+                        val idx = displayedTracks.indices.random()
+                        onPlayTracks(displayedTracks, idx)
                     },
                     modifier = Modifier
                         .weight(1f)
@@ -384,89 +342,25 @@ fun TracksScreen(
             }
         }
 
-        if (libraryState.filteredTracks.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                contentAlignment = Alignment.Center
-            ) {
-                StudioEmptyState(
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Filled.MusicNote,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(if (libraryState.hasActiveTrackFilters) 26.dp else 20.dp)
-                        )
-                    },
-                    title = if (libraryState.hasActiveTrackFilters) {
-                        stringResource(R.string.empty_search_title)
-                    } else {
-                        stringResource(R.string.empty_library_title)
-                    },
-                    subtitle = if (libraryState.hasActiveTrackFilters) {
-                        stringResource(R.string.empty_search_subtitle)
-                    } else {
-                        stringResource(R.string.empty_library_subtitle)
-                    },
-                    illustrationResId = if (!libraryState.hasActiveTrackFilters) {
-                        R.drawable.img_empty_library_art
-                    } else null,
-                    illustrationContentDescription = if (!libraryState.hasActiveTrackFilters) {
-                        stringResource(R.string.cd_empty_library_illustration)
-                    } else null,
-                    recoveryContent = if (libraryState.minTrackDurationSec > 0 || libraryState.excludedFolders.isNotEmpty()) {
-                        {
-                            FilterRecoveryChipsRow(
-                                minTrackDurationSec = libraryState.minTrackDurationSec,
-                                excludedFolderCount = libraryState.excludedFolders.size,
-                                onResetMinDuration = onResetMinDuration,
-                                onClearExcludedFolders = onClearExcludedFolders
-                            )
-                        }
-                    } else null,
-                    action = {
-                        if (libraryState.hasActiveTrackFilters) {
-                            OutlinedButton(
-                                onClick = onClearFilters,
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("tracks_clear_filters_button")
-                            ) {
-                                Text(stringResource(R.string.action_clear_filters))
-                            }
-                        } else {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                if (!libraryState.hasAudioPermission) {
-                                    Button(
-                                        onClick = onRequestAudioPermission,
-                                        modifier = Modifier.height(48.dp)
-                                    ) {
-                                        Text(stringResource(R.string.action_grant_audio_access))
-                                    }
-                                }
-                                OutlinedButton(
-                                    onClick = onImportAudioFiles,
-                                    modifier = Modifier.height(48.dp)
-                                ) {
-                                    Text(stringResource(R.string.action_import_audio_files))
-                                }
-                            }
-                        }
-                    }
-                )
-            }
+        if (displayedTracks.isEmpty()) {
+            TracksEmptyStateSection(
+                libraryState = libraryState,
+                onClearFilters = {
+                    onSelectAlbumMoodTag(null)
+                    onClearFilters()
+                },
+                onResetMinDuration = onResetMinDuration,
+                onClearExcludedFolders = onClearExcludedFolders,
+                onRequestAudioPermission = onRequestAudioPermission,
+                onImportAudioFiles = onImportAudioFiles,
+                modifier = Modifier.weight(1f)
+            )
         } else {
-            val showFastScroll = libraryState.filteredTracks.size >= 8 &&
+            val showFastScroll = displayedTracks.size >= 8 &&
                 (libraryState.sortOption == TrackSortOption.TITLE || libraryState.sortOption == TrackSortOption.ARTIST)
-            val sectionIndexMap = remember(libraryState.filteredTracks, libraryState.sortOption) {
+            val sectionIndexMap = remember(displayedTracks, libraryState.sortOption) {
                 val map = LinkedHashMap<Char, Int>()
-                libraryState.filteredTracks.forEachIndexed { idx, track ->
+                displayedTracks.forEachIndexed { idx, track ->
                     val rawKey = when (libraryState.sortOption) {
                         TrackSortOption.ARTIST -> track.artist
                         else -> track.title
@@ -496,7 +390,7 @@ fun TracksScreen(
                     )
                 ) {
                     itemsIndexed(
-                        libraryState.filteredTracks,
+                        displayedTracks,
                         key = { _, item -> item.id }
                     ) { index, track ->
                         val selected = selectedTrackIds.contains(track.id)
@@ -508,7 +402,7 @@ fun TracksScreen(
                                 if (isSelectionMode) {
                                     onToggleSelectTrack(track.id)
                                 } else {
-                                    onPlayTracks(libraryState.filteredTracks, index)
+                                    onPlayTracks(displayedTracks, index)
                                 }
                             },
                             onToggleFavorite = { onToggleFavorite(track) },
@@ -570,18 +464,27 @@ fun TracksScreen(
                 }
 
                 if (playingIndex >= 0) {
+                    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
                     FilledTonalButton(
                         onClick = {
                             coroutineScope.launch {
                                 listState.animateScrollToItem(playingIndex)
                             }
                         },
-                        shape = RoundedCornerShape(999.dp),
+                        shape = CircleShape,
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(end = if (showFastScroll) 34.dp else 16.dp, bottom = 14.dp + bottomOverlayPadding)
                             .height(48.dp)
+                            .liquidGlassSurface(
+                                shape = CircleShape,
+                                isDark = isDark,
+                                baseColor = MaterialTheme.colorScheme.primaryContainer,
+                                surfaceAlpha = if (isDark) 0.72f else 0.90f,
+                                accentColor = MaterialTheme.colorScheme.primary,
+                                accentRimAlpha = 0.30f
+                            )
                             .testTag("tracks_jump_to_playing_button")
                     ) {
                         Icon(

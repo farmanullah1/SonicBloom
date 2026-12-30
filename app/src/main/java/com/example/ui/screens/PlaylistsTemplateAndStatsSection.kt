@@ -15,9 +15,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.PushPin
@@ -37,18 +39,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.AudioTrack
+import com.example.data.model.HistoryMoodMix
 import com.example.data.model.PlaylistInfo
 import com.example.data.model.SmartMixTemplate
 import com.example.data.model.computeLibraryStorageStats
 import com.example.ui.components.LibraryStatsSummaryCard
-import com.example.ui.components.TrackArtwork
+import com.example.ui.components.PlaylistCollageArtwork
+import com.example.ui.components.liquidGlassSurface
 import com.example.ui.util.SmartPlaylistEvaluator
 
 @Composable
@@ -59,29 +66,33 @@ internal fun CustomPlaylistRowCard(
     onClick: () -> Unit,
     onTogglePin: (() -> Unit)?,
     onRename: () -> Unit,
+    onClone: (() -> Unit)? = null,
     onExportM3u: (() -> Unit)?,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    coverArtUris: List<String> = emptyList()
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.4f
+    val cardShape = RoundedCornerShape(18.dp)
+    val resolvedCovers = remember(coverArtUris, playlist.coverArtUri) {
+        if (coverArtUris.isNotEmpty()) coverArtUris
+        else listOfNotNull(playlist.coverArtUri)
+    }
 
     Surface(
-        color = if (isSelected) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
-        } else {
-            MaterialTheme.colorScheme.surface
-        },
+        color = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = RoundedCornerShape(16.dp),
+        shape = cardShape,
         modifier = Modifier
             .fillMaxWidth()
-            .border(
-                1.dp,
-                if (isSelected) MaterialTheme.colorScheme.primary
-                else if (isPinned) MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)
-                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                RoundedCornerShape(16.dp)
+            .liquidGlassSurface(
+                shape = cardShape,
+                isDark = isDark,
+                baseColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                surfaceAlpha = if (isSelected) (if (isDark) 0.42f else 0.78f) else (if (isDark) 0.52f else 0.80f),
+                accentColor = if (isSelected || isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
             )
-            .clip(RoundedCornerShape(16.dp))
+            .clip(cardShape)
             .clickable(onClick = onClick)
             .testTag("playlist_card_${playlist.id}")
     ) {
@@ -89,10 +100,11 @@ internal fun CustomPlaylistRowCard(
             modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TrackArtwork(
-                albumArtUri = playlist.coverArtUri,
-                size = 52.dp,
-                shape = RoundedCornerShape(12.dp)
+            PlaylistCollageArtwork(
+                artUris = resolvedCovers,
+                playlistName = playlist.name,
+                size = 54.dp,
+                shape = RoundedCornerShape(13.dp)
             )
             Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -189,6 +201,17 @@ internal fun CustomPlaylistRowCard(
                             onRename()
                         }
                     )
+                    if (onClone != null) {
+                        DropdownMenuItem(
+                            text = { Text("Clone playlist", color = MaterialTheme.colorScheme.onSurface) },
+                            leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface) },
+                            onClick = {
+                                menuExpanded = false
+                                onClone()
+                            },
+                            modifier = Modifier.testTag("playlist_clone_menu_item_${playlist.id}")
+                        )
+                    }
                     if (onExportM3u != null && playlist.trackIds.isNotEmpty()) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.action_export_m3u), color = MaterialTheme.colorScheme.onSurface) },
@@ -229,17 +252,21 @@ internal fun StarterSmartMixTemplatesSection(
                 val matchCount = remember(allTracks, template.id) {
                     SmartPlaylistEvaluator.matchingTracks(allTracks, template.ruleSet).size
                 }
+                val isDark = MaterialTheme.colorScheme.background.luminance() < 0.4f
+                val cardShape = RoundedCornerShape(16.dp)
                 Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    shape = RoundedCornerShape(14.dp),
+                    color = Color.Transparent,
+                    shape = cardShape,
                     modifier = Modifier
                         .width(204.dp)
-                        .border(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                            RoundedCornerShape(14.dp)
+                        .liquidGlassSurface(
+                            shape = cardShape,
+                            isDark = isDark,
+                            baseColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            surfaceAlpha = if (isDark) 0.52f else 0.80f,
+                            accentColor = MaterialTheme.colorScheme.primary
                         )
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(cardShape)
                         .clickable { onCreateSmartMixTemplate(template) }
                         .testTag("smart_mix_template_${template.id}")
                 ) {
@@ -281,6 +308,120 @@ internal fun StarterSmartMixTemplatesSection(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun HistoryMoodMixesSection(
+    mixes: List<HistoryMoodMix>,
+    onPlayMix: (List<AudioTrack>) -> Unit,
+    onOpenTimeline: (() -> Unit)? = null
+) {
+    if (mixes.isEmpty() && onOpenTimeline == null) return
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.4f
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Mood Mixes For You",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (onOpenTimeline != null) {
+                Surface(
+                    color = Color.Transparent,
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .liquidGlassSurface(
+                            shape = RoundedCornerShape(999.dp),
+                            isDark = isDark,
+                            baseColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            surfaceAlpha = if (isDark) 0.56f else 0.80f,
+                            accentColor = MaterialTheme.colorScheme.primary
+                        )
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable(onClick = onOpenTimeline)
+                        .testTag("playlists_open_timeline_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.History,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "Timeline",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+        }
+        if (mixes.isNotEmpty()) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(mixes, key = { it.id }) { mix ->
+                    val covers = remember(mix.tracks) {
+                        mix.tracks.mapNotNull { it.albumArtUri }.distinct().take(4)
+                    }
+                    val cardShape = RoundedCornerShape(18.dp)
+                    Surface(
+                        color = Color.Transparent,
+                        shape = cardShape,
+                        modifier = Modifier
+                            .width(196.dp)
+                            .liquidGlassSurface(
+                                shape = cardShape,
+                                isDark = isDark,
+                                baseColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                surfaceAlpha = if (isDark) 0.54f else 0.82f,
+                                accentColor = MaterialTheme.colorScheme.primary
+                            )
+                            .clip(cardShape)
+                            .clickable { onPlayMix(mix.tracks) }
+                            .testTag("mood_mix_card_${mix.id}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            PlaylistCollageArtwork(
+                                artUris = covers,
+                                playlistName = mix.title,
+                                size = 48.dp,
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = mix.title,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${mix.tracks.size} tracks • ${mix.subtitle}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
             }

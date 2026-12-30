@@ -62,10 +62,17 @@ import com.example.data.model.CustomSmartPlaylist
 import com.example.data.model.PlaylistInfo
 import com.example.data.model.SmartMixTemplate
 import com.example.data.model.SmartPlaylistType
+import com.example.data.model.TrackAnnotation
 import com.example.ui.components.PlaylistNameDialog
 import com.example.ui.components.SonicBloomTopBar
 import com.example.ui.components.StudioEmptyState
 import com.example.ui.theme.LocalReduceMotion
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import com.example.data.model.computeHistoryMoodMixes
+import com.example.data.model.groupHistoryByDay
+import com.example.ui.components.RecentlyPlayedTimelineSheet
+import com.example.ui.components.liquidGlassSurface
 import com.example.ui.util.PlaylistSmartSortMode
 import com.example.ui.viewmodel.LibraryUiState
 
@@ -111,12 +118,26 @@ fun PlaylistsScreen(
     onCreateSmartMixTemplate: ((SmartMixTemplate) -> Unit)? = null,
     onBulkExportPlaylists: (() -> Unit)? = null,
     onTogglePinPlaylist: ((Long) -> Unit)? = null,
+    trackAnnotations: Map<String, TrackAnnotation> = emptyMap(),
+    onClonePlaylist: ((Long) -> Unit)? = null,
+    onClearHistoryTimeline: (() -> Unit)? = null,
     bottomOverlayPadding: Dp = 0.dp
 ) {
     val reduceMotion = LocalReduceMotion.current
     var showCreateDialog by remember { mutableStateOf(false) }
+    var showTimelineSheet by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<PlaylistInfo?>(null) }
     var paneSelection by remember { mutableStateOf<PlaylistSelection>(PlaylistSelection.Smart(SmartPlaylistType.LIKED)) }
+
+    val tracksById = remember(libraryState.allTracks) {
+        libraryState.allTracks.associateBy { it.id }
+    }
+    val moodMixes = remember(libraryState.allTracks, trackAnnotations) {
+        computeHistoryMoodMixes(libraryState.allTracks, annotations = trackAnnotations)
+    }
+    val timelineSections = remember(libraryState.allTracks, libraryState.historyTimestamps) {
+        groupHistoryByDay(libraryState.allTracks, libraryState.historyTimestamps)
+    }
 
     val sortedPlaylists = remember(libraryState.playlists, libraryState.pinnedPlaylistIds) {
         if (libraryState.pinnedPlaylistIds.isEmpty()) libraryState.playlists
@@ -241,19 +262,22 @@ fun PlaylistsScreen(
 
                         items(libraryState.customSmartPlaylists, key = { "csmart_${it.id}" }) { smart ->
                             val isSelected = useTwoPane && paneSelection == PlaylistSelection.CustomSmart(smart.id)
+                            val isDark = MaterialTheme.colorScheme.background.luminance() < 0.4f
+                            val cardShape = RoundedCornerShape(18.dp)
                             Surface(
-                                color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
-                                else MaterialTheme.colorScheme.surface,
+                                color = Color.Transparent,
                                 contentColor = MaterialTheme.colorScheme.onSurface,
-                                shape = RoundedCornerShape(16.dp),
+                                shape = cardShape,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .border(
-                                        1.dp,
-                                        if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                                        RoundedCornerShape(16.dp)
+                                    .liquidGlassSurface(
+                                        shape = cardShape,
+                                        isDark = isDark,
+                                        baseColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                                        surfaceAlpha = if (isSelected) (if (isDark) 0.42f else 0.78f) else (if (isDark) 0.52f else 0.80f),
+                                        accentColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
                                     )
-                                    .clip(RoundedCornerShape(16.dp))
+                                    .clip(cardShape)
                                     .clickable {
                                         if (useTwoPane) paneSelection = PlaylistSelection.CustomSmart(smart.id)
                                         else onOpenCustomSmartPlaylist?.invoke(smart.id)
@@ -385,16 +409,21 @@ fun PlaylistsScreen(
                         }
                     } else {
                         items(sortedPlaylists, key = { it.id }) { playlist ->
+                            val covers = remember(playlist.trackIds, tracksById) {
+                                playlist.trackIds.mapNotNull { tracksById[it]?.albumArtUri }.distinct().take(4)
+                            }
                             CustomPlaylistRowCard(
                                 playlist = playlist,
                                 isSelected = useTwoPane && paneSelection == PlaylistSelection.Custom(playlist.id),
                                 isPinned = libraryState.pinnedPlaylistIds.contains(playlist.id),
+                                coverArtUris = covers,
                                 onClick = {
                                     if (useTwoPane) paneSelection = PlaylistSelection.Custom(playlist.id)
                                     else onOpenPlaylist(playlist.id)
                                 },
                                 onTogglePin = onTogglePinPlaylist?.let { fn -> { fn(playlist.id) } },
                                 onRename = { renameTarget = playlist },
+                                onClone = onClonePlaylist?.let { fn -> { fn(playlist.id) } },
                                 onExportM3u = onExportPlaylistM3u?.let { fn -> { fn(playlist) } },
                                 onDelete = {
                                     if (paneSelection == PlaylistSelection.Custom(playlist.id)) {
@@ -402,6 +431,17 @@ fun PlaylistsScreen(
                                     }
                                     onDeletePlaylist(playlist.id)
                                 }
+                            )
+                        }
+                    }
+
+                    if (moodMixes.isNotEmpty() || timelineSections.isNotEmpty()) {
+                        item {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            HistoryMoodMixesSection(
+                                mixes = moodMixes,
+                                onPlayMix = { tracks -> if (tracks.isNotEmpty()) onPlayTracks(tracks, 0) },
+                                onOpenTimeline = { showTimelineSheet = true }
                             )
                         }
                     }
@@ -479,6 +519,18 @@ fun PlaylistsScreen(
             isDuplicateName = { name -> isDuplicatePlaylistName(name, target.id) },
             onDismiss = { renameTarget = null },
             onConfirm = { newName -> onRenamePlaylist(target.id, newName) }
+        )
+    }
+
+    if (showTimelineSheet) {
+        RecentlyPlayedTimelineSheet(
+            sections = timelineSections,
+            onPlayTrack = { track ->
+                showTimelineSheet = false
+                onPlayTracks(listOf(track), 0)
+            },
+            onClearHistory = onClearHistoryTimeline,
+            onDismiss = { showTimelineSheet = false }
         )
     }
 }

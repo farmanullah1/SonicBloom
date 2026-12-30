@@ -64,8 +64,12 @@ import com.example.data.model.RepeatModeOption
 import com.example.data.model.SeekBarStyle
 import com.example.data.model.TrackBookmark
 import com.example.data.model.WaveformData
+import com.example.data.model.resolveActiveChapter
 import com.example.playback.PlaybackUiState
+import com.example.ui.components.AudiobookChapterBar
 import com.example.ui.components.InteractiveWaveformBar
+import androidx.compose.ui.graphics.luminance
+import com.example.ui.components.liquidGlassSurface
 import com.example.ui.util.WaveformExtractor
 import com.example.ui.util.formatDurationMs
 
@@ -181,14 +185,25 @@ internal fun NowPlayingTransportControls(
 
             if (bookmarks.isNotEmpty() && !isFullBleedStage) {
                 Spacer(modifier = Modifier.height(6.dp))
-                NowPlayingChapterStrip(
-                    bookmarks = bookmarks,
-                    positionMs = displayedPositionMs,
-                    accentColor = animatedAccent,
-                    outlineColor = outlineColor,
-                    onSeekTo = onSeekTo,
-                    onOpenBookmarks = onOpenBookmarks
-                )
+                val longFormChapter = remember(duration, displayedPositionMs, bookmarks) {
+                    if (duration >= 600_000L) resolveActiveChapter(duration, displayedPositionMs, bookmarks) else null
+                }
+                if (longFormChapter != null) {
+                    AudiobookChapterBar(
+                        chapter = longFormChapter,
+                        onSeekTo = onSeekTo
+                    )
+                } else {
+                    NowPlayingChapterStrip(
+                        bookmarks = bookmarks,
+                        positionMs = displayedPositionMs,
+                        accentColor = animatedAccent,
+                        outlineColor = outlineColor,
+                        onSeekTo = onSeekTo,
+                        onOpenBookmarks = onOpenBookmarks,
+                        durationMs = duration
+                    )
+                }
             }
 
             if (crossfadePreview != null && crossfadePreview.isActive) {
@@ -252,13 +267,16 @@ internal fun NowPlayingTransportControls(
                             .testTag("now_playing_ab_loop_button"),
                         contentAlignment = Alignment.Center
                     ) {
+                        val isDark = MaterialTheme.colorScheme.background.luminance() < 0.4f
                         Surface(
-                            color = if (abActive) animatedAccent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainer,
+                            color = Color.Transparent,
                             shape = RoundedCornerShape(50),
-                            modifier = Modifier.border(
-                                1.dp,
-                                if (abActive) animatedAccent else outlineColor,
-                                RoundedCornerShape(50)
+                            modifier = Modifier.liquidGlassSurface(
+                                shape = RoundedCornerShape(50),
+                                isDark = isDark,
+                                baseColor = if (abActive) animatedAccent else MaterialTheme.colorScheme.surfaceContainer,
+                                surfaceAlpha = if (abActive) 0.22f else (if (isDark) 0.50f else 0.78f),
+                                accentColor = if (abActive) animatedAccent else outlineColor
                             )
                         ) {
                             Text(

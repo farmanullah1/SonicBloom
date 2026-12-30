@@ -32,7 +32,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -47,8 +51,10 @@ import com.example.data.model.HomeSectionKey
 import com.example.data.model.SleepTimerState
 import com.example.data.model.SmartPlaylistType
 import com.example.data.model.TrackAnnotation
+import com.example.data.model.computeOnThisDayMemories
 import com.example.data.model.defaultHomeLayout
 import com.example.ui.components.ListeningInsightsCard
+import com.example.ui.components.OnThisDayCard
 import com.example.ui.components.SonicBloomTopBar
 import com.example.ui.components.StudioErrorBanner
 import com.example.ui.components.TrackRowItem
@@ -125,6 +131,12 @@ fun HomeScreen(
                 .filter { (trackAnnotations[it.id]?.resumePositionMs ?: it.resumePositionMs) > 0L }
                 .maxByOrNull { it.lastPlayedAt }
             ?: libraryState.recentlyPlayed.firstOrNull()
+    }
+
+    val currentEpochDay = remember { System.currentTimeMillis() / 86_400_000L }
+    var dismissedThrowbackDay by rememberSaveable { mutableLongStateOf(-1L) }
+    val throwbackMemory = remember(libraryState.allTracks, libraryState.historyTimestamps) {
+        computeOnThisDayMemories(libraryState.allTracks, libraryState.historyTimestamps)
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -233,6 +245,16 @@ fun HomeScreen(
                             onImportFolder = onImportAudioFolder,
                             onResetMinDuration = onResetMinDuration,
                             onClearExcludedFolders = onClearExcludedFolders
+                        )
+                    }
+                }
+
+                if (throwbackMemory != null && dismissedThrowbackDay != currentEpochDay) {
+                    item(key = "section_on_this_day") {
+                        OnThisDayCard(
+                            memory = throwbackMemory,
+                            onPlayMix = { onPlayTracks(throwbackMemory.tracks, 0) },
+                            onDismiss = { dismissedThrowbackDay = currentEpochDay }
                         )
                     }
                 }

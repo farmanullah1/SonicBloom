@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -32,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,13 +52,15 @@ fun TrackOptionsBottomSheet(
     onToggleFavorite: () -> Unit,
     onOpenAddToPlaylist: () -> Unit,
     onShowDetails: () -> Unit,
-    onRemoveFromPlaylist: (() -> Unit)? = null
+    onRemoveFromPlaylist: (() -> Unit)? = null,
+    onQuickPeek: (() -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.95f else 0.97f),
         contentColor = MaterialTheme.colorScheme.onSurface,
         contentWindowInsets = { WindowInsets.navigationBars }
     ) {
@@ -68,7 +72,16 @@ fun TrackOptionsBottomSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .liquidGlassSurface(
+                        shape = RoundedCornerShape(18.dp),
+                        isDark = isDark,
+                        baseColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        surfaceAlpha = if (isDark) 0.58f else 0.82f,
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        accentRimAlpha = 0.14f
+                    )
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TrackArtwork(
@@ -175,6 +188,23 @@ fun TrackOptionsBottomSheet(
                     onClick = {
                         onRemoveFromPlaylist()
                         onDismiss()
+                    }
+                )
+            }
+            if (onQuickPeek != null) {
+                SheetActionItem(
+                    icon = {
+                        Icon(
+                            Icons.Filled.Visibility,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    },
+                    label = "Quick Peek",
+                    testTag = "sheet_quick_peek",
+                    onClick = {
+                        onDismiss()
+                        onQuickPeek()
                     }
                 )
             }

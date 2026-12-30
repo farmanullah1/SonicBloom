@@ -81,6 +81,9 @@ internal fun bindSonicBloomObservers(
         playbackHeaderState.map { it.currentTrack }.distinctUntilChanged { a, b -> a?.id == b?.id }.collect { track ->
             audioMemoryDelegate.onActiveTrackChanged(track)
             phase16Delegate.onTrackChangedForTrim(track?.id)
+            if (track != null) {
+                preferencesRepository.recordHistoryTimestamp(track.id)
+            }
         }
     }
     scope.launch {
@@ -104,6 +107,8 @@ internal fun bindSonicBloomObservers(
         audioEffectManager.setNormalizationEnabled(prefs.volumeNormalizationEnabled)
         audioEffectManager.setCrossfeed(prefs.crossfeedEnabled, prefs.crossfeedStrength)
         audioEffectManager.setNightCompressorEnabled(prefs.nightCompressorEnabled)
+        audioEffectManager.setTubeWarmth(prefs.tubeWarmthStrength)
+        audioEffectManager.setRoomAmbience(prefs.roomAmbienceStrength)
         audioEffectManager.applyPreset(prefs.eqPresetName)
         if (prefs.eqPresetName == "Custom" || prefs.dspBandLevelsMb.any { it != 0 }) {
             audioEffectManager.setDspBandLevels(prefs.dspBandLevelsMb, prefs.eqPresetName)

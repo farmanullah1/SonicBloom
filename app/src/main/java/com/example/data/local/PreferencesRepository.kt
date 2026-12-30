@@ -12,6 +12,7 @@ import com.example.data.model.AppFontPreset
 import com.example.data.model.ArtworkStageMode
 import com.example.data.model.BottomNavLabelMode
 import com.example.data.model.BottomNavTabConfig
+import com.example.data.model.CrossfadeCurvePreset
 import com.example.data.model.ErrorSeverity
 import com.example.data.model.HomeCardDensity
 import com.example.data.model.HomeSectionConfig
@@ -22,7 +23,14 @@ import com.example.data.model.NightScheduleConfig
 import com.example.data.model.RepeatModeOption
 import com.example.data.model.SavedAbLoop
 import com.example.data.model.SeekBarStyle
+import com.example.data.model.BackupExportBaseline
+import com.example.data.model.EqSnapshotSlot
+import com.example.data.model.SpatialSoundstagePreset
 import com.example.data.model.StudioAccentPreset
+import com.example.data.model.sanitizeSubBassMonoCutoffHz
+import com.example.data.model.sanitizeTiltEqDb
+import com.example.data.model.sanitizeVolumeCapDb
+import com.example.data.model.normalizeArtistSkipKey
 import com.example.data.model.ThemeMode
 import com.example.data.model.ThemePresetBundle
 import com.example.data.model.TrackAudioMemory
@@ -150,7 +158,26 @@ class PreferencesRepository(private val context: Context) {
                 playlistOverrides = PreferencesSerialization.decodePlaylistOverrides(prefs[PreferencesKeys.PLAYLIST_OVERRIDES_JSON]),
                 trackLinerNotes = PreferencesSerialization.decodeStringMap(prefs[PreferencesKeys.TRACK_LINER_NOTES_JSON]),
                 pinnedPlaylistIds = PreferencesSerialization.decodeLongSet(prefs[PreferencesKeys.PINNED_PLAYLIST_IDS_JSON]),
-                lastBackupTimestampMs = prefs[PreferencesKeys.LAST_BACKUP_TIMESTAMP_MS] ?: 0L
+                lastBackupTimestampMs = prefs[PreferencesKeys.LAST_BACKUP_TIMESTAMP_MS] ?: 0L,
+                crossfadeCurvePreset = CrossfadeCurvePreset.fromStored(prefs[PreferencesKeys.CROSSFADE_CURVE_PRESET]),
+                fadeOnPauseEnabled = prefs[PreferencesKeys.FADE_ON_PAUSE_ENABLED] ?: true,
+                tubeWarmthStrength = prefs[PreferencesKeys.TUBE_WARMTH_STRENGTH].sanitizeFloat(0.0f, 1.0f, 0.0f),
+                roomAmbienceStrength = prefs[PreferencesKeys.ROOM_AMBIENCE_STRENGTH].sanitizeFloat(0.0f, 1.0f, 0.0f),
+                albumTags = PreferencesSerialization.decodeAlbumTags(prefs[PreferencesKeys.ALBUM_TAGS_JSON]),
+                historyTimestamps = PreferencesSerialization.decodeHistoryTimestamps(prefs[PreferencesKeys.HISTORY_TIMESTAMPS_JSON]),
+                silenceAwareTransitionsEnabled = prefs[PreferencesKeys.SILENCE_AWARE_TRANSITIONS] ?: false,
+                loudnessMatchedEqAb = prefs[PreferencesKeys.LOUDNESS_MATCHED_EQ_AB] ?: true,
+                subBassMonoCutoffHz = sanitizeSubBassMonoCutoffHz(prefs[PreferencesKeys.SUB_BASS_MONO_CUTOFF_HZ] ?: 0),
+                spatialSoundstagePreset = SpatialSoundstagePreset.fromStored(prefs[PreferencesKeys.SPATIAL_SOUNDSTAGE_PRESET]),
+                tiltEqDb = sanitizeTiltEqDb(prefs[PreferencesKeys.TILT_EQ_DB] ?: 0f),
+                volumeCapDb = sanitizeVolumeCapDb(prefs[PreferencesKeys.VOLUME_CAP_DB] ?: 0f),
+                stereoSwapChannels = prefs[PreferencesKeys.STEREO_SWAP_CHANNELS] ?: false,
+                phaseInvertEnabled = prefs[PreferencesKeys.PHASE_INVERT_ENABLED] ?: false,
+                eqSnapshotSlotA = PreferencesBackupRestore.decodeEqSnapshotSlot(prefs[PreferencesKeys.EQ_SNAPSHOT_SLOT_A_JSON]),
+                eqSnapshotSlotB = PreferencesBackupRestore.decodeEqSnapshotSlot(prefs[PreferencesKeys.EQ_SNAPSHOT_SLOT_B_JSON]),
+                radioMoodLock = prefs[PreferencesKeys.RADIO_MOOD_LOCK]?.takeIf { it.isNotBlank() },
+                radioSkippedArtists = PreferencesSerialization.decodeStringSet(prefs[PreferencesKeys.RADIO_SKIPPED_ARTISTS_JSON].orEmpty()),
+                backupExportBaseline = PreferencesBackupRestore.decodeBackupExportBaseline(prefs[PreferencesKeys.BACKUP_EXPORT_BASELINE_JSON])
             )
         }
 
@@ -268,6 +295,40 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setCrossfeedEnabled(enabled: Boolean) { store.edit { it[PreferencesKeys.CROSSFEED_ENABLED] = enabled } }
     suspend fun setCrossfeedStrength(strength: Float) { store.edit { it[PreferencesKeys.CROSSFEED_STRENGTH] = strength.sanitizeFloat(0.0f, 1.0f, 0.35f) } }
     suspend fun setNightCompressorEnabled(enabled: Boolean) { store.edit { it[PreferencesKeys.NIGHT_COMPRESSOR_ENABLED] = enabled } }
+    suspend fun setCrossfadeCurvePreset(preset: CrossfadeCurvePreset) { store.edit { it[PreferencesKeys.CROSSFADE_CURVE_PRESET] = preset.name } }
+    suspend fun setFadeOnPauseEnabled(enabled: Boolean) { store.edit { it[PreferencesKeys.FADE_ON_PAUSE_ENABLED] = enabled } }
+    suspend fun setSilenceAwareTransitionsEnabled(enabled: Boolean) { store.edit { it[PreferencesKeys.SILENCE_AWARE_TRANSITIONS] = enabled } }
+    suspend fun setTubeWarmthStrength(strength: Float) { store.edit { it[PreferencesKeys.TUBE_WARMTH_STRENGTH] = strength.sanitizeFloat(0.0f, 1.0f, 0.0f) } }
+    suspend fun setRoomAmbienceStrength(strength: Float) { store.edit { it[PreferencesKeys.ROOM_AMBIENCE_STRENGTH] = strength.sanitizeFloat(0.0f, 1.0f, 0.0f) } }
+    suspend fun setAlbumTags(albumKey: String, tags: List<String>) = PreferencesSerialization.setAlbumTags(store, albumKey, tags)
+    suspend fun recordHistoryTimestamp(trackId: String, timestampMs: Long = System.currentTimeMillis()) =
+        PreferencesSerialization.recordHistoryTimestamp(store, trackId, timestampMs)
+    suspend fun clearHistoryTimestamps(): Map<String, Long> =
+        PreferencesSerialization.clearHistoryTimestamps(store)
+    suspend fun restoreHistoryTimestamps(snapshot: Map<String, Long>) =
+        PreferencesSerialization.restoreHistoryTimestamps(store, snapshot)
+    suspend fun setLoudnessMatchedEqAb(enabled: Boolean) {
+        store.edit { it[PreferencesKeys.LOUDNESS_MATCHED_EQ_AB] = enabled }
+    }
+    suspend fun setSubBassMonoCutoffHz(cutoffHz: Int) {
+        store.edit { it[PreferencesKeys.SUB_BASS_MONO_CUTOFF_HZ] = sanitizeSubBassMonoCutoffHz(cutoffHz) }
+    }
+    suspend fun setSpatialSoundstagePreset(preset: SpatialSoundstagePreset) {
+        store.edit { it[PreferencesKeys.SPATIAL_SOUNDSTAGE_PRESET] = preset.name }
+    }
+    suspend fun applySpatialSoundstagePreset(preset: SpatialSoundstagePreset) {
+        if (preset == SpatialSoundstagePreset.CUSTOM) {
+            setSpatialSoundstagePreset(preset)
+            return
+        }
+        store.edit { prefs ->
+            prefs[PreferencesKeys.SPATIAL_SOUNDSTAGE_PRESET] = preset.name
+            prefs[PreferencesKeys.STEREO_WIDTH] = preset.stereoWidth.sanitizeFloat(0.0f, 2.0f, 1.0f)
+            prefs[PreferencesKeys.CROSSFEED_ENABLED] = preset.crossfeedEnabled
+            prefs[PreferencesKeys.CROSSFEED_STRENGTH] = preset.crossfeedStrength.sanitizeFloat(0.0f, 1.0f, 0.35f)
+            prefs[PreferencesKeys.ROOM_AMBIENCE_STRENGTH] = preset.roomAmbience.sanitizeFloat(0.0f, 1.0f, 0.0f)
+        }
+    }
 
     suspend fun setAutoSwitchDeviceEq(enabled: Boolean) { store.edit { it[PreferencesKeys.AUTO_SWITCH_DEVICE_EQ] = enabled } }
     suspend fun setZeroGapAlbumMode(enabled: Boolean) { store.edit { it[PreferencesKeys.ZERO_GAP_ALBUM_MODE] = enabled } }
@@ -390,6 +451,104 @@ class PreferencesRepository(private val context: Context) {
         playlistOverrides = playlistOverrides,
         trackLinerNotes = trackLinerNotes,
         pinnedPlaylistIds = pinnedPlaylistIds
+    )
+
+    suspend fun restorePhase22PreferencesFromBackup(
+        crossfadeCurvePreset: String? = null,
+        fadeOnPauseEnabled: Boolean? = null,
+        tubeWarmthStrength: Float? = null,
+        roomAmbienceStrength: Float? = null,
+        albumTags: Map<String, List<String>> = emptyMap(),
+        historyTimestamps: Map<String, Long> = emptyMap(),
+        silenceAwareTransitionsEnabled: Boolean? = null
+    ) = PreferencesSerialization.restorePhase22PreferencesFromBackup(
+        store = store,
+        crossfadeCurvePreset = crossfadeCurvePreset,
+        fadeOnPauseEnabled = fadeOnPauseEnabled,
+        tubeWarmthStrength = tubeWarmthStrength,
+        roomAmbienceStrength = roomAmbienceStrength,
+        albumTags = albumTags,
+        historyTimestamps = historyTimestamps,
+        silenceAwareTransitionsEnabled = silenceAwareTransitionsEnabled
+    )
+
+    suspend fun restorePhase23PreferencesFromBackup(
+        loudnessMatchedEqAb: Boolean? = null,
+        subBassMonoCutoffHz: Int? = null,
+        spatialSoundstagePreset: String? = null
+    ) = PreferencesSerialization.restorePhase23PreferencesFromBackup(
+        store = store,
+        loudnessMatchedEqAb = loudnessMatchedEqAb,
+        subBassMonoCutoffHz = subBassMonoCutoffHz,
+        spatialSoundstagePreset = spatialSoundstagePreset
+    )
+
+    suspend fun setTiltEqDb(db: Float) {
+        store.edit { it[PreferencesKeys.TILT_EQ_DB] = sanitizeTiltEqDb(db) }
+    }
+
+    suspend fun setVolumeCapDb(db: Float) {
+        store.edit { it[PreferencesKeys.VOLUME_CAP_DB] = sanitizeVolumeCapDb(db) }
+    }
+
+    suspend fun setStereoSwapChannels(enabled: Boolean) {
+        store.edit { it[PreferencesKeys.STEREO_SWAP_CHANNELS] = enabled }
+    }
+
+    suspend fun setPhaseInvertEnabled(enabled: Boolean) {
+        store.edit { it[PreferencesKeys.PHASE_INVERT_ENABLED] = enabled }
+    }
+
+    suspend fun setEqSnapshotSlot(isSlotA: Boolean, slot: EqSnapshotSlot?) {
+        val key = if (isSlotA) PreferencesKeys.EQ_SNAPSHOT_SLOT_A_JSON else PreferencesKeys.EQ_SNAPSHOT_SLOT_B_JSON
+        store.edit { prefs ->
+            if (slot == null) prefs.remove(key) else prefs[key] = Json.encodeToString(slot.sanitized())
+        }
+    }
+
+    suspend fun setRadioMoodLock(mood: String?) {
+        val clean = mood?.trim()?.takeIf { it.isNotEmpty() }
+        store.edit { prefs ->
+            if (clean != null) prefs[PreferencesKeys.RADIO_MOOD_LOCK] = clean
+            else prefs.remove(PreferencesKeys.RADIO_MOOD_LOCK)
+        }
+    }
+
+    suspend fun setRadioSkippedArtists(artists: Set<String>) {
+        val clean = artists.map { it.trim() }.filter { it.isNotEmpty() }
+            .distinctBy(::normalizeArtistSkipKey)
+            .sorted()
+        store.edit { it[PreferencesKeys.RADIO_SKIPPED_ARTISTS_JSON] = Json.encodeToString(clean) }
+    }
+
+    suspend fun setBackupExportBaseline(baseline: BackupExportBaseline) {
+        store.edit { prefs ->
+            prefs[PreferencesKeys.BACKUP_EXPORT_BASELINE_JSON] = Json.encodeToString(baseline)
+            if (baseline.timestampMs > 0L) {
+                prefs[PreferencesKeys.LAST_BACKUP_TIMESTAMP_MS] = baseline.timestampMs
+            }
+        }
+    }
+
+    suspend fun restorePhase24PreferencesFromBackup(
+        tiltEqDb: Float? = null,
+        volumeCapDb: Float? = null,
+        stereoSwapChannels: Boolean? = null,
+        phaseInvertEnabled: Boolean? = null,
+        eqSnapshotSlotA: String? = null,
+        eqSnapshotSlotB: String? = null,
+        radioMoodLock: String? = null,
+        radioSkippedArtists: List<String> = emptyList()
+    ) = PreferencesBackupRestore.restorePhase24PreferencesFromBackup(
+        store = store,
+        tiltEqDb = tiltEqDb,
+        volumeCapDb = volumeCapDb,
+        stereoSwapChannels = stereoSwapChannels,
+        phaseInvertEnabled = phaseInvertEnabled,
+        eqSnapshotSlotA = eqSnapshotSlotA,
+        eqSnapshotSlotB = eqSnapshotSlotB,
+        radioMoodLock = radioMoodLock,
+        radioSkippedArtists = radioSkippedArtists
     )
 
     private inline fun <reified T : Enum<T>> enumOrDefault(raw: String?, fallback: T): T =

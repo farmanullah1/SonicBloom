@@ -365,7 +365,7 @@ class V7FeaturesAndUiTest {
             deviceProfiles = listOf(DeviceEqProfileEntity("BLUETOOTH", "100,0,0,0,0,0,0,0,0,0", preampDb = 2f, stereoWidth = 1.4f))
         )
         val decoded = LibraryBackupCodec.decode(LibraryBackupCodec.encode(snapshot)).getOrThrow()
-        assertEquals(4, decoded.schemaVersion)
+        assertEquals(7, decoded.schemaVersion)
         assertEquals(5, decoded.trackAnnotations.single().rating)
         assertEquals("Chill 5s", decoded.customSmartPlaylists.single().name)
         assertEquals(1.4f, decoded.deviceEqProfiles.single().stereoWidth, 0.01f)

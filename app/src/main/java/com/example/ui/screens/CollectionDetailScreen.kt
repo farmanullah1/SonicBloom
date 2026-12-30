@@ -101,7 +101,9 @@ fun CollectionDetailScreen(
     onSmartSortPlaylist: ((PlaylistSmartSortMode) -> Unit)? = null,
     onInspectSignalChain: ((AudioTrack) -> Unit)? = null,
     playlistOverride: PlaylistPlaybackOverride? = null,
-    onSavePlaylistOverride: ((PlaylistPlaybackOverride) -> Unit)? = null
+    onSavePlaylistOverride: ((PlaylistPlaybackOverride) -> Unit)? = null,
+    albumTags: List<String> = emptyList(),
+    onToggleAlbumTag: ((String) -> Unit)? = null
 ) {
     val reduceMotion = LocalReduceMotion.current
     var showThemeOverrideDialog by remember { mutableStateOf(false) }
@@ -257,7 +259,9 @@ fun CollectionDetailScreen(
                         coverArtUri = coverArtUri,
                         tracks = tracks,
                         onPlayAll = { onPlayTracks(tracks, 0) },
-                        onShuffleAll = { onPlayTracks(tracks, tracks.indices.random()) }
+                        onShuffleAll = { onPlayTracks(tracks, tracks.indices.random()) },
+                        albumTags = albumTags,
+                        onToggleAlbumTag = onToggleAlbumTag
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                 }

@@ -87,21 +87,7 @@ class MusicLibraryRepository(
     private val context: Context,
     private val dao: SonicBloomDao,
     private val database: SonicBloomDatabase? = null,
-    private val studioPreferencesSnapshotProvider: (suspend () -> com.example.data.local.PlayerPreferences)? = null,
-    private val restoreStudioPreferences: (suspend (
-        customThemePresets: List<com.example.data.model.ThemePresetBundle>,
-        genreEqBindings: Map<String, String>,
-        perTrackAudioMemory: Map<String, com.example.data.model.TrackAudioMemory>,
-        collectionThemeOverrides: Map<String, String>,
-        savedAbLoops: Map<String, List<com.example.data.model.SavedAbLoop>>,
-        bookmarkNotes: Map<String, String>
-    ) -> Unit)? = null,
-    private val restorePhase18Preferences: (suspend (
-        playlistOverrides: Map<Long, com.example.data.model.PlaylistPlaybackOverride>,
-        trackLinerNotes: Map<String, String>,
-        pinnedPlaylistIds: Set<Long>
-    ) -> Unit)? = null,
-    private val onBackupExported: (suspend (Long) -> Unit)? = null
+    private val backupHooks: BackupPreferenceHooks = BackupPreferenceHooks()
 ) {
     private val scannedMediaStoreTracks = MutableStateFlow<List<AudioTrack>>(emptyList())
     private val isScanningFlow = MutableStateFlow(false)
@@ -120,7 +106,7 @@ class MusicLibraryRepository(
     private val eqAndSessionStore = LibraryEqAndSessionStore(dao)
     private val metadataStore = LibraryMetadataStore(context, dao)
     private val backupManager by lazy {
-        LibraryBackupManager(
+        LibraryBackupCoordinator(
             context = context,
             dao = dao,
             runInTransaction = ::runInTransaction,
@@ -128,10 +114,7 @@ class MusicLibraryRepository(
             allTracksProvider = { allTracks },
             createPlaylist = ::createPlaylist,
             addTracksToPlaylist = ::addTracksToPlaylist,
-            studioPreferencesSnapshotProvider = studioPreferencesSnapshotProvider,
-            restoreStudioPreferences = restoreStudioPreferences,
-            restorePhase18Preferences = restorePhase18Preferences,
-            onBackupExported = onBackupExported
+            hooks = backupHooks
         )
     }
 
@@ -158,62 +141,11 @@ class MusicLibraryRepository(
         dao.observePlayHistory(),
         dao.observeMetadataOverrides()
     ) { scanned, imported, favorites, history, overrides ->
-        val favIds = favorites.map { it.trackId }.toSet()
-        val historyMap = history.associateBy { it.trackId }
-        val overrideMap = overrides.associateBy { it.trackId }
-        val importedTracks = imported.map { entity ->
-            AudioTrack(
-                id = entity.id,
-                contentUri = entity.contentUri,
-                title = entity.title,
-                artist = entity.artist,
-                album = entity.album,
-                albumId = -1L,
-                durationMs = entity.durationMs,
-                albumArtUri = entity.albumArtUri,
-                folderName = entity.folderName,
-                mimeType = entity.mimeType,
-                bitrateKbps = entity.bitrateKbps,
-                sizeBytes = entity.sizeBytes,
-                dateAddedSec = entity.addedAt / 1000L,
-                isImported = true,
-                relativeFolderPath = if (entity.folderName != "Imported Files") entity.folderName else ""
-            )
-        }
-        val merged = (scanned + importedTracks).distinctBy { it.contentUri }
-        merged.map { track ->
-            val hist = historyMap[track.id]
-            val tagOverride = overrideMap[track.id]
-            val customArt = tagOverride?.customArtUri?.takeIf { it.isNotBlank() }
-            track.copy(
-                title = tagOverride?.title?.takeIf { it.isNotBlank() } ?: track.title,
-                artist = tagOverride?.artist?.takeIf { it.isNotBlank() } ?: track.artist,
-                album = tagOverride?.album?.takeIf { it.isNotBlank() } ?: track.album,
-                genre = tagOverride?.genre?.takeIf { it.isNotBlank() } ?: track.genre,
-                year = tagOverride?.year?.takeIf { it > 1900 } ?: track.year,
-                albumArtUri = customArt ?: track.albumArtUri,
-                hasCustomArtwork = customArt != null,
-                isFavorite = favIds.contains(track.id),
-                playCount = hist?.playCount ?: 0,
-                lastPlayedAt = hist?.lastPlayedAt ?: 0L,
-                isMetadataOverridden = tagOverride != null
-            )
-        }
+        LibraryCatalogFlowHelpers.mergeBaseTracks(scanned, imported, favorites, history, overrides)
     }
 
     val trackAnnotations: StateFlow<Map<String, TrackAnnotation>> = dao.observeTrackAnnotations()
-        .map { entities ->
-            entities.associate { entity ->
-                val moods = entity.moodTagsCsv.split(',').map { it.trim() }.filter { it.isNotEmpty() }
-                entity.trackId to TrackAnnotation(
-                    trackId = entity.trackId,
-                    rating = entity.rating.coerceIn(0, 5),
-                    moodTags = moods,
-                    resumePositionMs = entity.resumePositionMs.coerceAtLeast(0L),
-                    updatedAt = entity.updatedAt
-                )
-            }
-        }
+        .map(LibraryCatalogFlowHelpers::mapAnnotations)
         .catch { throwable ->
             if (throwable is IllegalStateException &&
                 (database?.isOpen == false || throwable.message?.contains("closed", ignoreCase = true) == true)
@@ -280,22 +212,8 @@ class MusicLibraryRepository(
 
     val dailyListeningStats: Flow<List<DailyListeningStatEntity>> = dao.observeDailyListeningStats()
 
-    val deviceEqProfiles: Flow<Map<AudioOutputRoute, DeviceEqProfile>> = dao.observeDeviceEqProfiles().map { entities ->
-        entities.mapNotNull { e ->
-            val route = runCatching { AudioOutputRoute.valueOf(e.routeType) }.getOrNull() ?: return@mapNotNull null
-            val levels = e.dspBandLevelsCsv.split(',').mapNotNull { it.trim().toIntOrNull() }
-            route to DeviceEqProfile(
-                route = route,
-                dspBandLevelsMb = List(10) { idx -> levels.getOrElse(idx) { 0 }.coerceIn(-1500, 1500) },
-                preampDb = e.preampDb.takeIf { it.isFinite() }?.coerceIn(-12f, 12f) ?: 0f,
-                stereoWidth = e.stereoWidth.takeIf { it.isFinite() }?.coerceIn(0f, 2f) ?: 1f,
-                bassBoostStrength = e.bassBoostStrength.coerceIn(0, 1000),
-                virtualizerStrength = e.virtualizerStrength.coerceIn(0, 1000),
-                monoDownmix = e.monoDownmix,
-                autoEqProfileName = e.autoEqProfileName?.takeIf { it.isNotBlank() }
-            )
-        }.toMap()
-    }
+    val deviceEqProfiles: Flow<Map<AudioOutputRoute, DeviceEqProfile>> =
+        dao.observeDeviceEqProfiles().map(LibraryCatalogFlowHelpers::mapDeviceProfiles)
 
     val bluetoothEqBindings: Flow<List<BluetoothDeviceEqBinding>> = dao.observeBluetoothEqBindings().map { entities ->
         entities.map { it.toDomainBluetoothEqBinding() }
@@ -306,47 +224,14 @@ class MusicLibraryRepository(
         dao.observeAllPlaylistTracks(),
         allTracks
     ) { entities, crossRefs, tracks ->
-        val tracksById = tracks.associateBy { it.id }
-        val refsByPlaylist = crossRefs.groupBy { it.playlistId }
-        entities.map { entity ->
-            val validTrackIds = refsByPlaylist[entity.id].orEmpty().mapNotNull { ref ->
-                if (tracksById.containsKey(ref.trackId)) ref.trackId else null
-            }
-            PlaylistInfo(
-                id = entity.id,
-                name = entity.name,
-                trackIds = validTrackIds,
-                coverArtUri = validTrackIds.firstOrNull()?.let { tracksById[it]?.albumArtUri }
-            )
-        }
+        LibraryCatalogFlowHelpers.mapPlaylists(entities, crossRefs, tracks)
     }
 
-    val customEqPresets: Flow<List<CustomEqPreset>> = dao.observeCustomEqPresets().map { entities ->
-        entities.map { entity ->
-            val levels = runCatching {
-                Json.decodeFromString<List<Int>>(entity.bandLevelsCsv)
-            }.getOrElse {
-                entity.bandLevelsCsv.split(',').mapNotNull { it.trim().toIntOrNull() }
-            }
-            CustomEqPreset(entity.name, levels, entity.bassBoostStrength, entity.virtualizerStrength)
-        }
-    }
+    val customEqPresets: Flow<List<CustomEqPreset>> =
+        dao.observeCustomEqPresets().map(LibraryCatalogFlowHelpers::mapCustomEqPresets)
 
-    val queueSnapshots: Flow<List<QueueSnapshotSummary>> = dao.observeQueueSnapshots().map { entities ->
-        entities.map { entity ->
-            val trackIds = entity.trackIdsCsv.split(',').map { it.trim() }.filter { it.isNotEmpty() }
-            val pinnedIds = entity.pinnedTrackIdsCsv.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-            QueueSnapshotSummary(
-                id = entity.id,
-                name = entity.name,
-                trackIds = trackIds,
-                pinnedTrackIds = pinnedIds,
-                currentIndex = entity.currentIndex.coerceAtLeast(0),
-                trackCount = entity.trackCount.takeIf { it > 0 } ?: trackIds.size,
-                updatedAt = entity.updatedAt
-            )
-        }
-    }
+    val queueSnapshots: Flow<List<QueueSnapshotSummary>> =
+        dao.observeQueueSnapshots().map(LibraryCatalogFlowHelpers::mapQueueSnapshots)
 
     val autoEqProfiles: Flow<List<AutoEqProfile>> = dao.observeAutoEqProfiles().map { entities ->
         entities.map { entity -> entity.toDomainAutoEqProfile() }
@@ -453,6 +338,8 @@ class MusicLibraryRepository(
     suspend fun importPlaylistFromM3u(sourceUri: Uri, fallbackName: String): Result<M3uImportOutcome> =
         backupManager.importPlaylistFromM3u(sourceUri, fallbackName)
     suspend fun exportLibraryBackupJson(targetUri: Uri): Result<Int> = backupManager.exportLibraryBackupJson(targetUri)
+    suspend fun inspectLibraryBackupJson(sourceUri: Uri): Result<com.example.data.model.BackupPreviewSummary> =
+        backupManager.inspectLibraryBackupJson(sourceUri)
     suspend fun importLibraryBackupJson(sourceUri: Uri): Result<BackupRestoreSummary> = backupManager.importLibraryBackupJson(sourceUri)
 
     private suspend fun <T> runInTransaction(block: suspend () -> T): T =

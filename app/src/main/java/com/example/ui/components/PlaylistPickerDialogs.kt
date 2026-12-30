@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Add
@@ -33,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -57,9 +60,22 @@ fun AddToPlaylistDialog(
     val trimmed = newName.trim()
     val duplicate = trimmed.isNotEmpty() && isDuplicateName(trimmed)
 
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val dialogShape = RoundedCornerShape(28.dp)
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
+        shape = dialogShape,
+        modifier = Modifier
+            .widthIn(max = 600.dp)
+            .liquidGlassSurface(
+                shape = dialogShape,
+                isDark = isDark,
+                baseColor = MaterialTheme.colorScheme.surface,
+                surfaceAlpha = if (isDark) 0.90f else 0.95f,
+                accentColor = MaterialTheme.colorScheme.primary,
+                accentRimAlpha = 0.16f
+            ),
+        containerColor = Color.Transparent,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurface,
         title = { Text(stringResource(R.string.action_add_to_playlist)) },
@@ -182,9 +198,22 @@ fun MultiTrackPickerDialog(
     }
     val selectedIds = remember { mutableStateListOf<String>() }
 
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val dialogShape = RoundedCornerShape(28.dp)
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
+        shape = dialogShape,
+        modifier = Modifier
+            .widthIn(max = 600.dp)
+            .liquidGlassSurface(
+                shape = dialogShape,
+                isDark = isDark,
+                baseColor = MaterialTheme.colorScheme.surface,
+                surfaceAlpha = if (isDark) 0.90f else 0.95f,
+                accentColor = MaterialTheme.colorScheme.primary,
+                accentRimAlpha = 0.16f
+            ),
+        containerColor = Color.Transparent,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurface,
         title = { Text(stringResource(R.string.action_add_tracks)) },
@@ -284,9 +313,22 @@ fun PlaylistNameDialog(
         trimmed.lowercase() != initialName.trim().lowercase() &&
         isDuplicateName(trimmed)
 
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val dialogShape = RoundedCornerShape(28.dp)
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
+        shape = dialogShape,
+        modifier = Modifier
+            .widthIn(max = 560.dp)
+            .liquidGlassSurface(
+                shape = dialogShape,
+                isDark = isDark,
+                baseColor = MaterialTheme.colorScheme.surface,
+                surfaceAlpha = if (isDark) 0.90f else 0.95f,
+                accentColor = MaterialTheme.colorScheme.primary,
+                accentRimAlpha = 0.16f
+            ),
+        containerColor = Color.Transparent,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurface,
         title = { Text(title) },

@@ -56,6 +56,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -140,10 +142,11 @@ fun LyricsSyncStudioSheet(
         return encoded to hasTimestamps
     }
 
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.95f else 0.97f),
         contentColor = MaterialTheme.colorScheme.onSurface,
         contentWindowInsets = { WindowInsets.navigationBars }
     ) {
@@ -345,16 +348,21 @@ fun LyricsSyncStudioSheet(
                     ) {
                         itemsIndexed(syncLines) { idx, line ->
                             val isSelected = idx == cursorIndex
+                            val rowShape = RoundedCornerShape(12.dp)
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (isSelected) {
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerLow
-                                },
+                                shape = rowShape,
+                                color = Color.Transparent,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .liquidGlassSurface(
+                                        shape = rowShape,
+                                        isDark = isDark,
+                                        baseColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                                        surfaceAlpha = if (isSelected) 0.65f else if (isDark) 0.52f else 0.78f,
+                                        accentColor = MaterialTheme.colorScheme.primary,
+                                        accentRimAlpha = if (isSelected) 0.30f else 0.08f
+                                    )
+                                    .clip(rowShape)
                                     .clickable {
                                         cursorIndex = idx
                                         line.timestampMs?.let(onSeekTo)

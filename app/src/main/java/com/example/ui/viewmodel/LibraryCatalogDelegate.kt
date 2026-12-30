@@ -382,6 +382,8 @@ internal class LibraryCatalogDelegate(
     fun renamePlaylist(playlistId: Long, newName: String) =
         playlistsDelegate.renamePlaylist(playlistId, newName)
     fun deletePlaylist(playlistId: Long) = playlistsDelegate.deletePlaylist(playlistId)
+    fun clonePlaylist(playlistId: Long, onOpenPlaylist: ((Long) -> Unit)? = null) =
+        playlistsDelegate.clonePlaylist(playlistId, onOpenPlaylist)
     fun addTrackToPlaylist(playlistId: Long, trackId: String) =
         playlistsDelegate.addTrackToPlaylist(playlistId, trackId)
     fun addTracksToPlaylist(playlistId: Long, trackIds: List<String>) =

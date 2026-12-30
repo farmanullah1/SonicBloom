@@ -42,6 +42,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -179,11 +181,21 @@ private fun HealthDiagnosticsList(report: LibraryHealthReport) {
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(rows) { (label, count) ->
+            val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+            val cardShape = RoundedCornerShape(14.dp)
             Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                modifier = Modifier.fillMaxWidth()
+                color = Color.Transparent,
+                shape = cardShape,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .liquidGlassSurface(
+                        shape = cardShape,
+                        isDark = isDark,
+                        baseColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        surfaceAlpha = if (isDark) 0.56f else 0.80f,
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        accentRimAlpha = if (count > 0) 0.16f else 0.08f
+                    )
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -230,11 +242,21 @@ private fun FilenameSuggestionsTab(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(suggestions, key = { it.track.id }) { item ->
+            val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+            val cardShape = RoundedCornerShape(14.dp)
             Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                modifier = Modifier.fillMaxWidth()
+                color = Color.Transparent,
+                shape = cardShape,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .liquidGlassSurface(
+                        shape = cardShape,
+                        isDark = isDark,
+                        baseColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        surfaceAlpha = if (isDark) 0.56f else 0.80f,
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        accentRimAlpha = 0.12f
+                    )
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
@@ -286,11 +308,21 @@ private fun CasingMergerTab(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(groups, key = { "${it.field.name}:${it.canonicalValue.lowercase()}" }) { group ->
+            val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+            val cardShape = RoundedCornerShape(14.dp)
             Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                modifier = Modifier.fillMaxWidth()
+                color = Color.Transparent,
+                shape = cardShape,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .liquidGlassSurface(
+                        shape = cardShape,
+                        isDark = isDark,
+                        baseColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        surfaceAlpha = if (isDark) 0.56f else 0.80f,
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        accentRimAlpha = 0.12f
+                    )
             ) {
                 Row(
                     modifier = Modifier.padding(12.dp),
@@ -353,11 +385,21 @@ private fun TitleCleanupTab(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(suggestions, key = { it.track.id }) { item ->
+            val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+            val cardShape = RoundedCornerShape(14.dp)
             Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                modifier = Modifier.fillMaxWidth()
+                color = Color.Transparent,
+                shape = cardShape,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .liquidGlassSurface(
+                        shape = cardShape,
+                        isDark = isDark,
+                        baseColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        surfaceAlpha = if (isDark) 0.56f else 0.80f,
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        accentRimAlpha = 0.12f
+                    )
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(

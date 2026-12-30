@@ -6,6 +6,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import com.example.data.model.CrossfadeCurvePreset
 import com.example.data.model.ErrorSeverity
 import com.example.diagnostics.AppErrorLogger
 import kotlinx.coroutines.CancellationException
@@ -37,7 +38,8 @@ class CrossfadeEngine(
     private val onAfterCommit: (incoming: ExoPlayer) -> Unit,
     private val attachSessionListener: (ExoPlayer) -> Unit,
     private val detachSessionListener: (ExoPlayer) -> Unit,
-    private val onCrossfadeProgress: (incomingTrackId: String?, incomingTitle: String, progress: Float, remainingMs: Long) -> Unit = { _, _, _, _ -> }
+    private val onCrossfadeProgress: (incomingTrackId: String?, incomingTitle: String, progress: Float, remainingMs: Long) -> Unit = { _, _, _, _ -> },
+    private val getCrossfadeCurve: () -> CrossfadeCurvePreset = { CrossfadeCurvePreset.EQUAL_POWER }
 ) {
     private var crossfadeMonitorJob: Job? = null
     private var activeCrossfadeJob: Job? = null
@@ -212,6 +214,7 @@ class CrossfadeEngine(
                 val incomingItem = items[nextIndex]
                 val incomingId = incomingItem.mediaId.takeIf { it.isNotBlank() }
                 val incomingTitle = incomingItem.mediaMetadata.title?.toString().orEmpty()
+                val curve = getCrossfadeCurve()
                 val stepMs = 50L
                 val steps = (fadeDurationMs / stepMs).toInt().coerceAtLeast(10)
                 for (step in 1..steps) {
@@ -227,9 +230,9 @@ class CrossfadeEngine(
                     }
                     val t = step.toFloat() / steps.toFloat()
                     if (outgoing.playbackState != Player.STATE_ENDED) {
-                        outgoing.volume = equalPowerOutgoingGain(t)
+                        outgoing.volume = curve.outgoingGain(t)
                     }
-                    incoming.volume = equalPowerIncomingGain(t)
+                    incoming.volume = curve.incomingGain(t)
                     val remaining = ((1f - t) * fadeDurationMs).toLong().coerceAtLeast(0L)
                     onCrossfadeProgress(incomingId, incomingTitle, t, remaining)
                     delay(stepMs)
@@ -343,6 +346,25 @@ class CrossfadeEngine(
         isCrossfading = false
         hardwareEffectsSuspended = false
         onCrossfadeProgress(null, "", 0f, 0L)
+    }
+
+    fun fadeOutAndPause(player: ExoPlayer, durationMs: Long = 220L, onPaused: () -> Unit = {}) {
+        val clampedMs = durationMs.coerceIn(80L, 1000L)
+        serviceScope.launch {
+            val startVol = player.volume.coerceIn(0f, 1f)
+            val steps = (clampedMs / 25L).toInt().coerceAtLeast(4)
+            try {
+                for (i in 1..steps) {
+                    val t = i.toFloat() / steps.toFloat()
+                    player.volume = (startVol * (1f - t)).coerceIn(0f, 1f)
+                    delay(25L)
+                }
+                player.pause()
+            } finally {
+                player.volume = startVol.coerceAtLeast(0.01f)
+                onPaused()
+            }
+        }
     }
 
     companion object {

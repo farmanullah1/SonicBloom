@@ -1,22 +1,15 @@
 package com.example.playback
 
 import android.app.PendingIntent
-import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
 import androidx.annotation.OptIn
-import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
-import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.audio.AudioSink
-import androidx.media3.exoplayer.audio.DefaultAudioSink
-import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import com.example.MainActivity
@@ -32,10 +25,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.util.Collections
 import java.util.IdentityHashMap
@@ -48,17 +38,10 @@ class SonicBloomPlaybackService : MediaLibraryService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private var favoriteTrackIds: Set<String> = emptySet()
-    private var crossfadeSeconds: Int = 0
-    private var normalizationEnabled: Boolean = false
-    private var skipSilenceEnabled: Boolean = false
-    private var playbackSpeed: Float = 1.0f
-    private var playbackPitch: Float = 1.0f
-    private var bluetoothAutoPlayEnabled: Boolean = false
-    private var shakeToSkipEnabled: Boolean = false
-    private var zeroGapAlbumMode: Boolean = true
-    private var softResumeFadeIn: Boolean = true
+    private val flags = ServicePlaybackFlags()
     private var serviceCreatedElapsedMs: Long = 0L
     private var resumeFadeJob: Job? = null
+    private var silenceMonitorJob: Job? = null
     private var normalizationJob: Job? = null
     private var wasPreviouslyPaused: Boolean = false
     private var stagingAudioProcessor: StereoBalanceAudioProcessor? = null
@@ -76,10 +59,19 @@ class SonicBloomPlaybackService : MediaLibraryService() {
     private fun appContainer() = (application as? SonicBloomApplication)?.container
 
     private fun wrapSessionPlayer(player: ExoPlayer): CrossfadeSafeForwardingPlayer =
-        CrossfadeSafeForwardingPlayer(player) { command ->
-            if (command != CrossfadeCommand.PLAY) resumeFadeJob?.cancel()
-            crossfadeEngine.resolveBeforeCommand(command)
-        }
+        CrossfadeSafeForwardingPlayer(
+            wrappedPlayer = player,
+            resolveCrossfade = { command ->
+                if (command != CrossfadeCommand.PLAY) resumeFadeJob?.cancel()
+                crossfadeEngine.resolveBeforeCommand(command)
+            },
+            onPauseWithFade = {
+                if (flags.fadeOnPauseEnabled && !crossfadeEngine.isCrossfading && player.isPlaying) {
+                    crossfadeEngine.fadeOutAndPause(player) { wasPreviouslyPaused = true }
+                    true
+                } else false
+            }
+        )
 
     private fun handleShakeSkipGesture() {
         val player = activePlayer ?: return
@@ -134,13 +126,15 @@ class SonicBloomPlaybackService : MediaLibraryService() {
             }
             if (isPlaying) {
                 widgetController.cancelWidgetNotificationIfPlaying()
-                if (softResumeFadeIn && wasPreviouslyPaused && !crossfadeEngine.isCrossfading) {
+                if (flags.softResumeFadeIn && wasPreviouslyPaused && !crossfadeEngine.isCrossfading) {
                     triggerSoftResumeFadeIn(activePlayer)
                 }
                 wasPreviouslyPaused = false
                 crossfadeEngine.startMonitor()
+                startSilenceTransitionMonitor()
             } else {
                 crossfadeEngine.stopMonitor()
+                silenceMonitorJob?.cancel()
             }
             shakeSkipDetector?.updateRegistration()
             widgetController.pushWidgetUpdate()
@@ -209,7 +203,7 @@ class SonicBloomPlaybackService : MediaLibraryService() {
             ).apply {
                 isMeterPublisher = false
                 externalMeterTapActive = true
-                syncProcessorFromPrimary(primaryProcessor, this)
+                PlaybackServiceEngineHelper.syncProcessorFromPrimary(primaryProcessor, this)
             }
         }
 
@@ -235,13 +229,14 @@ class SonicBloomPlaybackService : MediaLibraryService() {
             },
             syncProcessorSettings = { target ->
                 if (primaryProcessor != null && target !== primaryProcessor) {
-                    syncProcessorFromPrimary(primaryProcessor, target)
+                    PlaybackServiceEngineHelper.syncProcessorFromPrimary(primaryProcessor, target)
                 }
             },
             audioEffectManagerProvider = { container?.audioEffectManager },
-            isZeroGapAlbumMode = { zeroGapAlbumMode },
-            getCrossfadeSeconds = { crossfadeSeconds },
-            getSkipSilenceEnabled = { skipSilenceEnabled },
+            isZeroGapAlbumMode = { flags.zeroGapAlbumMode },
+            getCrossfadeSeconds = { flags.crossfadeSeconds },
+            getSkipSilenceEnabled = { flags.skipSilenceEnabled },
+            getCrossfadeCurve = { flags.crossfadeCurvePreset },
             onCommitDeckSwap = { outgoing, incoming ->
                 mediaSession?.player = wrapSessionPlayer(incoming)
                 activePlayer = incoming
@@ -272,13 +267,13 @@ class SonicBloomPlaybackService : MediaLibraryService() {
         routeObserver = RouteObserver(
             context = this,
             serviceCreatedElapsedMs = serviceCreatedElapsedMs,
-            isAutoPlayEnabled = { bluetoothAutoPlayEnabled },
+            isAutoPlayEnabled = { flags.bluetoothAutoPlayEnabled },
             onExternalDeviceConnected = ::handleExternalAudioDeviceConnected
         ).also { it.register() }
 
         shakeSkipDetector = ShakeSkipDetector(
             context = this,
-            isEnabledAndPlaying = { shakeToSkipEnabled && activePlayer?.isPlaying == true },
+            isEnabledAndPlaying = { flags.shakeToSkipEnabled && activePlayer?.isPlaying == true },
             onShakeSkipTriggered = ::handleShakeSkipGesture
         )
 
@@ -310,191 +305,64 @@ class SonicBloomPlaybackService : MediaLibraryService() {
             .setSessionActivity(sessionActivityIntent)
             .build()
 
-        observeAppPreferencesAndFavorites()
+        if (container != null) {
+            PlaybackServiceObservers.bindAll(
+                serviceScope = serviceScope,
+                container = container,
+                flags = flags,
+                stagingAudioProcessorProvider = { stagingAudioProcessor },
+                activePlayerProvider = { activePlayer },
+                stagingPlayerProvider = { stagingPlayer },
+                mediaSessionProvider = { mediaSession },
+                subscribedParentIds = subscribedParentIds,
+                favoriteTrackIdsProvider = { favoriteTrackIds },
+                setFavoriteTrackIds = { favoriteTrackIds = it },
+                onLibrarySnapshot = { latestLibrarySnapshot = it },
+                widgetController = widgetController,
+                crossfadeEngine = crossfadeEngine,
+                shakeSkipDetectorProvider = { shakeSkipDetector },
+                startSilenceMonitor = ::startSilenceTransitionMonitor,
+                cancelSilenceMonitor = { silenceMonitorJob?.cancel() },
+                updateTrackNormalization = ::updateTrackNormalization
+            )
+        }
         widgetController.updateCustomLayout()
     }
 
-    private fun syncProcessorFromPrimary(
-        primary: StereoBalanceAudioProcessor,
-        target: StereoBalanceAudioProcessor
-    ) {
-        target.setBalance(primary.getBalance())
-        target.setPreampDb(primary.getPreampDb())
-        target.setMonoDownmix(primary.isMonoDownmix())
-        target.setDspEqEnabled(primary.isDspEqEnabled())
-        target.setDspBandLevelsMb(primary.getDspBandLevelsMb())
-        target.setParametricFilters(primary.getParametricFilters(), primary.getParametricPreampDb())
-        target.setStereoWidth(primary.getStereoWidth())
-        target.setSpatialWidenerStrength(primary.getSpatialWidenerStrength())
-        val cfg = primary.getConfigSnapshot()
-        target.setCrossfeed(cfg.crossfeedEnabled, cfg.crossfeedStrength)
-        target.setNightCompressorEnabled(cfg.nightCompressorEnabled)
-    }
-
-    @OptIn(UnstableApi::class)
     private fun buildConfiguredPlayer(
         handleAudioFocus: Boolean = true,
         audioProcessor: StereoBalanceAudioProcessor? = appContainer()?.stereoBalanceAudioProcessor
-    ): ExoPlayer {
-        val audioAttributes = AudioAttributes.Builder()
-            .setUsage(C.USAGE_MEDIA)
-            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-            .build()
-        val renderersFactory = object : DefaultRenderersFactory(this) {
-            override fun buildAudioSink(
-                context: Context,
-                enableFloatOutput: Boolean,
-                enableAudioTrackPlaybackParams: Boolean
-            ): AudioSink {
-                val builder = DefaultAudioSink.Builder(context)
-                    .setEnableFloatOutput(enableFloatOutput)
-                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                if (audioProcessor != null) {
-                    audioProcessor.externalMeterTapActive = true
-                    builder.setAudioProcessors(arrayOf(audioProcessor, TeeAudioProcessor(audioProcessor.createMeterTapSink())))
-                }
-                return builder.build()
-            }
-        }
-        return ExoPlayer.Builder(this, renderersFactory)
-            .setAudioAttributes(audioAttributes, handleAudioFocus)
-            .setHandleAudioBecomingNoisy(true)
-            .setWakeMode(C.WAKE_MODE_LOCAL)
-            .build()
-            .apply {
-                skipSilenceEnabled = this@SonicBloomPlaybackService.skipSilenceEnabled
-                playbackParameters = PlaybackParameters(playbackSpeed, playbackPitch)
-                if (audioProcessor != null) playerProcessors[this] = audioProcessor
-            }
-    }
+    ): ExoPlayer = PlaybackServiceEngineHelper.buildConfiguredPlayer(
+        context = this,
+        handleAudioFocus = handleAudioFocus,
+        audioProcessor = audioProcessor,
+        skipSilenceEnabled = flags.skipSilenceEnabled,
+        playbackSpeed = flags.playbackSpeed,
+        playbackPitch = flags.playbackPitch,
+        onRegisterProcessor = { player, proc -> playerProcessors[player] = proc }
+    )
 
-    @OptIn(UnstableApi::class)
-    private fun observeAppPreferencesAndFavorites() {
-        val container = appContainer() ?: return
-        serviceScope.launch {
-            combine(
-                container.musicLibraryRepository.allTracks,
-                container.musicLibraryRepository.playlists,
-                container.musicLibraryRepository.customSmartPlaylists,
-                container.musicLibraryRepository.queueSnapshots
-            ) { tracks, playlists, customSmart, workspaces ->
-                LibraryTreeSnapshot(tracks, playlists, customSmart, workspaces)
-            }.collect { snapshot ->
-                latestLibrarySnapshot = snapshot
-                val newFavs = snapshot.tracks.filter { it.isFavorite }.map { it.id }.toSet()
-                if (newFavs != favoriteTrackIds) {
-                    favoriteTrackIds = newFavs
-                    widgetController.updateCustomLayout()
-                    widgetController.pushWidgetUpdate()
-                }
-                val session = mediaSession
-                if (session != null && subscribedParentIds.isNotEmpty()) {
-                    synchronized(subscribedParentIds) { subscribedParentIds.toList() }.forEach { parentId ->
-                        session.notifyChildrenChanged(parentId, SonicBloomMediaLibraryTree.getChildCount(snapshot, parentId), null)
-                    }
-                }
-            }
-        }
-        serviceScope.launch {
-            val primaryProcessor = container.stereoBalanceAudioProcessor
-            combine(
-                container.musicLibraryRepository.autoEqProfiles,
-                container.preferencesRepository.preferences.map { it.selectedAutoEqProfileName }.distinctUntilChanged()
-            ) { profiles, selectedName -> profiles to selectedName }
-                .collect { (profiles, selectedName) ->
-                    container.audioEffectManager.updateAutoEqProfiles(profiles)
-                    if (selectedName != null && container.audioEffectManager.state.value.activeAutoEqProfileName != selectedName) {
-                        container.audioEffectManager.applyAutoEqProfileByName(selectedName)
-                    } else if (selectedName == null && container.audioEffectManager.state.value.activeAutoEqProfileName != null) {
-                        container.audioEffectManager.applyAutoEqProfile(null)
-                    }
-                    stagingAudioProcessor?.setParametricFilters(
-                        primaryProcessor.getParametricFilters(),
-                        primaryProcessor.getParametricPreampDb()
-                    )
-                }
-        }
-        serviceScope.launch {
-            val primary = container.stereoBalanceAudioProcessor
-            container.preferencesRepository.preferences.collect { prefs ->
-                crossfadeSeconds = prefs.crossfadeSeconds
-                normalizationEnabled = prefs.volumeNormalizationEnabled
-                skipSilenceEnabled = prefs.skipSilenceEnabled
-                playbackSpeed = prefs.playbackSpeed
-                playbackPitch = prefs.playbackPitch
-                bluetoothAutoPlayEnabled = prefs.bluetoothAutoPlayEnabled
-                shakeToSkipEnabled = prefs.shakeToSkipEnabled
-                zeroGapAlbumMode = prefs.zeroGapAlbumMode
-                softResumeFadeIn = prefs.softResumeFadeIn
-                listOfNotNull(primary, stagingAudioProcessor).forEach { processor ->
-                    processor.setBalance(prefs.stereoBalance)
-                    processor.setPreampDb(prefs.preampGainDb)
-                    processor.setMonoDownmix(prefs.monoDownmixEnabled)
-                    processor.setDspEqEnabled(prefs.eqEnabled)
-                    processor.setDspBandLevelsMb(prefs.dspBandLevelsMb)
-                    processor.setStereoWidth(prefs.stereoWidth)
-                    processor.setCrossfeed(prefs.crossfeedEnabled, prefs.crossfeedStrength)
-                    processor.setNightCompressorEnabled(prefs.nightCompressorEnabled)
-                }
-                stagingAudioProcessor?.setParametricFilters(primary.getParametricFilters(), primary.getParametricPreampDb())
-                shakeSkipDetector?.updateRegistration()
-                activePlayer?.let { player ->
-                    player.skipSilenceEnabled = prefs.skipSilenceEnabled
-                    val targetParams = PlaybackParameters(prefs.playbackSpeed, prefs.playbackPitch)
-                    if (player.playbackParameters != targetParams) player.playbackParameters = targetParams
-                }
-                stagingPlayer?.let { staging ->
-                    staging.skipSilenceEnabled = prefs.skipSilenceEnabled
-                    staging.playbackParameters = PlaybackParameters(prefs.playbackSpeed, prefs.playbackPitch)
-                }
-                container.audioEffectManager.setNormalizationEnabled(prefs.volumeNormalizationEnabled)
-                if (prefs.volumeNormalizationEnabled) updateTrackNormalization(activePlayer?.currentMediaItem?.mediaId)
-                if (prefs.crossfadeSeconds <= 0 && crossfadeEngine.isCrossfading) {
-                    crossfadeEngine.cancelActiveCrossfade()
-                } else if (prefs.crossfadeSeconds > 0 && activePlayer?.isPlaying == true) {
-                    crossfadeEngine.startMonitor()
-                }
-            }
-        }
+    private fun startSilenceTransitionMonitor() {
+        silenceMonitorJob?.cancel()
+        silenceMonitorJob = PlaybackServiceObservers.launchSilenceMonitor(
+            serviceScope = serviceScope,
+            enabledProvider = { flags.silenceAwareTransitionsEnabled },
+            activePlayerProvider = { activePlayer },
+            processorForPlayer = { p -> playerProcessors[p] },
+            isCrossfading = { crossfadeEngine.isCrossfading }
+        )
     }
 
     private fun updateTrackNormalization(trackId: String?) {
         normalizationJob?.cancel()
-        val container = appContainer() ?: return
-        if (!normalizationEnabled || trackId.isNullOrBlank()) {
-            container.audioEffectManager.updateTrackNormalizationGain(0f)
-            return
-        }
-        normalizationJob = serviceScope.launch {
-            val cachedGain = container.musicLibraryRepository.getTrackNormalizationGainDb(trackId)
-            if (activePlayer?.currentMediaItem?.mediaId != trackId) return@launch
-            container.audioEffectManager.updateTrackNormalizationGain(cachedGain)
-            if (cachedGain == 0f) {
-                val track = container.musicLibraryRepository.allTracks.first().find { it.id == trackId }
-                if (track != null) {
-                    val waveform = container.musicLibraryRepository.getOrExtractWaveform(track)
-                    if (activePlayer?.currentMediaItem?.mediaId == trackId) {
-                        container.audioEffectManager.updateTrackNormalizationGain(waveform.suggestedGainDb)
-                    }
-                }
-            }
-        }
+        normalizationJob = PlaybackServiceObservers.launchNormalizationUpdate(
+            serviceScope, appContainer(), flags.normalizationEnabled, trackId
+        ) { activePlayer }
     }
 
     private fun triggerSoftResumeFadeIn(player: ExoPlayer?) {
-        if (player == null) return
         resumeFadeJob?.cancel()
-        resumeFadeJob = serviceScope.launch {
-            try {
-                for (step in 0..7) {
-                    if (!player.isPlaying || crossfadeEngine.isCrossfading) return@launch
-                    player.volume = (0.15f + 0.85f * (step / 7f)).coerceIn(0.15f, 1.0f)
-                    if (step < 7) delay(50L)
-                }
-            } finally {
-                if (!crossfadeEngine.isCrossfading) player.volume = 1.0f
-            }
-        }
+        resumeFadeJob = PlaybackServiceObservers.launchSoftResumeFadeIn(serviceScope, player) { crossfadeEngine.isCrossfading }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -534,6 +402,7 @@ class SonicBloomPlaybackService : MediaLibraryService() {
         crossfadeEngine.release()
         _crossfadePreviewFlow.value = CrossfadePreviewState()
         resumeFadeJob?.cancel()
+        silenceMonitorJob?.cancel()
         normalizationJob?.cancel()
         serviceScope.cancel()
         appContainer()?.audioEffectManager?.releaseEffects()
@@ -554,36 +423,16 @@ class SonicBloomPlaybackService : MediaLibraryService() {
         const val ACTION_WIDGET_NEXT = "com.sonicbloom.player.widget.ACTION_NEXT"
         const val ACTION_WIDGET_PREVIOUS = "com.sonicbloom.player.widget.ACTION_PREVIOUS"
         const val ACTION_WIDGET_TOGGLE_FAVORITE = "com.sonicbloom.player.widget.ACTION_TOGGLE_FAVORITE"
-
         const val CUSTOM_CMD_TOGGLE_FAVORITE = "com.sonicbloom.player.action.TOGGLE_FAVORITE"
         const val CUSTOM_CMD_CYCLE_REPEAT = "com.sonicbloom.player.action.CYCLE_REPEAT"
-
         private val _crossfadePreviewFlow = MutableStateFlow(CrossfadePreviewState())
         val crossfadePreviewFlow: StateFlow<CrossfadePreviewState> = _crossfadePreviewFlow
-
         @OptIn(UnstableApi::class)
-        internal fun isTrustedMediaController(
-            controllerInfo: MediaSession.ControllerInfo,
-            selfPackage: String
-        ): Boolean = PlaybackServiceLibraryCallbacks.isTrustedMediaController(controllerInfo, selfPackage)
-
-        internal fun isTrustedControllerCaller(
-            isPlatformTrusted: Boolean,
-            controllerPackage: String?,
-            selfPackage: String
-        ): Boolean = PlaybackServiceLibraryCallbacks.isTrustedControllerCaller(isPlatformTrusted, controllerPackage, selfPackage)
-
-        fun shouldSkipCrossfadeForAlbum(
-            zeroGapAlbumMode: Boolean,
-            outgoingAlbum: String?,
-            incomingAlbum: String?
-        ): Boolean {
-            if (!zeroGapAlbumMode) return false
-            val outNorm = outgoingAlbum?.trim().orEmpty()
-            val inNorm = incomingAlbum?.trim().orEmpty()
-            if (outNorm.isEmpty() || inNorm.isEmpty()) return false
-            if (outNorm.equals("Single / Unknown Album", ignoreCase = true)) return false
-            return outNorm.equals(inNorm, ignoreCase = true)
-        }
+        internal fun isTrustedMediaController(controllerInfo: MediaSession.ControllerInfo, selfPackage: String): Boolean =
+            PlaybackServiceLibraryCallbacks.isTrustedMediaController(controllerInfo, selfPackage)
+        internal fun isTrustedControllerCaller(isPlatformTrusted: Boolean, controllerPackage: String?, selfPackage: String): Boolean =
+            PlaybackServiceLibraryCallbacks.isTrustedControllerCaller(isPlatformTrusted, controllerPackage, selfPackage)
+        fun shouldSkipCrossfadeForAlbum(zeroGapAlbumMode: Boolean, outgoingAlbum: String?, incomingAlbum: String?): Boolean =
+            PlaybackServiceEngineHelper.shouldSkipCrossfadeForAlbum(zeroGapAlbumMode, outgoingAlbum, incomingAlbum)
     }
 }

@@ -9,10 +9,12 @@ import com.example.data.model.AppFontPreset
 import com.example.data.model.ArtistSummary
 import com.example.data.model.ArtworkStageMode
 import com.example.data.model.AudioTrack
+import com.example.data.model.BackupExportBaseline
 import com.example.data.model.BottomNavLabelMode
 import com.example.data.model.BottomNavTabConfig
 import com.example.data.model.BrowseTab
 import com.example.data.model.CustomSmartPlaylist
+import com.example.data.model.EqSnapshotSlot
 import com.example.data.model.FolderSummary
 import com.example.data.model.FolderTreeNode
 import com.example.data.model.GenreSummary
@@ -27,6 +29,7 @@ import com.example.data.model.NightScheduleConfig
 import com.example.data.model.PlaylistInfo
 import com.example.data.model.RouteErgonomicsProfile
 import com.example.data.model.SeekBarStyle
+import com.example.data.model.SpatialSoundstagePreset
 import com.example.data.model.StudioAccentPreset
 import com.example.data.model.ThemeMode
 import com.example.data.model.ThemePresetBundle
@@ -142,7 +145,26 @@ data class LibraryUiState(
     val playlistOverrides: Map<Long, com.example.data.model.PlaylistPlaybackOverride> = emptyMap(),
     val trackLinerNotes: Map<String, String> = emptyMap(),
     val pinnedPlaylistIds: Set<Long> = emptySet(),
-    val lastBackupTimestampMs: Long = 0L
+    val lastBackupTimestampMs: Long = 0L,
+    val crossfadeCurvePreset: com.example.data.model.CrossfadeCurvePreset = com.example.data.model.CrossfadeCurvePreset.EQUAL_POWER,
+    val fadeOnPauseEnabled: Boolean = true,
+    val tubeWarmthStrength: Float = 0f,
+    val roomAmbienceStrength: Float = 0f,
+    val albumTags: Map<String, List<String>> = emptyMap(),
+    val historyTimestamps: Map<String, Long> = emptyMap(),
+    val silenceAwareTransitionsEnabled: Boolean = false,
+    val loudnessMatchedEqAb: Boolean = true,
+    val subBassMonoCutoffHz: Int = 0,
+    val spatialSoundstagePreset: SpatialSoundstagePreset = SpatialSoundstagePreset.OFF,
+    val tiltEqDb: Float = 0f,
+    val volumeCapDb: Float = 0f,
+    val stereoSwapChannels: Boolean = false,
+    val phaseInvertEnabled: Boolean = false,
+    val eqSnapshotSlotA: EqSnapshotSlot? = null,
+    val eqSnapshotSlotB: EqSnapshotSlot? = null,
+    val radioMoodLock: String? = null,
+    val radioSkippedArtists: Set<String> = emptySet(),
+    val backupExportBaseline: BackupExportBaseline? = null
 ) {
     val hasActiveTrackFilters: Boolean
         get() = searchQuery.isNotBlank() || filterOption != TrackFilterOption.ALL
@@ -350,6 +372,25 @@ internal fun computeLibraryUiState(
         playlistOverrides = prefs.playlistOverrides,
         trackLinerNotes = prefs.trackLinerNotes,
         pinnedPlaylistIds = prefs.pinnedPlaylistIds,
-        lastBackupTimestampMs = prefs.lastBackupTimestampMs
+        lastBackupTimestampMs = prefs.lastBackupTimestampMs,
+        crossfadeCurvePreset = prefs.crossfadeCurvePreset,
+        fadeOnPauseEnabled = prefs.fadeOnPauseEnabled,
+        tubeWarmthStrength = prefs.tubeWarmthStrength,
+        roomAmbienceStrength = prefs.roomAmbienceStrength,
+        albumTags = prefs.albumTags,
+        historyTimestamps = prefs.historyTimestamps,
+        silenceAwareTransitionsEnabled = prefs.silenceAwareTransitionsEnabled,
+        loudnessMatchedEqAb = prefs.loudnessMatchedEqAb,
+        subBassMonoCutoffHz = prefs.subBassMonoCutoffHz,
+        spatialSoundstagePreset = prefs.spatialSoundstagePreset,
+        tiltEqDb = prefs.tiltEqDb,
+        volumeCapDb = prefs.volumeCapDb,
+        stereoSwapChannels = prefs.stereoSwapChannels,
+        phaseInvertEnabled = prefs.phaseInvertEnabled,
+        eqSnapshotSlotA = prefs.eqSnapshotSlotA,
+        eqSnapshotSlotB = prefs.eqSnapshotSlotB,
+        radioMoodLock = prefs.radioMoodLock,
+        radioSkippedArtists = prefs.radioSkippedArtists,
+        backupExportBaseline = prefs.backupExportBaseline
     )
 }

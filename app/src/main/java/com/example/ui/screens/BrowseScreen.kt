@@ -85,7 +85,9 @@ fun BrowseScreen(
     onOpenFolderPath: ((folderName: String, relativePath: String) -> Unit)? = null,
     onResetMinDuration: () -> Unit = {},
     onClearExcludedFolders: () -> Unit = {},
-    bottomOverlayPadding: Dp = 0.dp
+    bottomOverlayPadding: Dp = 0.dp,
+    selectedAlbumMoodTag: String? = null,
+    onSelectAlbumMoodTag: (String?) -> Unit = {}
 ) {
     val reduceMotion = LocalReduceMotion.current
     val activeSubtitle = "${libraryState.albums.size} albums • ${libraryState.artists.size} artists • ${libraryState.genres.size} genres"
@@ -244,7 +246,9 @@ fun BrowseScreen(
                         onResetMinDuration = onResetMinDuration,
                         onClearExcludedFolders = onClearExcludedFolders,
                         bottomOverlayPadding = bottomOverlayPadding,
-                        emptyModifier = Modifier.weight(1f)
+                        emptyModifier = Modifier.weight(1f),
+                        selectedAlbumMoodTag = selectedAlbumMoodTag,
+                        onSelectAlbumMoodTag = onSelectAlbumMoodTag
                     )
                     BrowseTab.ARTISTS -> BrowseArtistsTab(
                         libraryState = libraryState,

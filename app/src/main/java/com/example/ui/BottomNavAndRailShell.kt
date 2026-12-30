@@ -3,6 +3,8 @@ package com.example.ui
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -35,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -86,7 +89,28 @@ internal fun SonicBloomBottomBar(
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val capsuleShape = RoundedCornerShape(32.dp)
-    val accent = MaterialTheme.colorScheme.primary
+    val basePrimary = MaterialTheme.colorScheme.primary
+    val baseContainer = MaterialTheme.colorScheme.primaryContainer
+    val effectiveDynamicColors = remember(dynamicColors, libraryState.highContrastEnabled) {
+        if (libraryState.highContrastEnabled) DynamicTrackColors() else dynamicColors
+    }
+    val artAccent = if (!libraryState.highContrastEnabled) effectiveDynamicColors.accentColor else null
+    val rawAccentTarget = remember(artAccent, basePrimary, isDark) {
+        if (artAccent != null) {
+            val blended = lerp(basePrimary, artAccent, 0.52f)
+            if (isDark && blended.luminance() < 0.35f) lerp(blended, Color.White, 0.35f)
+            else if (!isDark && blended.luminance() > 0.55f) lerp(blended, Color.Black, 0.32f)
+            else blended
+        } else basePrimary
+    }
+    val accent by animateColorAsState(
+        targetValue = rawAccentTarget,
+        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 420),
+        label = "bottomBarAmbientAccent"
+    )
+    val activePillBase = if (artAccent != null) {
+        lerp(baseContainer, accent, if (isDark) 0.28f else 0.22f)
+    } else baseContainer
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -101,7 +125,7 @@ internal fun SonicBloomBottomBar(
             MiniPlayerHost(
                 viewModel = viewModel,
                 libraryState = libraryState,
-                dynamicColors = dynamicColors,
+                dynamicColors = effectiveDynamicColors,
                 reduceMotion = reduceMotion,
                 onOpenNowPlaying = onOpenNowPlaying
             )
@@ -147,12 +171,12 @@ internal fun SonicBloomBottomBar(
                             BottomNavLabelMode.HIDDEN -> false
                         }
                         val pillBg = if (selected) {
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.88f else 0.92f)
+                            activePillBase.copy(alpha = if (isDark) 0.88f else 0.92f)
                         } else {
                             Color.Transparent
                         }
                         val contentTint = if (selected) {
-                            MaterialTheme.colorScheme.primary
+                            accent
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         }
@@ -205,8 +229,31 @@ internal fun SonicBloomNavRail(
     topLevelItems: List<TopNavItem<out Any>>,
     currentDestination: NavDestination?,
     navLabelMode: BottomNavLabelMode,
-    onNavigateTopLevel: (Any) -> Unit
+    onNavigateTopLevel: (Any) -> Unit,
+    dynamicColors: DynamicTrackColors = DynamicTrackColors(),
+    highContrastEnabled: Boolean = false,
+    reduceMotion: Boolean = false
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val basePrimary = MaterialTheme.colorScheme.primary
+    val baseContainer = MaterialTheme.colorScheme.primaryContainer
+    val artAccent = if (!highContrastEnabled) dynamicColors.accentColor else null
+    val rawAccent = remember(artAccent, basePrimary, isDark) {
+        if (artAccent != null) {
+            val blended = lerp(basePrimary, artAccent, 0.52f)
+            if (isDark && blended.luminance() < 0.35f) lerp(blended, Color.White, 0.35f)
+            else if (!isDark && blended.luminance() > 0.55f) lerp(blended, Color.Black, 0.32f)
+            else blended
+        } else basePrimary
+    }
+    val accent by animateColorAsState(
+        targetValue = rawAccent,
+        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 420),
+        label = "navRailAmbientAccent"
+    )
+    val indicatorTint = if (artAccent != null) {
+        lerp(baseContainer, accent, if (isDark) 0.28f else 0.22f)
+    } else baseContainer
     NavigationRail(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.85f),
         contentColor = MaterialTheme.colorScheme.onSurface,
@@ -237,11 +284,11 @@ internal fun SonicBloomNavRail(
                     }
                 } else null,
                 colors = NavigationRailItemDefaults.colors(
-                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                    selectedIconColor = accent,
+                    selectedTextColor = accent,
                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                    indicatorColor = indicatorTint
                 ),
                 modifier = Modifier.testTag(item.testTag)
             )

@@ -112,7 +112,11 @@ fun StudioSettingsSheet(
     onCollectionThemeOverridesChange: (Boolean) -> Unit = {},
     onPerTrackAudioMemoryChange: (Boolean) -> Unit = {},
     onOpenMissingCovers: () -> Unit = {},
-    onOpenLibraryHealth: () -> Unit = {}
+    onOpenLibraryHealth: () -> Unit = {},
+    onSelectCrossfadeCurve: ((com.example.data.model.CrossfadeCurvePreset) -> Unit)? = null,
+    onFadeOnPauseChange: ((Boolean) -> Unit)? = null,
+    onSilenceAwareTransitionsChange: ((Boolean) -> Unit)? = null,
+    onOpenBatchReplayGain: (() -> Unit)? = null
 ) {
     var showExcludedFoldersDialog by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -235,7 +239,16 @@ fun StudioSettingsSheet(
                 onPerTrackAudioMemoryChange = onPerTrackAudioMemoryChange,
                 replayGainScanState = replayGainScanState,
                 onStartReplayGainScan = onStartReplayGainScan,
-                onCancelReplayGainScan = onCancelReplayGainScan
+                onCancelReplayGainScan = onCancelReplayGainScan,
+                onSelectCrossfadeCurve = onSelectCrossfadeCurve,
+                onFadeOnPauseChange = onFadeOnPauseChange,
+                onSilenceAwareTransitionsChange = onSilenceAwareTransitionsChange,
+                onOpenBatchReplayGain = onOpenBatchReplayGain?.let { open ->
+                    {
+                        onDismiss()
+                        open()
+                    }
+                }
             )
 
             SettingsLibraryFiltersCard(

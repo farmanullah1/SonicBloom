@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -51,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -90,7 +92,13 @@ fun QueueBottomSheet(
     queueSnapshots: List<QueueSnapshotSummary> = emptyList(),
     onSaveQueueWorkspace: (String) -> Unit = {},
     onRestoreQueueWorkspace: (Long) -> Unit = {},
-    onDeleteQueueWorkspace: (Long) -> Unit = {}
+    onDeleteQueueWorkspace: (Long) -> Unit = {},
+    radioMoodLock: String? = null,
+    radioSkippedArtists: Set<String> = emptySet(),
+    currentArtistName: String? = null,
+    onSetRadioMoodLock: ((String?) -> Unit)? = null,
+    onToggleRadioSkippedArtist: ((String) -> Unit)? = null,
+    onClearRadioSkippedArtists: (() -> Unit)? = null
 ) {
     val haptics = LocalHapticFeedback.current
     var showSavePlaylistDialog by remember { mutableStateOf(false) }
@@ -126,16 +134,18 @@ fun QueueBottomSheet(
     }
     val isFiltering = searchQuery.isNotBlank()
 
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.95f else 0.97f),
         contentColor = MaterialTheme.colorScheme.onSurface,
         contentWindowInsets = { WindowInsets.navigationBars }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .widthIn(max = 720.dp)
                 .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 24.dp)
@@ -143,7 +153,16 @@ fun QueueBottomSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .liquidGlassSurface(
+                        shape = RoundedCornerShape(18.dp),
+                        isDark = isDark,
+                        baseColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        surfaceAlpha = if (isDark) 0.56f else 0.80f,
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        accentRimAlpha = 0.14f
+                    )
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Row(
@@ -280,6 +299,15 @@ fun QueueBottomSheet(
                     modifier = Modifier.testTag("queue_infinite_radio_switch")
                 )
             }
+            RadioSteeringSection(
+                infiniteRadioEnabled = infiniteRadioEnabled,
+                radioMoodLock = radioMoodLock,
+                radioSkippedArtists = radioSkippedArtists,
+                currentArtistName = currentArtistName,
+                onSetRadioMoodLock = onSetRadioMoodLock,
+                onToggleRadioSkippedArtist = onToggleRadioSkippedArtist,
+                onClearRadioSkippedArtists = onClearRadioSkippedArtists
+            )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
             if (queueSnapshots.isNotEmpty()) {
                 QueueWorkspacesStrip(

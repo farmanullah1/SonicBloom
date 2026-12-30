@@ -122,8 +122,13 @@ class PlaybackController(
         stopPositionTicker = { sessionSyncDelegate.stopPositionTicker() },
         resetActiveMediaId = { lastActiveMediaId = null },
         setLastActiveMediaId = { id -> lastActiveMediaId = id },
-        persistSessionSnapshot = { force -> sessionSyncDelegate.persistSessionSnapshot(force) }
+        persistSessionSnapshot = { force -> sessionSyncDelegate.persistSessionSnapshot(force) },
+        radioMoodLockProvider = { cachedRadioMoodLock },
+        radioSkippedArtistsProvider = { cachedRadioSkippedArtists },
+        annotationsProvider = { libraryRepository.trackAnnotations.value }
     )
+    @Volatile private var cachedRadioMoodLock: String? = null
+    @Volatile private var cachedRadioSkippedArtists: Set<String> = emptySet()
 
     private val sleepTimerCoordinator = SleepTimerCoordinator(
         scope = scope,
@@ -263,6 +268,12 @@ class PlaybackController(
                 }
             }
         }
+        scope.launch {
+            preferencesRepository.preferences.collect { prefs ->
+                cachedRadioMoodLock = prefs.radioMoodLock
+                cachedRadioSkippedArtists = prefs.radioSkippedArtists
+            }
+        }
     }
 
     private val controllerListener = object : MediaController.Listener {
@@ -330,10 +341,14 @@ class PlaybackController(
                     stereoBalanceAudioProcessor.setStereoWidth(prefs.stereoWidth)
                     stereoBalanceAudioProcessor.setCrossfeed(prefs.crossfeedEnabled, prefs.crossfeedStrength)
                     stereoBalanceAudioProcessor.setNightCompressorEnabled(prefs.nightCompressorEnabled)
+                    stereoBalanceAudioProcessor.setTubeWarmth(prefs.tubeWarmthStrength)
+                    stereoBalanceAudioProcessor.setRoomAmbience(prefs.roomAmbienceStrength)
                     audioEffectManager?.setDspBandLevels(prefs.dspBandLevelsMb)
                     audioEffectManager?.setStereoWidth(prefs.stereoWidth)
                     audioEffectManager?.setCrossfeed(prefs.crossfeedEnabled, prefs.crossfeedStrength)
                     audioEffectManager?.setNightCompressorEnabled(prefs.nightCompressorEnabled)
+                    audioEffectManager?.setTubeWarmth(prefs.tubeWarmthStrength)
+                    audioEffectManager?.setRoomAmbience(prefs.roomAmbienceStrength)
                     audioEffectManager?.setAutoSwitchByOutput(prefs.autoSwitchDeviceEq)
                     routeDelegate.refreshActiveAudioRoute(allowAutoSwitch = prefs.autoSwitchDeviceEq)
                     updateUiState { current ->

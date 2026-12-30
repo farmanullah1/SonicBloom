@@ -6,6 +6,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.session.MediaController
 import com.example.data.model.AudioTrack
+import com.example.data.model.TrackAnnotation
+import com.example.data.model.normalizeArtistSkipKey
 import com.example.ui.util.RadioMixGenerator
 
 internal class QueueCoordinator(
@@ -18,7 +20,10 @@ internal class QueueCoordinator(
     private val stopPositionTicker: () -> Unit,
     private val resetActiveMediaId: () -> Unit,
     private val setLastActiveMediaId: (String) -> Unit,
-    private val persistSessionSnapshot: (Boolean) -> Unit
+    private val persistSessionSnapshot: (Boolean) -> Unit,
+    private val radioMoodLockProvider: () -> String? = { null },
+    private val radioSkippedArtistsProvider: () -> Set<String> = { emptySet() },
+    private val annotationsProvider: () -> Map<String, TrackAnnotation> = { emptyMap() }
 ) {
     private var isExtendingRadioQueue = false
 
@@ -296,10 +301,25 @@ internal class QueueCoordinator(
         val player = activePlayerProvider() ?: return
         val state = stateProvider()
         val seed = state.currentTrack ?: state.queue.lastOrNull()
+        val library = libraryTracksProvider()
+        val skippedKeys = radioSkippedArtistsProvider().map(::normalizeArtistSkipKey).filter { it.isNotEmpty() }.toSet()
+        val nonSkippedLibrary = if (skippedKeys.isEmpty()) library else {
+            library.filter { normalizeArtistSkipKey(it.artist) !in skippedKeys }.ifEmpty { library }
+        }
+        val moodLock = radioMoodLockProvider()?.trim()?.takeIf { it.isNotEmpty() }
+        val annotations = annotationsProvider()
+        val steeredLibrary = if (moodLock == null) {
+            nonSkippedLibrary
+        } else {
+            val matched = nonSkippedLibrary.filter { track ->
+                annotations[track.id]?.moodTags.orEmpty().any { it.equals(moodLock, ignoreCase = true) }
+            }
+            if (matched.isNotEmpty()) matched else nonSkippedLibrary
+        }
         val additions = RadioMixGenerator.buildContinuation(
             seedTrack = seed,
             currentQueue = state.queue,
-            library = libraryTracksProvider(),
+            library = steeredLibrary,
             limit = 10
         )
         if (additions.isEmpty()) return

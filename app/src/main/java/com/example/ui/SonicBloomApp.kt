@@ -250,7 +250,10 @@ fun SonicBloomApp(
                             topLevelItems = topLevelItems,
                             currentDestination = currentDestination,
                             navLabelMode = navLabelMode,
-                            onNavigateTopLevel = ::navigateTopLevel
+                            onNavigateTopLevel = ::navigateTopLevel,
+                            dynamicColors = dynamicColors,
+                            highContrastEnabled = libraryState.highContrastEnabled,
+                            reduceMotion = effectiveReduceMotion
                         )
                     }
 
@@ -504,7 +507,11 @@ fun SonicBloomApp(
             showLibraryHealthSheet = showLibraryHealthSheet,
             onOpenLibraryHealth = { showLibraryHealthSheet = true },
             onDismissLibraryHealth = { showLibraryHealthSheet = false },
-            onLaunchEqPresetJsonImport = launchers.launchEqPresetJsonImport
+            onLaunchEqPresetJsonImport = launchers.launchEqPresetJsonImport,
+            onInspectSignalChain = { track ->
+                signalChainTrack = track
+                showSignalChainSheet = true
+            }
         )
 
         val shouldShowFirstRunTour = !libraryState.audioSetupTourCompleted &&

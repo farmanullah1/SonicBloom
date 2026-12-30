@@ -134,6 +134,7 @@ internal fun SonicBloomNavGraph(
         }
 
         composable<TracksRoute> {
+            val selectedAlbumMoodTag by viewModel.selectedAlbumMoodTag.collectAsStateWithLifecycle()
             TracksScreen(
                 libraryState = libraryState,
                 currentTrackId = playbackHeaderState.currentTrack?.id,
@@ -167,11 +168,14 @@ internal fun SonicBloomNavGraph(
                 onResetMinDuration = { viewModel.setMinTrackDurationSec(0) },
                 onClearExcludedFolders = viewModel::clearExcludedFolders,
                 bottomOverlayPadding = bottomOverlayPadding,
-                onInspectSignalChain = onInspectSignalChain
+                onInspectSignalChain = onInspectSignalChain,
+                selectedAlbumMoodTag = selectedAlbumMoodTag,
+                onSelectAlbumMoodTag = viewModel::setSelectedAlbumMoodTag
             )
         }
 
         composable<BrowseRoute> {
+            val selectedAlbumMoodTag by viewModel.selectedAlbumMoodTag.collectAsStateWithLifecycle()
             BrowseScreen(
                 libraryState = libraryState,
                 onCycleTheme = viewModel::cycleThemeMode,
@@ -202,13 +206,17 @@ internal fun SonicBloomNavGraph(
                 },
                 onResetMinDuration = { viewModel.setMinTrackDurationSec(0) },
                 onClearExcludedFolders = viewModel::clearExcludedFolders,
-                bottomOverlayPadding = bottomOverlayPadding
+                bottomOverlayPadding = bottomOverlayPadding,
+                selectedAlbumMoodTag = selectedAlbumMoodTag,
+                onSelectAlbumMoodTag = viewModel::setSelectedAlbumMoodTag
             )
         }
 
         composable<PlaylistsRoute> {
+            val trackAnnotations by viewModel.trackAnnotations.collectAsStateWithLifecycle()
             PlaylistsScreen(
                 libraryState = libraryState,
+                trackAnnotations = trackAnnotations,
                 onCycleTheme = viewModel::cycleThemeMode,
                 onOpenSettings = onOpenSettings,
                 onOpenSmartPlaylist = { smartType ->
@@ -221,6 +229,12 @@ internal fun SonicBloomNavGraph(
                 onCreatePlaylist = { name -> viewModel.createPlaylist(name) },
                 onRenamePlaylist = viewModel::renamePlaylist,
                 onDeletePlaylist = viewModel::deletePlaylist,
+                onClonePlaylist = { playlistId ->
+                    viewModel.clonePlaylist(playlistId) { newId ->
+                        navController.navigate(PlaylistDetailRoute(playlistId = newId))
+                    }
+                },
+                onClearHistoryTimeline = viewModel::clearHistoryTimeline,
                 currentTrackId = playbackHeaderState.currentTrack?.id,
                 isPlaying = playbackHeaderState.isPlaying,
                 onOpenBatchTrackPicker = onOpenBatchPickerPlaylist,
@@ -299,7 +313,18 @@ internal fun SonicBloomNavGraph(
                 } else {
                     null
                 },
-                onInspectSignalChain = onInspectSignalChain
+                onInspectSignalChain = onInspectSignalChain,
+                albumTags = libraryState.albumTags[route.albumKey].orEmpty(),
+                onToggleAlbumTag = { tag ->
+                    val current = libraryState.albumTags[route.albumKey].orEmpty()
+                    val exists = current.any { it.equals(tag, ignoreCase = true) }
+                    val updated = if (exists) {
+                        current.filterNot { it.equals(tag, ignoreCase = true) }
+                    } else {
+                        current + tag
+                    }
+                    viewModel.setAlbumTags(route.albumKey, updated)
+                }
             )
         }
 

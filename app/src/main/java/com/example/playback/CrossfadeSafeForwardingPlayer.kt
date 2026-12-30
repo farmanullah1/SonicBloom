@@ -25,6 +25,7 @@ enum class CrossfadeCommand {
 @OptIn(UnstableApi::class)
 class CrossfadeSafeForwardingPlayer(
     wrappedPlayer: Player,
+    private val onPauseWithFade: (() -> Boolean)? = null,
     private val resolveCrossfade: (CrossfadeCommand) -> Boolean
 ) : ForwardingPlayer(wrappedPlayer) {
 
@@ -35,6 +36,7 @@ class CrossfadeSafeForwardingPlayer(
 
     override fun pause() {
         resolveCrossfade(CrossfadeCommand.STOP_OR_PAUSE)
+        if (onPauseWithFade?.invoke() == true) return
         super.pause()
     }
 
@@ -46,6 +48,7 @@ class CrossfadeSafeForwardingPlayer(
     override fun setPlayWhenReady(playWhenReady: Boolean) {
         if (!playWhenReady) {
             resolveCrossfade(CrossfadeCommand.STOP_OR_PAUSE)
+            if (onPauseWithFade?.invoke() == true) return
         } else {
             resolveCrossfade(CrossfadeCommand.PLAY)
         }

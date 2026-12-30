@@ -169,7 +169,7 @@ internal fun rememberSonicBloomLaunchers(
         contract = ActivityResultContracts.OpenDocument(),
         onResult = { uri ->
             if (uri != null) {
-                viewModel.importLibraryBackupJson(uri)
+                viewModel.inspectLibraryBackupJson(uri)
             }
         }
     )

@@ -76,6 +76,7 @@ import com.example.data.model.AudioTrack
 import com.example.data.model.PlaylistInfo
 import com.example.playback.PlaybackUiState
 import com.example.ui.components.TrackArtwork
+import androidx.compose.ui.graphics.Color
 import com.example.ui.theme.AlabasterText
 import com.example.ui.theme.MutedSlate
 import com.example.ui.theme.ObsidianNight
@@ -83,6 +84,7 @@ import com.example.ui.theme.SlateElevated
 import com.example.ui.theme.SlateHighlight
 import com.example.ui.theme.SubtleOutlineDark
 import com.example.ui.theme.contrastOnAccent
+import com.example.ui.components.liquidGlassSurface
 import com.example.ui.util.formatDurationMs
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -294,9 +296,14 @@ fun DriveModeScreen(
                     Box(
                         modifier = Modifier
                             .size(sideBtnSize)
+                            .liquidGlassSurface(
+                                shape = CircleShape,
+                                isDark = true,
+                                baseColor = SlateElevated,
+                                surfaceAlpha = 0.66f,
+                                accentColor = MaterialTheme.colorScheme.primary
+                            )
                             .clip(CircleShape)
-                            .background(SlateElevated)
-                            .border(1.dp, SubtleOutlineDark.copy(alpha = 0.7f), CircleShape)
                             .clickable(onClick = onSkipPrevious)
                             .testTag("drive_mode_prev"),
                         contentAlignment = Alignment.Center
@@ -331,9 +338,14 @@ fun DriveModeScreen(
                     Box(
                         modifier = Modifier
                             .size(sideBtnSize)
+                            .liquidGlassSurface(
+                                shape = CircleShape,
+                                isDark = true,
+                                baseColor = SlateElevated,
+                                surfaceAlpha = 0.66f,
+                                accentColor = MaterialTheme.colorScheme.primary
+                            )
                             .clip(CircleShape)
-                            .background(SlateElevated)
-                            .border(1.dp, SubtleOutlineDark.copy(alpha = 0.7f), CircleShape)
                             .clickable(onClick = onSkipNext)
                             .testTag("drive_mode_next"),
                         contentAlignment = Alignment.Center
@@ -355,11 +367,17 @@ fun DriveModeScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
-                        color = SlateElevated,
+                        color = Color.Transparent,
                         shape = RoundedCornerShape(999.dp),
-                        border = BorderStroke(1.dp, SubtleOutlineDark.copy(alpha = 0.7f)),
                         modifier = Modifier
                             .height(if (isCompactHeight) 48.dp else 52.dp)
+                            .liquidGlassSurface(
+                                shape = RoundedCornerShape(999.dp),
+                                isDark = true,
+                                baseColor = SlateElevated,
+                                surfaceAlpha = 0.62f,
+                                accentColor = MaterialTheme.colorScheme.primary
+                            )
                             .clip(RoundedCornerShape(999.dp))
                             .clickable { onSeekRelative(-15_000L) }
                             .testTag("drive_mode_rewind_15")
@@ -378,13 +396,14 @@ fun DriveModeScreen(
                         Box(
                             modifier = Modifier
                                 .size(if (isCompactHeight) 48.dp else 56.dp)
-                                .clip(CircleShape)
-                                .background(SlateElevated)
-                                .border(
-                                    width = 1.dp,
-                                    color = if (track.isFavorite) MaterialTheme.colorScheme.primary else SubtleOutlineDark.copy(alpha = 0.7f),
-                                    shape = CircleShape
+                                .liquidGlassSurface(
+                                    shape = CircleShape,
+                                    isDark = true,
+                                    baseColor = SlateElevated,
+                                    surfaceAlpha = 0.66f,
+                                    accentColor = if (track.isFavorite) MaterialTheme.colorScheme.primary else SubtleOutlineDark
                                 )
+                                .clip(CircleShape)
                                 .clickable { onToggleFavorite(track) }
                                 .testTag("drive_mode_favorite"),
                             contentAlignment = Alignment.Center
@@ -399,11 +418,17 @@ fun DriveModeScreen(
                     }
 
                     Surface(
-                        color = SlateElevated,
+                        color = Color.Transparent,
                         shape = RoundedCornerShape(999.dp),
-                        border = BorderStroke(1.dp, SubtleOutlineDark.copy(alpha = 0.7f)),
                         modifier = Modifier
                             .height(if (isCompactHeight) 48.dp else 52.dp)
+                            .liquidGlassSurface(
+                                shape = RoundedCornerShape(999.dp),
+                                isDark = true,
+                                baseColor = SlateElevated,
+                                surfaceAlpha = 0.62f,
+                                accentColor = MaterialTheme.colorScheme.primary
+                            )
                             .clip(RoundedCornerShape(999.dp))
                             .clickable { onSeekRelative(15_000L) }
                             .testTag("drive_mode_forward_15")

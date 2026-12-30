@@ -3,6 +3,7 @@ package com.example.data.local
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import com.example.data.model.AlbumTagPresets
 import com.example.data.model.AlbumTrimConfig
 import com.example.data.model.BottomNavTabConfig
 import com.example.data.model.HomeSectionConfig
@@ -10,6 +11,7 @@ import com.example.data.model.MAX_ALBUM_TRIMS
 import com.example.data.model.MAX_AB_LOOPS_PER_TRACK
 import com.example.data.model.MAX_AB_LOOP_TRACKS
 import com.example.data.model.MAX_BOOKMARK_NOTES
+import com.example.data.model.MAX_HISTORY_TIMESTAMPS
 import com.example.data.model.MAX_LINER_NOTE_LENGTH
 import com.example.data.model.MAX_PLAYLIST_OVERRIDES
 import com.example.data.model.MAX_TRACK_AUDIO_MEMORY_ENTRIES
@@ -276,78 +278,11 @@ internal object PreferencesSerialization {
         playlistOverrides: Map<Long, PlaylistPlaybackOverride> = emptyMap(),
         trackLinerNotes: Map<String, String> = emptyMap(),
         pinnedPlaylistIds: Set<Long> = emptySet()
-    ) {
-        store.edit { prefs ->
-            if (customThemePresets.isNotEmpty()) {
-                val existing = ThemePresetCodec.decodeCustomPresetList(prefs[PreferencesKeys.CUSTOM_THEME_PRESETS].orEmpty())
-                val mergedByName = LinkedHashMap<String, ThemePresetBundle>()
-                existing.forEach { mergedByName[it.name.lowercase()] = it }
-                customThemePresets.forEach { mergedByName[it.name.lowercase()] = it.sanitized().copy(isBuiltIn = false) }
-                prefs[PreferencesKeys.CUSTOM_THEME_PRESETS] = ThemePresetCodec.encodeCustomPresetList(mergedByName.values.toList())
-            }
-            if (genreEqBindings.isNotEmpty()) {
-                val merged = decodeStringMap(prefs[PreferencesKeys.GENRE_EQ_BINDINGS_JSON]).toMutableMap()
-                genreEqBindings.forEach { (k, v) ->
-                    val nk = normalizeGenreKey(k)
-                    if (nk.isNotEmpty() && v.isNotBlank()) merged[nk] = v.trim()
-                }
-                prefs[PreferencesKeys.GENRE_EQ_BINDINGS_JSON] = Json.encodeToString(merged)
-            }
-            if (perTrackAudioMemory.isNotEmpty()) {
-                val merged = decodeTrackAudioMemory(prefs[PreferencesKeys.PER_TRACK_AUDIO_MEMORY_JSON]).toMutableMap()
-                perTrackAudioMemory.forEach { (k, v) ->
-                    val clean = v.sanitized()
-                    if (!clean.isDefault) merged[k] = clean
-                }
-                prefs[PreferencesKeys.PER_TRACK_AUDIO_MEMORY_JSON] = Json.encodeToString(merged.entries.take(MAX_TRACK_AUDIO_MEMORY_ENTRIES).associate { it.key to it.value })
-            }
-            if (collectionThemeOverrides.isNotEmpty()) {
-                val merged = decodeStringMap(prefs[PreferencesKeys.COLLECTION_THEME_OVERRIDES_JSON]).toMutableMap()
-                merged.putAll(collectionThemeOverrides)
-                prefs[PreferencesKeys.COLLECTION_THEME_OVERRIDES_JSON] = Json.encodeToString(merged)
-            }
-            if (savedAbLoops.isNotEmpty()) {
-                val merged = decodeSavedAbLoops(prefs[PreferencesKeys.SAVED_AB_LOOPS_JSON]).toMutableMap()
-                savedAbLoops.forEach { (trackId, loops) ->
-                    val combined = (merged[trackId].orEmpty() + loops.map { it.sanitized() }).distinctBy { it.id }
-                    merged[trackId] = combined.takeLast(MAX_AB_LOOPS_PER_TRACK)
-                }
-                prefs[PreferencesKeys.SAVED_AB_LOOPS_JSON] = Json.encodeToString(merged)
-            }
-            if (bookmarkNotes.isNotEmpty()) {
-                val merged = decodeStringMap(prefs[PreferencesKeys.BOOKMARK_NOTES_JSON]).toMutableMap()
-                merged.putAll(bookmarkNotes.filterValues { it.isNotBlank() })
-                prefs[PreferencesKeys.BOOKMARK_NOTES_JSON] = Json.encodeToString(merged)
-            }
-            if (playlistOverrides.isNotEmpty()) {
-                val merged = decodePlaylistOverrides(prefs[PreferencesKeys.PLAYLIST_OVERRIDES_JSON])
-                    .mapKeys { it.key.toString() }
-                    .toMutableMap()
-                playlistOverrides.forEach { (id, ov) ->
-                    val safe = ov.sanitized()
-                    if (!safe.isDefault) merged[id.toString()] = safe
-                }
-                prefs[PreferencesKeys.PLAYLIST_OVERRIDES_JSON] = Json.encodeToString(
-                    merged.entries.take(MAX_PLAYLIST_OVERRIDES).associate { it.key to it.value }
-                )
-            }
-            if (trackLinerNotes.isNotEmpty()) {
-                val merged = decodeStringMap(prefs[PreferencesKeys.TRACK_LINER_NOTES_JSON]).toMutableMap()
-                trackLinerNotes.forEach { (id, note) ->
-                    val clean = note.trim().take(MAX_LINER_NOTE_LENGTH)
-                    if (id.isNotBlank() && clean.isNotEmpty()) merged[id] = clean
-                }
-                prefs[PreferencesKeys.TRACK_LINER_NOTES_JSON] = Json.encodeToString(
-                    merged.entries.take(MAX_TRACK_LINER_NOTES).associate { it.key to it.value }
-                )
-            }
-            if (pinnedPlaylistIds.isNotEmpty()) {
-                val merged = decodeLongSet(prefs[PreferencesKeys.PINNED_PLAYLIST_IDS_JSON]).toMutableSet()
-                merged.addAll(pinnedPlaylistIds)
-                prefs[PreferencesKeys.PINNED_PLAYLIST_IDS_JSON] = Json.encodeToString(merged.toList())
-            }
-        }
-    }
+    ) = PreferencesBackupRestore.restoreStudioPreferencesFromBackup(
+        store, customThemePresets, genreEqBindings, perTrackAudioMemory,
+        collectionThemeOverrides, savedAbLoops, bookmarkNotes,
+        playlistOverrides, trackLinerNotes, pinnedPlaylistIds
+    )
 
     suspend fun setAlbumTrim(store: DataStore<Preferences>, albumKey: String, config: AlbumTrimConfig) {
         val cleanKey = albumKey.trim()
@@ -440,4 +375,69 @@ internal object PreferencesSerialization {
             prefs[PreferencesKeys.LAST_BACKUP_TIMESTAMP_MS] = timestampMs.coerceAtLeast(0L)
         }
     }
+
+    fun decodeAlbumTags(raw: String?): Map<String, List<String>> =
+        raw?.takeIf { it.isNotBlank() }?.let {
+            runCatching { AlbumTagPresets.sanitizeMap(Json.decodeFromString(it)) }
+                .getOrDefault(emptyMap())
+        } ?: emptyMap()
+
+    fun decodeHistoryTimestamps(raw: String?): Map<String, Long> =
+        raw?.takeIf { it.isNotBlank() }?.let {
+            runCatching { Json.decodeFromString<Map<String, Long>>(it) }
+                .getOrDefault(emptyMap())
+        } ?: emptyMap()
+
+    suspend fun setAlbumTags(store: DataStore<Preferences>, albumKey: String, tags: List<String>) {
+        val cleanKey = albumKey.trim()
+        if (cleanKey.isEmpty()) return
+        store.edit { prefs ->
+            val current = decodeAlbumTags(prefs[PreferencesKeys.ALBUM_TAGS_JSON]).toMutableMap()
+            val cleanTags = tags.map(AlbumTagPresets::normalizeTag)
+                .filter { it.isNotBlank() }
+                .distinctBy { it.lowercase() }
+            if (cleanTags.isEmpty()) current.remove(cleanKey) else current[cleanKey] = cleanTags
+            prefs[PreferencesKeys.ALBUM_TAGS_JSON] = Json.encodeToString(AlbumTagPresets.sanitizeMap(current))
+        }
+    }
+
+    suspend fun recordHistoryTimestamp(store: DataStore<Preferences>, trackId: String, timestampMs: Long) {
+        if (trackId.isBlank()) return
+        store.edit { prefs ->
+            val current = decodeHistoryTimestamps(prefs[PreferencesKeys.HISTORY_TIMESTAMPS_JSON]).toMutableMap()
+            current[trackId] = timestampMs.coerceAtLeast(0L)
+            val trimmed = current.entries.sortedByDescending { it.value }.take(MAX_HISTORY_TIMESTAMPS)
+                .associate { it.key to it.value }
+            prefs[PreferencesKeys.HISTORY_TIMESTAMPS_JSON] = Json.encodeToString(trimmed)
+        }
+    }
+
+    suspend fun restorePhase22PreferencesFromBackup(
+        store: DataStore<Preferences>,
+        crossfadeCurvePreset: String? = null,
+        fadeOnPauseEnabled: Boolean? = null,
+        tubeWarmthStrength: Float? = null,
+        roomAmbienceStrength: Float? = null,
+        albumTags: Map<String, List<String>> = emptyMap(),
+        historyTimestamps: Map<String, Long> = emptyMap(),
+        silenceAwareTransitionsEnabled: Boolean? = null
+    ) = PreferencesBackupRestore.restorePhase22PreferencesFromBackup(
+        store, crossfadeCurvePreset, fadeOnPauseEnabled, tubeWarmthStrength,
+        roomAmbienceStrength, albumTags, historyTimestamps, silenceAwareTransitionsEnabled
+    )
+
+    suspend fun clearHistoryTimestamps(store: DataStore<Preferences>): Map<String, Long> =
+        PreferencesBackupRestore.clearHistoryTimestamps(store)
+
+    suspend fun restoreHistoryTimestamps(store: DataStore<Preferences>, snapshot: Map<String, Long>) =
+        PreferencesBackupRestore.restoreHistoryTimestamps(store, snapshot)
+
+    suspend fun restorePhase23PreferencesFromBackup(
+        store: DataStore<Preferences>,
+        loudnessMatchedEqAb: Boolean? = null,
+        subBassMonoCutoffHz: Int? = null,
+        spatialSoundstagePreset: String? = null
+    ) = PreferencesBackupRestore.restorePhase23PreferencesFromBackup(
+        store, loudnessMatchedEqAb, subBassMonoCutoffHz, spatialSoundstagePreset
+    )
 }
