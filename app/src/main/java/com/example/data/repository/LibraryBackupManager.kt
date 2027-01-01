@@ -8,6 +8,7 @@ import com.example.data.local.CustomSmartPlaylistEntity
 import com.example.data.local.DailyListeningStatEntity
 import com.example.data.local.DeviceEqProfileEntity
 import com.example.data.local.FavoriteTrackEntity
+import com.example.data.local.Phase25PreferencesHelper
 import com.example.data.local.PlayHistoryEntity
 import com.example.data.local.PlaylistEntity
 import com.example.data.local.SonicBloomDao
@@ -18,6 +19,8 @@ import com.example.data.local.TrackMetadataOverrideEntity
 import com.example.data.model.AudioTrack
 import com.example.data.model.BackupExportBaseline
 import com.example.data.model.BackupPreviewSummary
+import com.example.data.model.Phase25BackupCustomizations
+import com.example.data.model.Phase26StudioConfig
 import com.example.data.model.PlaylistInfo
 import com.example.ui.util.BackupRestoreSummary
 import com.example.ui.util.LibraryBackupCodec
@@ -76,6 +79,8 @@ internal class LibraryBackupManager(
         radioMoodLock: String?,
         radioSkippedArtists: List<String>
     ) -> Unit)? = null,
+    private val restorePhase25Preferences: (suspend (Phase25BackupCustomizations?) -> Unit)? = null,
+    private val restorePhase26Preferences: (suspend (Phase26StudioConfig?) -> Unit)? = null,
     private val onBackupExported: (suspend (Long) -> Unit)? = null,
     private val onBackupBaselineExported: (suspend (BackupExportBaseline) -> Unit)? = null
 ) {
@@ -189,7 +194,9 @@ internal class LibraryBackupManager(
                 eqSnapshotSlotA = studioPrefs?.eqSnapshotSlotA?.let { Json.encodeToString(it.sanitized()) },
                 eqSnapshotSlotB = studioPrefs?.eqSnapshotSlotB?.let { Json.encodeToString(it.sanitized()) },
                 radioMoodLock = studioPrefs?.radioMoodLock,
-                radioSkippedArtists = studioPrefs?.radioSkippedArtists?.toList()?.sorted().orEmpty()
+                radioSkippedArtists = studioPrefs?.radioSkippedArtists?.toList()?.sorted().orEmpty(),
+                phase25Customizations = studioPrefs?.let { Phase25PreferencesHelper.toBackupPayload(it) },
+                phase26Customizations = studioPrefs?.studioExt
             )
             val encoded = LibraryBackupCodec.encode(snapshot)
             context.contentResolver.openOutputStream(targetUri)?.bufferedWriter()?.use { writer ->
@@ -409,6 +416,8 @@ internal class LibraryBackupManager(
                     backup.radioMoodLock,
                     backup.radioSkippedArtists
                 )
+                restorePhase25Preferences?.invoke(backup.phase25Customizations)
+                restorePhase26Preferences?.invoke(backup.phase26Customizations)
 
                 BackupRestoreSummary(
                     favoriteCount = backup.favoriteTrackIds.size,

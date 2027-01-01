@@ -37,7 +37,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -73,10 +75,15 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.AudioTrack
 import com.example.data.model.DynamicTrackColors
+import com.example.data.model.MiniPlayerArtworkShape
+import com.example.data.model.MiniPlayerButtonKey
+import com.example.data.model.MiniPlayerDockPosition
 import com.example.data.model.MiniPlayerStyle
 import com.example.data.model.MiniPlayerSwipeAction
+import com.example.data.model.defaultMiniPlayerButtons
 import com.example.playback.MiniPlayerState
 import com.example.playback.PlaybackUiState
+import com.example.ui.theme.LocalBorderThicknessDp
 import com.example.ui.theme.LocalReduceMotion
 import com.example.ui.theme.contrastOnAccent
 import com.example.ui.util.formatDurationMs
@@ -100,7 +107,12 @@ fun MiniPlayerBar(
     showFavoriteAction: Boolean = true,
     swipeAction: MiniPlayerSwipeAction = MiniPlayerSwipeAction.SKIP_TRACK,
     seekBackSeconds: Int = 10,
-    seekForwardSeconds: Int = 10
+    seekForwardSeconds: Int = 10,
+    dockPosition: MiniPlayerDockPosition = MiniPlayerDockPosition.ABOVE_TABS,
+    artworkShapeStyle: MiniPlayerArtworkShape = MiniPlayerArtworkShape.CIRCLE,
+    glassOpacityOverride: Float? = null,
+    visibleButtons: Set<String> = defaultMiniPlayerButtons(),
+    onOpenQueue: (() -> Unit)? = null
 ) {
     MiniPlayerBar(
         miniPlayerState = MiniPlayerState(
@@ -124,7 +136,12 @@ fun MiniPlayerBar(
         showFavoriteAction = showFavoriteAction,
         swipeAction = swipeAction,
         seekBackSeconds = seekBackSeconds,
-        seekForwardSeconds = seekForwardSeconds
+        seekForwardSeconds = seekForwardSeconds,
+        dockPosition = dockPosition,
+        artworkShapeStyle = artworkShapeStyle,
+        glassOpacityOverride = glassOpacityOverride,
+        visibleButtons = visibleButtons,
+        onOpenQueue = onOpenQueue
     )
 }
 
@@ -146,7 +163,12 @@ fun MiniPlayerBar(
     showFavoriteAction: Boolean = true,
     swipeAction: MiniPlayerSwipeAction = MiniPlayerSwipeAction.SKIP_TRACK,
     seekBackSeconds: Int = 10,
-    seekForwardSeconds: Int = 10
+    seekForwardSeconds: Int = 10,
+    dockPosition: MiniPlayerDockPosition = MiniPlayerDockPosition.ABOVE_TABS,
+    artworkShapeStyle: MiniPlayerArtworkShape = MiniPlayerArtworkShape.CIRCLE,
+    glassOpacityOverride: Float? = null,
+    visibleButtons: Set<String> = defaultMiniPlayerButtons(),
+    onOpenQueue: (() -> Unit)? = null
 ) {
     val track = miniPlayerState.currentTrack ?: return
     val durationMs = miniPlayerState.durationMs.coerceAtLeast(track.durationMs).coerceAtLeast(0L)
@@ -219,9 +241,13 @@ fun MiniPlayerBar(
     val rowVerticalPadding = if (style == MiniPlayerStyle.COMPACT) 4.dp else 7.dp
     val artworkSize = if (style == MiniPlayerStyle.COMPACT) 36.dp else 44.dp
     val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val glassAlpha = when (style) {
+    val glassAlpha = glassOpacityOverride?.coerceIn(0.45f, 1.0f) ?: when (style) {
         MiniPlayerStyle.GLASS_PILL -> if (isDarkTheme) 0.78f else 0.84f
         else -> if (isDarkTheme) 0.90f else 0.94f
+    }
+    val horizontalOuterPadding = when (dockPosition) {
+        MiniPlayerDockPosition.FLOATING_EDGE -> 24.dp
+        else -> 16.dp
     }
 
     Surface(
@@ -237,7 +263,7 @@ fun MiniPlayerBar(
         modifier = modifier
             .fillMaxWidth()
             .widthIn(max = 580.dp)
-            .padding(horizontal = if (style == MiniPlayerStyle.GLASS_PILL) 16.dp else 16.dp, vertical = verticalOuterPadding)
+            .padding(horizontal = horizontalOuterPadding, vertical = verticalOuterPadding)
             .graphicsLayer {
                 translationX = animatedDragX
                 translationY = animatedDragY
@@ -248,7 +274,8 @@ fun MiniPlayerBar(
                 baseColor = surfaceColor,
                 surfaceAlpha = glassAlpha,
                 accentColor = accentColor,
-                accentRimAlpha = if (miniPlayerState.isPlaying) 0.34f else if (style == MiniPlayerStyle.GLASS_PILL) 0.14f else 0.16f
+                accentRimAlpha = if (miniPlayerState.isPlaying) 0.34f else if (style == MiniPlayerStyle.GLASS_PILL) 0.14f else 0.16f,
+                strokeWidth = LocalBorderThicknessDp.current.dp
             )
             .clip(containerShape)
             .pointerInput(track.id, swipeAction) {
@@ -343,11 +370,32 @@ fun MiniPlayerBar(
                         modifier = Modifier.weight(1f)
                     ) { activeTrack ->
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                            TrackArtwork(
-                                albumArtUri = activeTrack.albumArtUri,
-                                size = artworkSize,
-                                shape = if (style == MiniPlayerStyle.GLASS_PILL) CircleShape else RoundedCornerShape(10.dp)
-                            )
+                            val resolvedArtShape = when (artworkShapeStyle) {
+                                MiniPlayerArtworkShape.CIRCLE, MiniPlayerArtworkShape.VINYL_DISC -> CircleShape
+                                MiniPlayerArtworkShape.SQUARE -> RoundedCornerShape(4.dp)
+                                MiniPlayerArtworkShape.SQUIRCLE -> RoundedCornerShape(12.dp)
+                            }
+                            Box(contentAlignment = Alignment.Center) {
+                                TrackArtwork(
+                                    albumArtUri = activeTrack.albumArtUri,
+                                    size = artworkSize,
+                                    shape = resolvedArtShape
+                                )
+                                if (artworkShapeStyle == MiniPlayerArtworkShape.VINYL_DISC) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(artworkSize)
+                                            .border(2.dp, Color.Black.copy(alpha = 0.65f), CircleShape)
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.surface)
+                                            .border(1.dp, accentColor, CircleShape)
+                                    )
+                                }
+                            }
                             Spacer(modifier = Modifier.width(if (isCompactMini) 8.dp else 12.dp))
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
@@ -380,7 +428,19 @@ fun MiniPlayerBar(
                         }
                     }
 
-                    if (showFavoriteAction) {
+                    if (MiniPlayerButtonKey.PREV.name in visibleButtons) {
+                        IconButton(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSkipPrevious()
+                            },
+                            modifier = Modifier.size(48.dp).testTag("mini_player_prev")
+                        ) {
+                            Icon(Icons.Filled.SkipPrevious, contentDescription = stringResource(R.string.cd_previous_track), tint = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+
+                    if (showFavoriteAction && MiniPlayerButtonKey.FAVORITE.name in visibleButtons) {
                         IconButton(
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -422,14 +482,28 @@ fun MiniPlayerBar(
                         )
                     }
 
-                    IconButton(
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSkipNext()
-                        },
-                        modifier = Modifier.size(48.dp).testTag("mini_player_next")
-                    ) {
-                        Icon(Icons.Filled.SkipNext, contentDescription = stringResource(R.string.cd_next_track), tint = MaterialTheme.colorScheme.onSurface)
+                    if (MiniPlayerButtonKey.NEXT.name in visibleButtons) {
+                        IconButton(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSkipNext()
+                            },
+                            modifier = Modifier.size(48.dp).testTag("mini_player_next")
+                        ) {
+                            Icon(Icons.Filled.SkipNext, contentDescription = stringResource(R.string.cd_next_track), tint = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+
+                    if (MiniPlayerButtonKey.QUEUE.name in visibleButtons && onOpenQueue != null) {
+                        IconButton(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onOpenQueue()
+                            },
+                            modifier = Modifier.size(48.dp).testTag("mini_player_queue")
+                        ) {
+                            Icon(Icons.Filled.QueueMusic, contentDescription = "Open queue", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
 

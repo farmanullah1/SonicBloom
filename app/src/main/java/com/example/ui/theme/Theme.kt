@@ -18,9 +18,14 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AppFontPreset
+import com.example.data.model.FontWeightBias
+import com.example.data.model.FullPaletteOverrides
 import com.example.data.model.HomeCardDensity
+import com.example.data.model.IconTintMode
 import com.example.data.model.StudioAccentPreset
 import com.example.data.model.ThemeMode
+import com.example.data.model.sanitizeCornerScale
+import com.example.ui.util.PaletteHarmonyEngine
 
 val LocalReduceMotion = staticCompositionLocalOf { false }
 val LocalHomeCardDensity = staticCompositionLocalOf { HomeCardDensity.BALANCED }
@@ -173,12 +178,17 @@ internal fun applyAccentPreset(base: ColorScheme, preset: StudioAccentPreset, da
     }
 }
 
-val SonicBloomShapes = Shapes(
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(26.dp),
-    extraLarge = RoundedCornerShape(32.dp)
-)
+fun buildSonicBloomShapes(cornerScale: Float = 1.0f): Shapes {
+    val s = sanitizeCornerScale(cornerScale)
+    return Shapes(
+        small = RoundedCornerShape((12f * s).dp),
+        medium = RoundedCornerShape((20f * s).dp),
+        large = RoundedCornerShape((26f * s).dp),
+        extraLarge = RoundedCornerShape((32f * s).dp)
+    )
+}
+
+val SonicBloomShapes = buildSonicBloomShapes(1.0f)
 
 @Composable
 fun resolveIsDarkTheme(themeMode: ThemeMode): Boolean {
@@ -258,7 +268,9 @@ internal fun resolveSonicBloomColorScheme(
     highContrast: Boolean,
     isMaterialYou: Boolean,
     customPrimaryHex: String? = null,
-    customSecondaryHex: String? = null
+    customSecondaryHex: String? = null,
+    fullPaletteOverrides: FullPaletteOverrides = FullPaletteOverrides(),
+    iconTintMode: IconTintMode = IconTintMode.ADAPTIVE
 ): ColorScheme {
     val withAccent = if (isMaterialYou) base else applyAccentPreset(base, accentPreset, darkTheme)
     val withCustomHex = if (isMaterialYou) withAccent else applyCustomHexAccents(
@@ -276,7 +288,17 @@ internal fun resolveSonicBloomColorScheme(
     } else {
         withCustomHex
     }
-    return if (highContrast) applyHighContrast(withAmoled, darkTheme) else withAmoled
+    val withFullPalette = if (isMaterialYou) {
+        withAmoled
+    } else {
+        PaletteHarmonyEngine.applyFullPaletteOverrides(
+            base = withAmoled,
+            overrides = fullPaletteOverrides,
+            darkTheme = darkTheme,
+            iconTintMode = iconTintMode
+        )
+    }
+    return if (highContrast) applyHighContrast(withFullPalette, darkTheme) else withFullPalette
 }
 
 @Composable
@@ -286,10 +308,15 @@ fun SonicBloomTheme(
     accentPreset: StudioAccentPreset = StudioAccentPreset.AMBER,
     customPrimaryHex: String? = null,
     customSecondaryHex: String? = null,
+    fullPaletteOverrides: FullPaletteOverrides = FullPaletteOverrides(),
+    iconTintMode: IconTintMode = IconTintMode.ADAPTIVE,
     amoledBlack: Boolean = false,
     highContrast: Boolean = false,
     fontPreset: AppFontPreset = AppFontPreset.STUDIO_SYNE,
     uiTextScale: Float = 1.0f,
+    cornerScale: Float = 1.0f,
+    fontWeightBias: FontWeightBias = FontWeightBias.REGULAR,
+    letterSpacingSp: Float = 0f,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -307,16 +334,26 @@ fun SonicBloomTheme(
         highContrast = highContrast,
         isMaterialYou = isMaterialYouActive,
         customPrimaryHex = customPrimaryHex,
-        customSecondaryHex = customSecondaryHex
+        customSecondaryHex = customSecondaryHex,
+        fullPaletteOverrides = fullPaletteOverrides,
+        iconTintMode = iconTintMode
     )
-    val typography = remember(fontPreset, uiTextScale) {
-        buildSonicBloomTypography(preset = fontPreset, scale = uiTextScale)
+    val typography = remember(fontPreset, uiTextScale, fontWeightBias, letterSpacingSp) {
+        buildSonicBloomTypography(
+            preset = fontPreset,
+            scale = uiTextScale,
+            weightBias = fontWeightBias,
+            letterSpacingSp = letterSpacingSp
+        )
+    }
+    val shapes = remember(cornerScale) {
+        buildSonicBloomShapes(cornerScale = cornerScale)
     }
 
     MaterialTheme(
         colorScheme = colorScheme,
         typography = typography,
-        shapes = SonicBloomShapes,
+        shapes = shapes,
         content = content
     )
 }

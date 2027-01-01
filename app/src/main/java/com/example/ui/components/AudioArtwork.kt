@@ -213,23 +213,29 @@ fun TrackRowItem(
         val containerColor by animateColorAsState(targetContainer, tween(200), label = "row_bg")
         val borderColor by animateColorAsState(targetBorder, tween(200), label = "row_border")
 
+        val custom = com.example.ui.theme.LocalCustomizations.current
         val cardDensity = com.example.ui.theme.LocalHomeCardDensity.current
-        val rowOuterVerticalPad = when (cardDensity) {
-            com.example.data.model.HomeCardDensity.COMFORTABLE -> 5.dp
-            com.example.data.model.HomeCardDensity.BALANCED -> 3.dp
-            com.example.data.model.HomeCardDensity.COMPACT -> 2.dp
+        val rowOuterVerticalPad = when {
+            custom.trackRowLayoutStyle == com.example.data.model.TrackRowLayoutStyle.COMPACT -> 1.5.dp
+            cardDensity == com.example.data.model.HomeCardDensity.COMFORTABLE -> 5.dp
+            cardDensity == com.example.data.model.HomeCardDensity.BALANCED -> 3.dp
+            else -> 2.dp
         }
-        val rowInnerVerticalPad = when (cardDensity) {
-            com.example.data.model.HomeCardDensity.COMFORTABLE -> 11.dp
-            com.example.data.model.HomeCardDensity.BALANCED -> 8.dp
-            com.example.data.model.HomeCardDensity.COMPACT -> 5.dp
+        val rowInnerVerticalPad = when {
+            custom.trackRowLayoutStyle == com.example.data.model.TrackRowLayoutStyle.COMPACT -> 4.dp
+            custom.trackRowLayoutStyle == com.example.data.model.TrackRowLayoutStyle.ART_FORWARD -> 10.dp
+            cardDensity == com.example.data.model.HomeCardDensity.COMFORTABLE -> 11.dp
+            cardDensity == com.example.data.model.HomeCardDensity.BALANCED -> 8.dp
+            else -> 5.dp
         }
-        val rowArtSize = when (cardDensity) {
-            com.example.data.model.HomeCardDensity.COMFORTABLE -> 54.dp
-            com.example.data.model.HomeCardDensity.BALANCED -> 48.dp
-            com.example.data.model.HomeCardDensity.COMPACT -> 40.dp
+        val rowArtSize = when {
+            custom.trackRowLayoutStyle == com.example.data.model.TrackRowLayoutStyle.ART_FORWARD -> 58.dp
+            custom.trackRowLayoutStyle == com.example.data.model.TrackRowLayoutStyle.COMPACT -> 38.dp
+            cardDensity == com.example.data.model.HomeCardDensity.COMFORTABLE -> 54.dp
+            cardDensity == com.example.data.model.HomeCardDensity.BALANCED -> 48.dp
+            else -> 40.dp
         }
-        val rowShape = RoundedCornerShape(18.dp)
+        val rowShape = RoundedCornerShape((18f * custom.cornerScale).dp)
 
         Surface(
             color = containerColor,
@@ -338,36 +344,62 @@ fun TrackRowItem(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        Text(
-                            text = "•",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                        )
-                        Text(
-                            text = formatDurationMs(track.durationMs),
-                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        val badgeLabel = remember(track.id, track.mimeType, track.bitrateKbps, track.replayGainDb) {
-                            val dr = track.dynamicRangeBadgeLabel()
-                            if (dr != null) "${track.codecShortName}·$dr" else track.codecShortName
+                        if (com.example.data.model.TrackRowBadgeKey.DURATION.name in custom.visibleTrackRowBadges) {
+                            Text(
+                                text = "•",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                            )
+                            Text(
+                                text = formatDurationMs(track.durationMs),
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
-                        if (onInspectSignalChain != null) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable { onInspectSignalChain(track) }
-                                    .testTag("track_format_badge_${track.id}")
-                            ) {
+                        if (com.example.data.model.TrackRowBadgeKey.CODEC.name in custom.visibleTrackRowBadges) {
+                            val badgeLabel = remember(track.id, track.mimeType, track.bitrateKbps, track.replayGainDb) {
+                                val dr = track.dynamicRangeBadgeLabel()
+                                if (dr != null) "${track.codecShortName}·$dr" else track.codecShortName
+                            }
+                            if (onInspectSignalChain != null) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { onInspectSignalChain(track) }
+                                        .testTag("track_format_badge_${track.id}")
+                                ) {
+                                    Surface(
+                                        color = if (track.isLossless) {
+                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerHighest
+                                        },
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Text(
+                                            text = badgeLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                            color = if (track.isLossless) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                }
+                            } else {
                                 Surface(
                                     color = if (track.isLossless) {
-                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
                                     } else {
                                         MaterialTheme.colorScheme.surfaceContainerHighest
                                     },
-                                    shape = RoundedCornerShape(6.dp)
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier.testTag("track_format_badge_${track.id}")
                                 ) {
                                     Text(
                                         text = badgeLabel,
@@ -382,29 +414,36 @@ fun TrackRowItem(
                                     )
                                 }
                             }
-                        } else {
-                            Surface(
-                                color = if (track.isLossless) {
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHighest
-                                },
-                                shape = RoundedCornerShape(6.dp),
-                                modifier = Modifier.testTag("track_format_badge_${track.id}")
-                            ) {
-                                Text(
-                                    text = badgeLabel,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                    color = if (track.isLossless) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                )
-                            }
                         }
+                        if (track.rating > 0 && com.example.data.model.TrackRowBadgeKey.RATING.name in custom.visibleTrackRowBadges) {
+                            Text(
+                                text = "★${track.rating}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1
+                            )
+                        }
+                        if (track.playCount > 0 && com.example.data.model.TrackRowBadgeKey.PLAY_COUNT.name in custom.visibleTrackRowBadges) {
+                            Text(
+                                text = "${track.playCount}×",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    val firstMood = track.moodTags.firstOrNull()
+                    if (firstMood != null &&
+                        custom.trackRowLayoutStyle != com.example.data.model.TrackRowLayoutStyle.COMPACT &&
+                        com.example.data.model.TrackRowBadgeKey.MOOD.name in custom.visibleTrackRowBadges
+                    ) {
+                        Text(
+                            text = firstMood,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
@@ -448,7 +487,10 @@ fun TrackRowItem(
     }
 
     val haptics = LocalHapticFeedback.current
-    val swipeEnabled = !selectionMode && (onSwipeQueueNext != null || onSwipeSecondaryAction != null)
+    val customSwipe = com.example.ui.theme.LocalCustomizations.current
+    val allowRightSwipe = onSwipeQueueNext != null && customSwipe.trackRowSwipeRightAction != com.example.data.model.TrackRowSwipeAction.OFF
+    val allowLeftSwipe = onSwipeSecondaryAction != null && customSwipe.trackRowSwipeLeftAction != com.example.data.model.TrackRowSwipeAction.OFF
+    val swipeEnabled = !selectionMode && (allowRightSwipe || allowLeftSwipe)
     if (!swipeEnabled) {
         rowCard()
     } else {
@@ -457,11 +499,11 @@ fun TrackRowItem(
             confirmValueChange = { value ->
                 when (value) {
                     SwipeToDismissBoxValue.StartToEnd -> {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        com.example.ui.theme.performStudioHaptic(haptics, customSwipe.hapticStrength, com.example.ui.theme.StudioHapticKind.STRONG)
                         latestSwipeQueue?.invoke()
                     }
                     SwipeToDismissBoxValue.EndToStart -> {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        com.example.ui.theme.performStudioHaptic(haptics, customSwipe.hapticStrength, com.example.ui.theme.StudioHapticKind.STRONG)
                         latestSwipeSecondary?.invoke()
                     }
                     SwipeToDismissBoxValue.Settled -> Unit
@@ -473,15 +515,15 @@ fun TrackRowItem(
         LaunchedEffect(dismissState.targetValue) {
             val target = dismissState.targetValue
             if (target != SwipeToDismissBoxValue.Settled && target != lastHapticTarget) {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                com.example.ui.theme.performStudioHaptic(haptics, customSwipe.hapticStrength, com.example.ui.theme.StudioHapticKind.LIGHT_TICK)
             }
             lastHapticTarget = target
         }
 
         SwipeToDismissBox(
             state = dismissState,
-            enableDismissFromStartToEnd = onSwipeQueueNext != null,
-            enableDismissFromEndToStart = onSwipeSecondaryAction != null,
+            enableDismissFromStartToEnd = allowRightSwipe,
+            enableDismissFromEndToStart = allowLeftSwipe,
             backgroundContent = {
                 val direction = dismissState.dismissDirection
                 val isStart = direction == SwipeToDismissBoxValue.StartToEnd

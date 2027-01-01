@@ -73,6 +73,7 @@ import com.example.data.model.computeHistoryMoodMixes
 import com.example.data.model.groupHistoryByDay
 import com.example.ui.components.RecentlyPlayedTimelineSheet
 import com.example.ui.components.liquidGlassSurface
+import com.example.ui.theme.LocalStudioExt
 import com.example.ui.util.PlaylistSmartSortMode
 import com.example.ui.viewmodel.LibraryUiState
 
@@ -124,6 +125,7 @@ fun PlaylistsScreen(
     bottomOverlayPadding: Dp = 0.dp
 ) {
     val reduceMotion = LocalReduceMotion.current
+    val ext = LocalStudioExt.current
     var showCreateDialog by remember { mutableStateOf(false) }
     var showTimelineSheet by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<PlaylistInfo?>(null) }
@@ -170,7 +172,9 @@ fun PlaylistsScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp + bottomOverlayPadding),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    item { SmartMixShowcaseBanner() }
+                    if (ext.showScreenHeaderBanner) {
+                        item { SmartMixShowcaseBanner() }
+                    }
 
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -456,7 +460,7 @@ fun PlaylistsScreen(
                         }
                     }
 
-                    if (libraryState.allTracks.isNotEmpty()) {
+                    if (libraryState.allTracks.isNotEmpty() && ext.playlistShowStats) {
                         item {
                             LibraryStatsSummarySection(allTracks = libraryState.allTracks)
                         }

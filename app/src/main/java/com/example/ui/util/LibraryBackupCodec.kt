@@ -11,6 +11,8 @@ import com.example.data.local.TrackBookmarkEntity
 import com.example.data.local.TrackLyricsEntity
 import com.example.data.local.TrackMetadataOverrideEntity
 import com.example.data.model.BackupPreviewSummary
+import com.example.data.model.Phase25BackupCustomizations
+import com.example.data.model.Phase26StudioConfig
 import com.example.data.model.PlaylistPlaybackOverride
 import com.example.data.model.SavedAbLoop
 import com.example.data.model.ThemePresetBundle
@@ -102,7 +104,7 @@ data class BackupDeviceEqProfileEntry(
 
 @Serializable
 data class SonicBloomBackupV1(
-    val schemaVersion: Int = 7,
+    val schemaVersion: Int = 9,
     val exportedAt: Long = System.currentTimeMillis(),
     val favoriteTrackIds: List<String> = emptyList(),
     val playlists: List<BackupPlaylistEntry> = emptyList(),
@@ -146,7 +148,11 @@ data class SonicBloomBackupV1(
     val eqSnapshotSlotA: String? = null,
     val eqSnapshotSlotB: String? = null,
     val radioMoodLock: String? = null,
-    val radioSkippedArtists: List<String> = emptyList()
+    val radioSkippedArtists: List<String> = emptyList(),
+    // Phase 25 additions (backwards-compatible with v1-v7)
+    val phase25Customizations: Phase25BackupCustomizations? = null,
+    // Phase 26 additions (backwards-compatible with v1-v8)
+    val phase26Customizations: Phase26StudioConfig? = null
 )
 
 data class BackupRestoreSummary(
@@ -208,10 +214,12 @@ object LibraryBackupCodec {
         eqSnapshotSlotA: String? = null,
         eqSnapshotSlotB: String? = null,
         radioMoodLock: String? = null,
-        radioSkippedArtists: List<String> = emptyList()
+        radioSkippedArtists: List<String> = emptyList(),
+        phase25Customizations: Phase25BackupCustomizations? = null,
+        phase26Customizations: Phase26StudioConfig? = null
     ): SonicBloomBackupV1 {
         return SonicBloomBackupV1(
-            schemaVersion = 7,
+            schemaVersion = 9,
             favoriteTrackIds = favorites.map { it.trackId },
             playlists = playlists.map { (name, ids) -> BackupPlaylistEntry(name, ids) },
             playHistory = playHistory.map { BackupPlayHistoryEntry(it.trackId, it.playCount, it.lastPlayedAt) },
@@ -302,7 +310,9 @@ object LibraryBackupCodec {
             eqSnapshotSlotA = eqSnapshotSlotA,
             eqSnapshotSlotB = eqSnapshotSlotB,
             radioMoodLock = radioMoodLock,
-            radioSkippedArtists = radioSkippedArtists
+            radioSkippedArtists = radioSkippedArtists,
+            phase25Customizations = phase25Customizations,
+            phase26Customizations = phase26Customizations
         )
     }
 
@@ -332,14 +342,16 @@ object LibraryBackupCodec {
                 backup.eqSnapshotSlotA != null ||
                 backup.eqSnapshotSlotB != null,
             hasRadioSettings = !backup.radioMoodLock.isNullOrBlank() ||
-                backup.radioSkippedArtists.isNotEmpty()
+                backup.radioSkippedArtists.isNotEmpty(),
+            hasPhase25Customizations = backup.phase25Customizations != null,
+            hasPhase26Customizations = backup.phase26Customizations != null
         )
 
     fun encode(snapshot: SonicBloomBackupV1): String = json.encodeToString(snapshot)
 
     fun decode(rawJson: String): Result<SonicBloomBackupV1> = runCatching {
         val parsed = json.decodeFromString<SonicBloomBackupV1>(rawJson)
-        require(parsed.schemaVersion in 1..7) { "Unsupported backup schema version: ${parsed.schemaVersion}" }
+        require(parsed.schemaVersion in 1..9) { "Unsupported backup schema version: ${parsed.schemaVersion}" }
         parsed
     }
 }

@@ -54,8 +54,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.model.ArtworkBorderStyle
 import com.example.data.model.ArtworkStageMode
 import com.example.data.model.AudioMeterSnapshot
+import com.example.data.model.VinylLabelStyle
+import com.example.ui.theme.LocalCustomizations
 import com.example.ui.theme.LocalReduceMotion
 import kotlinx.coroutines.isActive
 import kotlin.math.cos
@@ -109,14 +112,16 @@ fun SpinningVinylDiscStage(
     modifier: Modifier = Modifier,
     reduceMotion: Boolean = LocalReduceMotion.current
 ) {
+    val custom = LocalCustomizations.current
     val rotation = remember { Animatable(0f) }
-    LaunchedEffect(isPlaying, reduceMotion) {
+    val spinDurationMs = custom.vinylSpinSpeed.rotationDurationMs
+    LaunchedEffect(isPlaying, reduceMotion, spinDurationMs) {
         if (reduceMotion) return@LaunchedEffect
         while (isActive && isPlaying) {
             val target = rotation.value + 360f
             rotation.animateTo(
                 targetValue = target,
-                animationSpec = tween(durationMillis = 5200, easing = LinearEasing)
+                animationSpec = tween(durationMillis = spinDurationMs, easing = LinearEasing)
             )
             if (rotation.value >= 360f) {
                 rotation.snapTo(rotation.value % 360f)
@@ -190,12 +195,26 @@ fun SpinningVinylDiscStage(
                 center = center,
                 style = Stroke(width = 3f)
             )
-            drawCircle(
-                color = accentColor.copy(alpha = if (isPlaying) 0.52f else 0.20f),
-                radius = maxR - 1.5f,
-                center = center,
-                style = Stroke(width = 1.6f)
-            )
+            if (custom.artworkBorderStyle != ArtworkBorderStyle.NONE) {
+                val rimStroke = when (custom.artworkBorderStyle) {
+                    ArtworkBorderStyle.ACCENT_RING -> 3.6f
+                    ArtworkBorderStyle.GLASS_RIM -> 2.0f
+                    ArtworkBorderStyle.HAIRLINE -> 1.0f
+                    ArtworkBorderStyle.NONE -> 0f
+                }
+                val rimAlpha = when (custom.artworkBorderStyle) {
+                    ArtworkBorderStyle.ACCENT_RING -> if (isPlaying) 0.90f else 0.55f
+                    ArtworkBorderStyle.GLASS_RIM -> if (isPlaying) 0.52f else 0.20f
+                    ArtworkBorderStyle.HAIRLINE -> 0.26f
+                    ArtworkBorderStyle.NONE -> 0f
+                }
+                drawCircle(
+                    color = accentColor.copy(alpha = rimAlpha),
+                    radius = maxR - 1.5f,
+                    center = center,
+                    style = Stroke(width = rimStroke)
+                )
+            }
         }
 
         // Spinning vinyl record
@@ -265,12 +284,47 @@ fun SpinningVinylDiscStage(
                 )
             }
 
-            TrackArtwork(
-                albumArtUri = albumArtUri,
-                size = artSize * 0.56f,
-                shape = CircleShape,
-                modifier = Modifier.shadow(6.dp, CircleShape)
-            )
+            when (custom.vinylLabelStyle) {
+                VinylLabelStyle.ARTWORK -> {
+                    TrackArtwork(
+                        albumArtUri = albumArtUri,
+                        size = artSize * 0.56f,
+                        shape = CircleShape,
+                        modifier = Modifier.shadow(6.dp, CircleShape)
+                    )
+                }
+                VinylLabelStyle.MINIMAL_COLOR -> {
+                    Box(
+                        modifier = Modifier
+                            .size(artSize * 0.56f)
+                            .shadow(6.dp, CircleShape)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(accentColor, accentColor.copy(alpha = 0.65f))
+                                )
+                            )
+                    )
+                }
+                VinylLabelStyle.CLASSIC_RING -> {
+                    Box(
+                        modifier = Modifier
+                            .size(artSize * 0.56f)
+                            .shadow(6.dp, CircleShape)
+                            .clip(CircleShape)
+                            .background(Color(0xFF1F2229))
+                            .border(4.dp, accentColor.copy(alpha = 0.85f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(artSize * 0.36f)
+                                .clip(CircleShape)
+                                .border(1.5.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                        )
+                    }
+                }
+            }
 
             // Machined spindle cap
             Box(

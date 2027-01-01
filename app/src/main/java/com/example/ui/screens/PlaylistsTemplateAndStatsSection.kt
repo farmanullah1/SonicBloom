@@ -56,6 +56,11 @@ import com.example.data.model.computeLibraryStorageStats
 import com.example.ui.components.LibraryStatsSummaryCard
 import com.example.ui.components.PlaylistCollageArtwork
 import com.example.ui.components.liquidGlassSurface
+import androidx.compose.foundation.background
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import com.example.data.model.PlaylistCardSize
+import com.example.data.model.PlaylistCoverStyle
+import com.example.ui.theme.LocalStudioExt
 import com.example.ui.util.SmartPlaylistEvaluator
 
 @Composable
@@ -72,11 +77,26 @@ internal fun CustomPlaylistRowCard(
     coverArtUris: List<String> = emptyList()
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val ext = LocalStudioExt.current
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.4f
     val cardShape = RoundedCornerShape(18.dp)
-    val resolvedCovers = remember(coverArtUris, playlist.coverArtUri) {
-        if (coverArtUris.isNotEmpty()) coverArtUris
-        else listOfNotNull(playlist.coverArtUri)
+    val coverSize = when (ext.playlistCardSize) {
+        PlaylistCardSize.COMPACT -> 44.dp
+        PlaylistCardSize.BALANCED -> 54.dp
+        PlaylistCardSize.LARGE -> 68.dp
+    }
+    val rowPad = when (ext.playlistCardSize) {
+        PlaylistCardSize.COMPACT -> 8.dp
+        PlaylistCardSize.BALANCED -> 12.dp
+        PlaylistCardSize.LARGE -> 16.dp
+    }
+    val resolvedCovers = remember(coverArtUris, playlist.coverArtUri, ext.playlistCoverStyle) {
+        val all = if (coverArtUris.isNotEmpty()) coverArtUris else listOfNotNull(playlist.coverArtUri)
+        when (ext.playlistCoverStyle) {
+            PlaylistCoverStyle.SINGLE -> all.take(1)
+            PlaylistCoverStyle.MOSAIC_2X2 -> all
+            PlaylistCoverStyle.GRADIENT_STAMP, PlaylistCoverStyle.MINIMAL_ICON -> emptyList()
+        }
     }
 
     Surface(
@@ -97,15 +117,40 @@ internal fun CustomPlaylistRowCard(
             .testTag("playlist_card_${playlist.id}")
     ) {
         Row(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(rowPad),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            PlaylistCollageArtwork(
-                artUris = resolvedCovers,
-                playlistName = playlist.name,
-                size = 54.dp,
-                shape = RoundedCornerShape(13.dp)
-            )
+            if (ext.playlistCoverStyle == PlaylistCoverStyle.GRADIENT_STAMP ||
+                ext.playlistCoverStyle == PlaylistCoverStyle.MINIMAL_ICON
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(coverSize)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(
+                            if (ext.playlistCoverStyle == PlaylistCoverStyle.GRADIENT_STAMP) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(coverSize * 0.46f)
+                    )
+                }
+            } else {
+                PlaylistCollageArtwork(
+                    artUris = resolvedCovers,
+                    playlistName = playlist.name,
+                    size = coverSize,
+                    shape = RoundedCornerShape(13.dp)
+                )
+            }
             Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(
@@ -137,15 +182,17 @@ internal fun CustomPlaylistRowCard(
                         }
                     }
                 }
-                Text(
-                    text = pluralStringResource(
-                        R.plurals.playlist_track_count,
-                        playlist.trackIds.size,
-                        playlist.trackIds.size
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (ext.playlistShowStats) {
+                    Text(
+                        text = pluralStringResource(
+                            R.plurals.playlist_track_count,
+                            playlist.trackIds.size,
+                            playlist.trackIds.size
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
             if (onTogglePin != null) {
                 IconButton(

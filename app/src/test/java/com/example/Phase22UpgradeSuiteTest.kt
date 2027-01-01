@@ -71,7 +71,7 @@ class Phase22UpgradeSuiteTest {
             historyTimestamps = mapOf("t1" to 1_700_000_000_000L),
             silenceAwareTransitionsEnabled = true
         )
-        assertEquals(7, snapshot.schemaVersion)
+        assertEquals(9, snapshot.schemaVersion)
         val decoded = LibraryBackupCodec.decode(LibraryBackupCodec.encode(snapshot)).getOrThrow()
         assertEquals("SMOOTH_S_CURVE", decoded.crossfadeCurvePreset)
         assertEquals(false, decoded.fadeOnPauseEnabled)

@@ -180,7 +180,7 @@ class Phase23UpgradeSuiteTest {
             albumTags = mapOf("Midnight||Nova" to listOf("Chill")),
             historyTimestamps = mapOf("t1" to 1_700_000_000_000L)
         )
-        assertEquals(7, snapshot.schemaVersion)
+        assertEquals(9, snapshot.schemaVersion)
         val encoded = LibraryBackupCodec.encode(snapshot)
         val decoded = LibraryBackupCodec.decode(encoded).getOrThrow()
         assertEquals(false, decoded.loudnessMatchedEqAb)
@@ -188,7 +188,7 @@ class Phase23UpgradeSuiteTest {
         assertEquals("CONCERT_HALL", decoded.spatialSoundstagePreset)
 
         val summary = LibraryBackupCodec.buildPreviewSummary(decoded)
-        assertEquals(7, summary.schemaVersion)
+        assertEquals(9, summary.schemaVersion)
         assertEquals(1, summary.albumTagCount)
         assertEquals(1, summary.historyTimestampCount)
         assertTrue(summary.hasPhase23DspSettings)

@@ -50,10 +50,24 @@ import com.example.data.model.AudioTrack
 import com.example.data.model.BottomNavTabKey
 import com.example.data.model.CustomSmartPlaylist
 import com.example.data.model.normalizeBottomNavTabs
+import androidx.compose.ui.graphics.Color
 import com.example.ui.components.AudioSetupTourDialog
+import com.example.ui.components.StudioBackgroundLayer
 import com.example.ui.screens.BedsideClockScreen
+import com.example.ui.theme.LocalAmbientSoftness
+import com.example.ui.theme.LocalAnimationSpeed
+import com.example.ui.theme.LocalBackgroundStyle
+import com.example.ui.theme.LocalCornerScale
+import com.example.ui.theme.LocalCustomizations
+import com.example.ui.theme.LocalGlassIntensity
+import com.example.ui.theme.LocalHapticStrength
 import com.example.ui.theme.LocalHomeCardDensity
 import com.example.ui.theme.LocalReduceMotion
+import com.example.ui.theme.LocalStudioExt
+import com.example.ui.theme.LocalBorderThicknessDp
+import com.example.ui.theme.LocalDividerOpacity
+import com.example.ui.theme.LocalIconTintMode
+import com.example.data.model.MiniPlayerDockPosition
 import com.example.ui.viewmodel.SonicBloomViewModel
 import kotlinx.coroutines.launch
 
@@ -199,16 +213,46 @@ fun SonicBloomApp(
         slideOutVertically { it } + fadeOut(tween(180))
     }
 
+    val liveCustomizations = remember(libraryState) { libraryState.toStudioLiveCustomizations() }
+    val resolvedDark = when (libraryState.themeMode) {
+        com.example.data.model.ThemeMode.SYSTEM -> systemDark
+        com.example.data.model.ThemeMode.DARK -> true
+        com.example.data.model.ThemeMode.LIGHT -> false
+    }
+
     CompositionLocalProvider(
         LocalReduceMotion provides effectiveReduceMotion,
-        LocalHomeCardDensity provides libraryState.homeCardDensity
+        LocalHomeCardDensity provides libraryState.homeCardDensity,
+        LocalGlassIntensity provides libraryState.glassIntensity,
+        LocalCornerScale provides libraryState.cornerScale,
+        LocalBackgroundStyle provides libraryState.backgroundStyle,
+        LocalAmbientSoftness provides libraryState.ambientSoftness,
+        LocalHapticStrength provides libraryState.hapticStrength,
+        LocalAnimationSpeed provides libraryState.animationSpeedPreset,
+        LocalCustomizations provides liveCustomizations,
+        LocalStudioExt provides libraryState.studioExt,
+        LocalBorderThicknessDp provides libraryState.studioExt.borderThicknessDp,
+        LocalDividerOpacity provides libraryState.studioExt.dividerOpacity,
+        LocalIconTintMode provides libraryState.studioExt.iconTintMode
     ) {
         val navLabelMode = libraryState.bottomNavLabelMode
+        val showMiniDock = playbackHeaderState.currentTrack != null &&
+            !showNowPlaying &&
+            libraryState.studioExt.miniPlayerDockPosition != MiniPlayerDockPosition.HIDDEN
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 600.dp
 
+            StudioBackgroundLayer(
+                backgroundStyle = libraryState.backgroundStyle,
+                ambientSoftness = libraryState.ambientSoftness,
+                isDark = resolvedDark,
+                isAmoled = libraryState.amoledBlackEnabled,
+                gradientStyle = libraryState.studioExt.gradientStyle,
+                modifier = Modifier.fillMaxSize()
+            )
+
             Scaffold(
-                containerColor = MaterialTheme.colorScheme.background,
+                containerColor = Color.Transparent,
                 contentColor = MaterialTheme.colorScheme.onBackground,
                 contentWindowInsets = WindowInsets.safeDrawing,
                 snackbarHost = {
@@ -230,12 +274,13 @@ fun SonicBloomApp(
                             topLevelItems = topLevelItems,
                             currentDestination = currentDestination,
                             navLabelMode = navLabelMode,
-                            showMiniPlayer = playbackHeaderState.currentTrack != null && !showNowPlaying,
+                            showMiniPlayer = showMiniDock,
                             reduceMotion = effectiveReduceMotion,
                             sheetSlideEnter = sheetSlideEnter,
                             sheetSlideExit = sheetSlideExit,
                             onOpenNowPlaying = { showNowPlaying = true },
-                            onNavigateTopLevel = ::navigateTopLevel
+                            onNavigateTopLevel = ::navigateTopLevel,
+                            onOpenQueue = { showQueueSheet = true }
                         )
                     }
                 }
@@ -257,7 +302,7 @@ fun SonicBloomApp(
                         )
                     }
 
-                    val bottomOverlayPadding: Dp = if (useRail && playbackHeaderState.currentTrack != null && !showNowPlaying) {
+                    val bottomOverlayPadding: Dp = if (useRail && showMiniDock) {
                         88.dp
                     } else {
                         0.dp
@@ -272,6 +317,7 @@ fun SonicBloomApp(
                             selectedTrackIds = selectedTrackIds,
                             launchers = launchers,
                             onNavigateTopLevel = ::navigateTopLevel,
+                            startupTabKey = libraryState.startupTabKey,
                             onOpenNowPlaying = { showNowPlaying = true },
                             onOpenSettings = { showSettingsSheet = true },
                             onOpenEqualizer = { showEqualizer = true },
@@ -306,7 +352,7 @@ fun SonicBloomApp(
 
                         if (useRail) {
                             androidx.compose.animation.AnimatedVisibility(
-                                visible = playbackHeaderState.currentTrack != null && !showNowPlaying,
+                                visible = showMiniDock,
                                 enter = sheetSlideEnter,
                                 exit = sheetSlideExit,
                                 modifier = Modifier.align(Alignment.BottomCenter)
@@ -317,6 +363,7 @@ fun SonicBloomApp(
                                     dynamicColors = dynamicColors,
                                     reduceMotion = effectiveReduceMotion,
                                     onOpenNowPlaying = { showNowPlaying = true },
+                                    onOpenQueue = { showQueueSheet = true },
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
                                 )
                             }

@@ -113,7 +113,9 @@ data class BackupPreviewSummary(
     val albumTagCount: Int,
     val hasPhase23DspSettings: Boolean,
     val hasPhase24DspSettings: Boolean = false,
-    val hasRadioSettings: Boolean = false
+    val hasRadioSettings: Boolean = false,
+    val hasPhase25Customizations: Boolean = false,
+    val hasPhase26Customizations: Boolean = false
 ) {
     val totalItemCount: Int
         get() = favoriteCount + playlistCount + bookmarkCount + overrideCount +

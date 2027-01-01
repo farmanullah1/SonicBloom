@@ -25,6 +25,8 @@ import com.example.data.model.SavedAbLoop
 import com.example.data.model.SeekBarStyle
 import com.example.data.model.BackupExportBaseline
 import com.example.data.model.EqSnapshotSlot
+import com.example.data.model.Phase25BackupCustomizations
+import com.example.data.model.Phase26StudioConfig
 import com.example.data.model.SpatialSoundstagePreset
 import com.example.data.model.StudioAccentPreset
 import com.example.data.model.sanitizeSubBassMonoCutoffHz
@@ -60,6 +62,7 @@ private fun Float?.sanitizeFloat(min: Float, max: Float, fallback: Float): Float
 class PreferencesRepository(private val context: Context) {
 
     private val store: DataStore<Preferences> get() = context.sonicBloomDataStore
+    internal val dataStore: DataStore<Preferences> get() = store
 
     val preferences: Flow<PlayerPreferences> = store.data
         .catch { exception ->
@@ -74,7 +77,11 @@ class PreferencesRepository(private val context: Context) {
             } else throw exception
         }
         .map { prefs ->
-            PlayerPreferences(
+            Phase26PreferencesHelper.applyTo(
+                prefs,
+                Phase25PreferencesHelper.applyTo(
+                    prefs,
+                    PlayerPreferences(
                 playbackSpeed = prefs[PreferencesKeys.PLAYBACK_SPEED].sanitizeFloat(0.5f, 2.0f, 1.0f),
                 playbackPitch = prefs[PreferencesKeys.PLAYBACK_PITCH].sanitizeFloat(0.5f, 2.0f, 1.0f),
                 skipSilenceEnabled = prefs[PreferencesKeys.SKIP_SILENCE] ?: false,
@@ -178,6 +185,8 @@ class PreferencesRepository(private val context: Context) {
                 radioMoodLock = prefs[PreferencesKeys.RADIO_MOOD_LOCK]?.takeIf { it.isNotBlank() },
                 radioSkippedArtists = PreferencesSerialization.decodeStringSet(prefs[PreferencesKeys.RADIO_SKIPPED_ARTISTS_JSON].orEmpty()),
                 backupExportBaseline = PreferencesBackupRestore.decodeBackupExportBaseline(prefs[PreferencesKeys.BACKUP_EXPORT_BASELINE_JSON])
+                )
+            )
             )
         }
 
@@ -550,6 +559,18 @@ class PreferencesRepository(private val context: Context) {
         radioMoodLock = radioMoodLock,
         radioSkippedArtists = radioSkippedArtists
     )
+
+    suspend fun restorePhase25PreferencesFromBackup(payload: Phase25BackupCustomizations?) =
+        Phase25PreferencesHelper.restoreFromBackup(store, payload)
+
+    suspend fun updatePhase26Config(transform: (Phase26StudioConfig) -> Phase26StudioConfig) =
+        Phase26PreferencesHelper.updateConfig(store, transform)
+
+    suspend fun setPhase26Config(config: Phase26StudioConfig) =
+        Phase26PreferencesHelper.setConfig(store, config)
+
+    suspend fun restorePhase26PreferencesFromBackup(payload: Phase26StudioConfig?) =
+        Phase26PreferencesHelper.restoreFromBackup(store, payload)
 
     private inline fun <reified T : Enum<T>> enumOrDefault(raw: String?, fallback: T): T =
         if (raw.isNullOrBlank()) fallback else runCatching { enumValueOf<T>(raw) }.getOrDefault(fallback)

@@ -74,6 +74,8 @@ import com.example.ui.components.ArtworkStageSwitcher
 import com.example.ui.components.BlurredArtworkBackdrop
 import com.example.ui.components.NowPlayingVisualizerStrip
 import com.example.ui.components.StereoVuMeterStrip
+import com.example.data.model.NowPlayingLayoutPreset
+import com.example.ui.theme.LocalCustomizations
 import com.example.ui.theme.LocalReduceMotion
 import com.example.ui.theme.contrastOnAccent
 
@@ -138,6 +140,8 @@ fun NowPlayingScreen(
     onAutoTrimPreamp: (() -> Unit)? = null
 ) {
     var isFullBleedStage by remember { mutableStateOf(false) }
+    val custom = LocalCustomizations.current
+    val npPreset = custom.nowPlayingLayoutPreset
 
     BackHandler {
         if (isFullBleedStage) isFullBleedStage = false else onClose()
@@ -314,7 +318,11 @@ fun NowPlayingScreen(
             seekBackSeconds = seekBackSeconds,
             seekForwardSeconds = seekForwardSeconds,
             onSeekRelative = onSeekRelative,
-            onShareLyricQuote = onShareLyricQuote
+            onShareLyricQuote = onShareLyricQuote,
+            onToggleLyrics = { showLyrics = !showLyrics },
+            onTogglePlayPause = onTogglePlayPause,
+            onQuickPeek = { onMoreOptions(track) },
+            onToggleFavorite = { onToggleFavorite(track) }
         )
     }
 
@@ -380,18 +388,19 @@ fun NowPlayingScreen(
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             renderHeader(isTwoPane)
-            Spacer(modifier = Modifier.height(if (isCompactHeight) 0.dp else 4.dp))
-            if (isTwoPane || !showLyrics) {
+            val compactLayout = isCompactHeight || npPreset == NowPlayingLayoutPreset.COMPACT
+            Spacer(modifier = Modifier.height(if (compactLayout) 0.dp else 4.dp))
+            if ((isTwoPane || !showLyrics) && npPreset != NowPlayingLayoutPreset.MINIMAL) {
                 ArtworkStageSwitcher(
                     selectedMode = artworkStageMode,
                     onSelectMode = onSelectArtworkStageMode,
                     modifier = Modifier.fillMaxWidth(0.86f)
                 )
-                Spacer(modifier = Modifier.height(if (isCompactHeight) 2.dp else 6.dp))
+                Spacer(modifier = Modifier.height(if (compactLayout) 2.dp else 6.dp))
             }
-            renderStage(isTwoPane, isCompactHeight)
-            Spacer(modifier = Modifier.height(if (isCompactHeight) 2.dp else 6.dp))
-            if (visualizerStyle != VisualizerStyle.OFF) {
+            renderStage(isTwoPane, compactLayout)
+            Spacer(modifier = Modifier.height(if (compactLayout) 2.dp else 6.dp))
+            if (visualizerStyle != VisualizerStyle.OFF && npPreset != NowPlayingLayoutPreset.MINIMAL) {
                 NowPlayingVisualizerStrip(
                     style = visualizerStyle,
                     meter = liveAudioMeter,
@@ -401,7 +410,7 @@ fun NowPlayingScreen(
                     reduceMotion = reduceMotion,
                     modifier = Modifier.fillMaxWidth(0.92f)
                 )
-                Spacer(modifier = Modifier.height(if (isCompactHeight) 2.dp else 4.dp))
+                Spacer(modifier = Modifier.height(if (compactLayout) 2.dp else 4.dp))
             }
             if (onAutoTrimPreamp != null) {
                 com.example.ui.components.ClippingAlertBanner(
@@ -411,37 +420,39 @@ fun NowPlayingScreen(
                     modifier = Modifier.fillMaxWidth(0.92f)
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(0.92f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                StereoVuMeterStrip(
-                    meter = liveAudioMeter,
-                    accentColor = animatedAccent,
-                    secondaryColor = secondaryColor,
-                    modifier = Modifier.weight(1f),
-                    reduceMotion = reduceMotion
-                )
-                if (onOpenSignalChain != null) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clickable(
-                                onClickLabel = "Inspect audio signal chain",
-                                onClick = onOpenSignalChain
-                            )
-                            .testTag("np_signal_chain_badge_button")
-                    ) {
+            if (npPreset != NowPlayingLayoutPreset.MINIMAL) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(0.92f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    StereoVuMeterStrip(
+                        meter = liveAudioMeter,
+                        accentColor = animatedAccent,
+                        secondaryColor = secondaryColor,
+                        modifier = Modifier.weight(1f),
+                        reduceMotion = reduceMotion
+                    )
+                    if (onOpenSignalChain != null && com.example.data.model.NpActionKey.SIGNAL_CHAIN.name in custom.visibleNpActions) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable(
+                                    onClickLabel = "Inspect audio signal chain",
+                                    onClick = onOpenSignalChain
+                                )
+                                .testTag("np_signal_chain_badge_button")
+                        ) {
+                            com.example.ui.components.LivePeakHeadroomBadge(meter = liveAudioMeter)
+                        }
+                    } else if (com.example.data.model.NpActionKey.SIGNAL_CHAIN.name in custom.visibleNpActions) {
                         com.example.ui.components.LivePeakHeadroomBadge(meter = liveAudioMeter)
                     }
-                } else {
-                    com.example.ui.components.LivePeakHeadroomBadge(meter = liveAudioMeter)
                 }
             }
-            Spacer(modifier = Modifier.height(if (isCompactHeight) 2.dp else 8.dp))
-            renderTransport(isCompactHeight, isNarrowWidth)
+            Spacer(modifier = Modifier.height(if (compactLayout) 2.dp else 8.dp))
+            renderTransport(compactLayout, isNarrowWidth)
         }
     }
 

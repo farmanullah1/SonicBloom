@@ -296,13 +296,14 @@ private fun EqSnapshotSlotPill(
             if (snapshot != null) MaterialTheme.colorScheme.secondary.copy(alpha = 0.65f)
             else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
         ),
-        modifier = Modifier.testTag(tagPrefix)
+        modifier = Modifier.testTag("${tagPrefix}_container")
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .clickable(onClick = onRecall)
+                    .testTag(tagPrefix)
                     .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalArrangement = Arrangement.Center
             ) {

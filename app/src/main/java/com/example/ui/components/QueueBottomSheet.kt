@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.AudioTrack
 import com.example.data.model.QueueSnapshotSummary
+import com.example.ui.theme.LocalStudioExt
 import com.example.ui.util.formatDurationMs
 import kotlin.math.roundToInt
 
@@ -101,6 +102,7 @@ fun QueueBottomSheet(
     onClearRadioSkippedArtists: (() -> Unit)? = null
 ) {
     val haptics = LocalHapticFeedback.current
+    val ext = LocalStudioExt.current
     var showSavePlaylistDialog by remember { mutableStateOf(false) }
     var showSaveWorkspaceDialog by remember { mutableStateOf(false) }
     var showHistoryPanel by remember { mutableStateOf(false) }
@@ -178,7 +180,7 @@ fun QueueBottomSheet(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    if (queue.isNotEmpty()) {
+                    if (queue.isNotEmpty() && ext.queueShowRemainingTotal) {
                         Text(
                             text = "$remainingCount left • ${formatDurationMs(remainingDurationMs)}",
                             style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
@@ -363,6 +365,7 @@ fun QueueBottomSheet(
                             isDragging = originalIndex == draggedIndex,
                             dragOffsetY = dragOffsetY,
                             dragEnabled = !isFiltering,
+                            swipeToRemoveEnabled = ext.queueSwipeToRemoveEnabled && originalIndex != currentIndex && !pinnedTrackIds.contains(track.id),
                             rowKey = rowKeys[originalIndex],
                             rowStepPx = rowStepPx,
                             onJumpToIndex = onJumpToIndex,

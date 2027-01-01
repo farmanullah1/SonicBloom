@@ -49,17 +49,23 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import com.example.data.model.ArtworkStageMode
 import com.example.data.model.AudioTrack
+import com.example.data.model.BottomBarStyle
 import com.example.data.model.BottomNavLabelMode
 import com.example.data.model.BottomNavTabKey
 import com.example.data.model.DynamicTrackColors
+import com.example.data.model.NavIconStyle
+import com.example.data.model.NavIndicatorStyle
 import com.example.data.model.collectionThemeKeyForAlbum
 import com.example.data.model.collectionThemeKeyForPlaylist
 import com.example.ui.components.MiniPlayerBar
 import com.example.ui.components.liquidGlassSurface
 import com.example.ui.screens.DriveModeScreen
 import com.example.ui.screens.NowPlayingScreen
+import com.example.ui.util.PaletteHarmonyEngine
 import com.example.ui.viewmodel.LibraryUiState
 import com.example.ui.viewmodel.SonicBloomViewModel
 
@@ -85,23 +91,32 @@ internal fun SonicBloomBottomBar(
     sheetSlideEnter: EnterTransition,
     sheetSlideExit: ExitTransition,
     onOpenNowPlaying: () -> Unit,
-    onNavigateTopLevel: (Any) -> Unit
+    onNavigateTopLevel: (Any) -> Unit,
+    onOpenQueue: (() -> Unit)? = null
 ) {
+    val ext = libraryState.studioExt
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val capsuleShape = RoundedCornerShape(32.dp)
+    val barStyle = ext.bottomBarStyle
+    val cornerDp = when (barStyle) {
+        BottomBarStyle.DOCKED_BAR -> 0f
+        BottomBarStyle.COMPACT_STRIP -> 18f * ext.tabBarCornerScale
+        else -> 32f * ext.tabBarCornerScale
+    }.dp
+    val capsuleShape = RoundedCornerShape(cornerDp)
     val basePrimary = MaterialTheme.colorScheme.primary
     val baseContainer = MaterialTheme.colorScheme.primaryContainer
     val effectiveDynamicColors = remember(dynamicColors, libraryState.highContrastEnabled) {
         if (libraryState.highContrastEnabled) DynamicTrackColors() else dynamicColors
     }
     val artAccent = if (!libraryState.highContrastEnabled) effectiveDynamicColors.accentColor else null
-    val rawAccentTarget = remember(artAccent, basePrimary, isDark) {
-        if (artAccent != null) {
-            val blended = lerp(basePrimary, artAccent, 0.52f)
-            if (isDark && blended.luminance() < 0.35f) lerp(blended, Color.White, 0.35f)
-            else if (!isDark && blended.luminance() > 0.55f) lerp(blended, Color.Black, 0.32f)
-            else blended
-        } else basePrimary
+    val rawAccentTarget = remember(artAccent, basePrimary, isDark, ext.dynamicHarmonyMode, ext.dynamicPaletteStrength) {
+        PaletteHarmonyEngine.harmonizeDynamicAccent(
+            basePrimary = basePrimary,
+            artAccent = artAccent,
+            harmonyMode = ext.dynamicHarmonyMode,
+            strength = ext.dynamicPaletteStrength,
+            isDark = isDark
+        )
     }
     val accent by animateColorAsState(
         targetValue = rawAccentTarget,
@@ -111,6 +126,20 @@ internal fun SonicBloomBottomBar(
     val activePillBase = if (artAccent != null) {
         lerp(baseContainer, accent, if (isDark) 0.28f else 0.22f)
     } else baseContainer
+    val outerHorizontalPadding = when (barStyle) {
+        BottomBarStyle.DOCKED_BAR -> 0.dp
+        BottomBarStyle.COMPACT_STRIP -> 24.dp
+        else -> 16.dp
+    }
+    val outerBottomPadding = when (barStyle) {
+        BottomBarStyle.DOCKED_BAR -> 0.dp
+        else -> 10.dp
+    }
+    val targetBarHeight = when (barStyle) {
+        BottomBarStyle.COMPACT_STRIP -> (ext.tabBarHeightDp - 8f).coerceAtLeast(48f)
+        else -> ext.tabBarHeightDp
+    }.dp
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -127,37 +156,51 @@ internal fun SonicBloomBottomBar(
                 libraryState = libraryState,
                 dynamicColors = effectiveDynamicColors,
                 reduceMotion = reduceMotion,
-                onOpenNowPlaying = onOpenNowPlaying
+                onOpenNowPlaying = onOpenNowPlaying,
+                onOpenQueue = onOpenQueue
             )
         }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp),
+                .padding(start = outerHorizontalPadding, end = outerHorizontalPadding, top = 4.dp, bottom = outerBottomPadding),
             contentAlignment = Alignment.Center
         ) {
-            Surface(
-                shape = capsuleShape,
-                color = Color.Transparent,
-                shadowElevation = if (isDark) 16.dp else 10.dp,
-                tonalElevation = 0.dp,
-                modifier = Modifier
+            val surfaceModifier = if (barStyle == BottomBarStyle.MINIMAL_ICONS) {
+                Modifier
                     .fillMaxWidth()
                     .widthIn(max = 520.dp)
+            } else {
+                Modifier
+                    .fillMaxWidth()
+                    .then(if (barStyle == BottomBarStyle.DOCKED_BAR) Modifier else Modifier.widthIn(max = 520.dp))
                     .liquidGlassSurface(
                         shape = capsuleShape,
                         isDark = isDark,
                         baseColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        surfaceAlpha = if (isDark) 0.80f else 0.86f,
+                        surfaceAlpha = if (barStyle == BottomBarStyle.DOCKED_BAR) (if (isDark) 0.94f else 0.96f) else (if (isDark) 0.80f else 0.86f),
                         accentColor = accent,
-                        accentRimAlpha = if (isDark) 0.14f else 0.10f
+                        accentRimAlpha = if (isDark) 0.14f else 0.10f,
+                        strokeWidth = ext.borderThicknessDp.dp,
+                        glassIntensity = libraryState.glassIntensity
                     )
+            }
+            Surface(
+                shape = capsuleShape,
+                color = Color.Transparent,
+                shadowElevation = when (barStyle) {
+                    BottomBarStyle.MINIMAL_ICONS, BottomBarStyle.DOCKED_BAR -> 0.dp
+                    else -> if (isDark) 16.dp else 10.dp
+                },
+                tonalElevation = 0.dp,
+                modifier = surfaceModifier.testTag("custom_bottom_nav_bar")
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                        .heightIn(min = targetBarHeight)
+                        .padding(horizontal = 6.dp, vertical = if (barStyle == BottomBarStyle.COMPACT_STRIP) 4.dp else 6.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -165,20 +208,34 @@ internal fun SonicBloomBottomBar(
                         val selected = currentDestination?.hierarchy?.any {
                             it.hasRoute(item.route::class)
                         } == true
+                        val resolvedLabel = ext.customTabLabels[item.key.name]
+                            ?.takeIf { it.isNotBlank() }
+                            ?: stringResource(item.labelRes)
                         val showLabel = when (navLabelMode) {
-                            BottomNavLabelMode.ALWAYS -> true
+                            BottomNavLabelMode.ALWAYS -> barStyle != BottomBarStyle.MINIMAL_ICONS
                             BottomNavLabelMode.SELECTED_ONLY -> selected
                             BottomNavLabelMode.HIDDEN -> false
                         }
-                        val pillBg = if (selected) {
-                            activePillBase.copy(alpha = if (isDark) 0.88f else 0.92f)
-                        } else {
-                            Color.Transparent
+                        val pillBg = when {
+                            !selected -> Color.Transparent
+                            ext.navIndicatorStyle == NavIndicatorStyle.CAPSULE -> activePillBase.copy(alpha = if (isDark) 0.88f else 0.92f)
+                            ext.navIndicatorStyle == NavIndicatorStyle.SOFT_GLOW -> accent.copy(alpha = if (isDark) 0.22f else 0.16f)
+                            else -> Color.Transparent
                         }
                         val contentTint = if (selected) {
                             accent
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        val iconVector = when (ext.navIconStyle) {
+                            NavIconStyle.OUTLINED -> item.unselectedIcon
+                            NavIconStyle.FILLED, NavIconStyle.ROUNDED -> if (selected) item.selectedIcon else item.unselectedIcon
+                            NavIconStyle.MINIMAL -> if (selected) item.selectedIcon else item.unselectedIcon
+                        }
+                        val iconSizeDp = when (ext.navIconStyle) {
+                            NavIconStyle.MINIMAL -> 19.dp
+                            NavIconStyle.ROUNDED -> 23.dp
+                            else -> 21.dp
                         }
                         val interactionSource = remember { MutableInteractionSource() }
                         Column(
@@ -199,14 +256,14 @@ internal fun SonicBloomBottomBar(
                             verticalArrangement = Arrangement.Center
                         ) {
                             Icon(
-                                imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                contentDescription = stringResource(item.labelRes),
+                                imageVector = iconVector,
+                                contentDescription = resolvedLabel,
                                 tint = contentTint,
-                                modifier = Modifier.size(21.dp)
+                                modifier = Modifier.size(iconSizeDp)
                             )
                             if (showLabel) {
                                 Text(
-                                    text = stringResource(item.labelRes),
+                                    text = resolvedLabel,
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                                     ),
@@ -214,6 +271,24 @@ internal fun SonicBloomBottomBar(
                                     maxLines = 1,
                                     softWrap = false,
                                     modifier = Modifier.padding(top = 2.dp)
+                                )
+                            }
+                            if (selected && ext.navIndicatorStyle == NavIndicatorStyle.UNDERLINE) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(top = 3.dp)
+                                        .width(20.dp)
+                                        .height(2.5.dp)
+                                        .clip(CircleShape)
+                                        .background(accent)
+                                )
+                            } else if (selected && ext.navIndicatorStyle == NavIndicatorStyle.DOT) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(top = 3.dp)
+                                        .size(5.dp)
+                                        .clip(CircleShape)
+                                        .background(accent)
                                 )
                             }
                         }
@@ -234,17 +309,19 @@ internal fun SonicBloomNavRail(
     highContrastEnabled: Boolean = false,
     reduceMotion: Boolean = false
 ) {
+    val ext = com.example.ui.theme.LocalStudioExt.current
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val basePrimary = MaterialTheme.colorScheme.primary
     val baseContainer = MaterialTheme.colorScheme.primaryContainer
     val artAccent = if (!highContrastEnabled) dynamicColors.accentColor else null
-    val rawAccent = remember(artAccent, basePrimary, isDark) {
-        if (artAccent != null) {
-            val blended = lerp(basePrimary, artAccent, 0.52f)
-            if (isDark && blended.luminance() < 0.35f) lerp(blended, Color.White, 0.35f)
-            else if (!isDark && blended.luminance() > 0.55f) lerp(blended, Color.Black, 0.32f)
-            else blended
-        } else basePrimary
+    val rawAccent = remember(artAccent, basePrimary, isDark, ext.dynamicHarmonyMode, ext.dynamicPaletteStrength) {
+        PaletteHarmonyEngine.harmonizeDynamicAccent(
+            basePrimary = basePrimary,
+            artAccent = artAccent,
+            harmonyMode = ext.dynamicHarmonyMode,
+            strength = ext.dynamicPaletteStrength,
+            isDark = isDark
+        )
     }
     val accent by animateColorAsState(
         targetValue = rawAccent,
@@ -263,21 +340,29 @@ internal fun SonicBloomNavRail(
             val selected = currentDestination?.hierarchy?.any {
                 it.hasRoute(item.route::class)
             } == true
+            val resolvedLabel = ext.customTabLabels[item.key.name]
+                ?.takeIf { it.isNotBlank() }
+                ?: stringResource(item.labelRes)
             val showLabel = navLabelMode != BottomNavLabelMode.HIDDEN
+            val iconVector = when (ext.navIconStyle) {
+                NavIconStyle.OUTLINED -> item.unselectedIcon
+                NavIconStyle.FILLED, NavIconStyle.ROUNDED, NavIconStyle.MINIMAL ->
+                    if (selected) item.selectedIcon else item.unselectedIcon
+            }
             NavigationRailItem(
                 selected = selected,
                 onClick = { onNavigateTopLevel(item.route) },
                 alwaysShowLabel = navLabelMode == BottomNavLabelMode.ALWAYS,
                 icon = {
                     Icon(
-                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                        contentDescription = stringResource(item.labelRes)
+                        imageVector = iconVector,
+                        contentDescription = resolvedLabel
                     )
                 },
                 label = if (showLabel) {
                     {
                         Text(
-                            text = stringResource(item.labelRes),
+                            text = resolvedLabel,
                             maxLines = 1,
                             softWrap = false
                         )
@@ -303,7 +388,8 @@ internal fun MiniPlayerHost(
     dynamicColors: DynamicTrackColors,
     reduceMotion: Boolean,
     onOpenNowPlaying: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenQueue: (() -> Unit)? = null
 ) {
     val miniPlayerState by viewModel.miniPlayerState.collectAsStateWithLifecycle()
     MiniPlayerBar(
@@ -323,6 +409,11 @@ internal fun MiniPlayerHost(
         swipeAction = libraryState.miniPlayerSwipeAction,
         seekBackSeconds = libraryState.seekBackSeconds,
         seekForwardSeconds = libraryState.seekForwardSeconds,
+        dockPosition = libraryState.studioExt.miniPlayerDockPosition,
+        artworkShapeStyle = libraryState.studioExt.miniPlayerArtworkShape,
+        glassOpacityOverride = libraryState.studioExt.miniPlayerOpacity,
+        visibleButtons = libraryState.studioExt.miniPlayerButtons,
+        onOpenQueue = onOpenQueue,
         modifier = modifier
     )
 }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -18,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PushPin
@@ -28,8 +30,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +55,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.data.model.AudioTrack
+import com.example.data.model.QueueDensity
+import com.example.ui.theme.LocalStudioExt
 import com.example.ui.util.formatDurationMs
 import kotlin.math.roundToInt
 
@@ -65,6 +72,7 @@ internal fun QueueItemRow(
     isDragging: Boolean,
     dragOffsetY: Float,
     dragEnabled: Boolean,
+    swipeToRemoveEnabled: Boolean = false,
     rowKey: String,
     rowStepPx: Float,
     onJumpToIndex: (Int) -> Unit,
@@ -79,14 +87,26 @@ internal fun QueueItemRow(
     onDragCancel: () -> Unit
 ) {
     val haptics = LocalHapticFeedback.current
+    val ext = LocalStudioExt.current
+    val rowPadV = when (ext.queueDensity) {
+        QueueDensity.COMPACT -> 3.dp
+        QueueDensity.STANDARD -> 8.dp
+        QueueDensity.AIRY -> 13.dp
+    }
+    val artSize = when (ext.queueDensity) {
+        QueueDensity.COMPACT -> 36.dp
+        QueueDensity.STANDARD -> 44.dp
+        QueueDensity.AIRY -> 52.dp
+    }
     val latestIndex by rememberUpdatedState(index)
     val latestQueueSize by rememberUpdatedState(queueSize)
     var showStageMenu by remember { mutableStateOf(false) }
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .zIndex(if (isDragging) 1f else 0f)
+    val rowContent: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .zIndex(if (isDragging) 1f else 0f)
             .graphicsLayer {
                 translationY = if (isDragging) dragOffsetY else 0f
                 scaleX = if (isDragging) 1.02f else 1f
@@ -97,7 +117,7 @@ internal fun QueueItemRow(
                 else Color.Transparent
             )
             .clickable { onJumpToIndex(index) }
-            .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
+            .padding(start = 12.dp, end = 6.dp, top = rowPadV, bottom = rowPadV)
             .testTag("queue_item_row_$index"),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -133,12 +153,14 @@ internal fun QueueItemRow(
             Spacer(modifier = Modifier.width(8.dp))
         }
 
-        TrackArtwork(
-            albumArtUri = track.albumArtUri,
-            size = 44.dp,
-            shape = RoundedCornerShape(10.dp)
-        )
-        Spacer(modifier = Modifier.width(10.dp))
+        if (ext.queueShowArtwork) {
+            TrackArtwork(
+                albumArtUri = track.albumArtUri,
+                size = artSize,
+                shape = RoundedCornerShape(10.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+        }
         Column(modifier = Modifier.weight(1f)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -279,6 +301,50 @@ internal fun QueueItemRow(
                 modifier = Modifier.size(18.dp)
             )
         }
+    }
+    }
+
+    if (swipeToRemoveEnabled && !isDragging) {
+        val latestOnRemove by rememberUpdatedState(onRemoveIndex)
+        val dismissState = rememberSwipeToDismissBoxState(
+            confirmValueChange = { value ->
+                if (value == SwipeToDismissBoxValue.EndToStart) {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    latestOnRemove(latestIndex)
+                    true
+                } else {
+                    false
+                }
+            }
+        )
+        SwipeToDismissBox(
+            state = dismissState,
+            enableDismissFromStartToEnd = false,
+            enableDismissFromEndToStart = true,
+            backgroundContent = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp, vertical = 2.dp)
+                        .background(
+                            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.88f),
+                            RoundedCornerShape(12.dp)
+                        )
+                        .padding(horizontal = 18.dp),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.DeleteOutline,
+                        contentDescription = "Swipe to remove from queue",
+                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            },
+            content = { rowContent() }
+        )
+    } else {
+        rowContent()
     }
 }
 

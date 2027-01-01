@@ -130,10 +130,15 @@ class MainActivity : ComponentActivity() {
                 accentPreset = resolvedAppearance.studioAccentPreset,
                 customPrimaryHex = resolvedAppearance.customPrimaryHex,
                 customSecondaryHex = resolvedAppearance.customSecondaryHex,
+                fullPaletteOverrides = libraryState.studioExt.fullPaletteOverrides,
+                iconTintMode = libraryState.studioExt.iconTintMode,
                 amoledBlack = resolvedAppearance.amoledBlackEnabled,
                 highContrast = resolvedAppearance.highContrastEnabled,
                 fontPreset = resolvedAppearance.appFontPreset,
-                uiTextScale = resolvedAppearance.uiTextScale
+                uiTextScale = resolvedAppearance.uiTextScale,
+                cornerScale = libraryState.cornerScale,
+                fontWeightBias = libraryState.fontWeightBias,
+                letterSpacingSp = libraryState.letterSpacingSp
             ) {
                 SonicBloomApp(
                     viewModel = vm,

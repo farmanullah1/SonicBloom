@@ -3,7 +3,15 @@ package com.example
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import com.example.data.model.AlbumSummary
@@ -316,7 +324,10 @@ class Phase24UpgradeSuiteTest {
 
     @Test
     fun backupCodec_v7RoundTripAndLegacyV1ToV6Compatibility() {
-        val slotA = EqSnapshotSlot(label = "Slot A", activePreset = "Jazz", tiltEqDb = -2.5f)
+        val slotAJson = Json.encodeToString(
+            EqSnapshotSlot.serializer(),
+            EqSnapshotSlot(label = "Slot A", activePreset = "Jazz", tiltEqDb = -2.5f)
+        )
         val snapshot = LibraryBackupCodec.buildSnapshot(
             favorites = emptyList(),
             playlists = emptyList(),
@@ -329,18 +340,19 @@ class Phase24UpgradeSuiteTest {
             volumeCapDb = -6f,
             stereoSwapChannels = true,
             phaseInvertEnabled = true,
-            eqSnapshotSlotA = slotA,
+            eqSnapshotSlotA = slotAJson,
             eqSnapshotSlotB = null,
             radioMoodLock = "Focus",
             radioSkippedArtists = listOf("Blocked Artist")
         )
-        assertEquals(7, snapshot.schemaVersion)
+        assertEquals(9, snapshot.schemaVersion)
         val decoded = LibraryBackupCodec.decode(LibraryBackupCodec.encode(snapshot)).getOrThrow()
         assertEquals(1.5f, decoded.tiltEqDb!!, 0.001f)
         assertEquals(-6f, decoded.volumeCapDb!!, 0.001f)
         assertEquals(true, decoded.stereoSwapChannels)
         assertEquals(true, decoded.phaseInvertEnabled)
-        assertEquals("Jazz", decoded.eqSnapshotSlotA?.activePreset)
+        val decodedSlotA = Json.decodeFromString(EqSnapshotSlot.serializer(), decoded.eqSnapshotSlotA!!)
+        assertEquals("Jazz", decodedSlotA.activePreset)
         assertEquals("Focus", decoded.radioMoodLock)
         assertEquals(listOf("Blocked Artist"), decoded.radioSkippedArtists)
 
@@ -387,7 +399,9 @@ class Phase24UpgradeSuiteTest {
 
         composeTestRule.setContent {
             SonicBloomTheme {
-                androidx.compose.foundation.layout.Column {
+                androidx.compose.foundation.layout.Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                ) {
                     EqualizerCompareAndTiltBar(
                         isEqEnabled = true,
                         compareBypassActive = false,
@@ -438,7 +452,8 @@ class Phase24UpgradeSuiteTest {
                         onGoToArtist = { peekedAction = "artist" },
                         onOpenFolder = { peekedAction = "folder" },
                         onPlayNext = { peekedAction = "play_next" },
-                        onOpenSignalChain = { peekedAction = "signal_chain" }
+                        onOpenSignalChain = { peekedAction = "signal_chain" },
+                        modifier = Modifier.height(560.dp)
                     )
                 }
             }
@@ -463,7 +478,9 @@ class Phase24UpgradeSuiteTest {
         assertEquals("Focus", lockedMood)
         composeTestRule.onNodeWithTag("settings_backup_reminder_badge").performClick()
         composeTestRule.onNodeWithTag("settings_backup_diff_summary").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("quick_peek_go_album").performClick()
+        composeTestRule.onNodeWithTag("quick_peek_go_album")
+            .performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick)
         assertEquals("album", peekedAction)
     }
 }

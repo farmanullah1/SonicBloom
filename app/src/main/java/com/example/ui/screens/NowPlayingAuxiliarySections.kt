@@ -70,7 +70,14 @@ import com.example.playback.PlaybackUiState
 import com.example.ui.components.LyricsPanel
 import com.example.ui.components.UpNextInlinePanel
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.foundation.basicMarquee
+import com.example.data.model.MarqueeSpeed
+import com.example.data.model.NpActionKey
+import com.example.data.model.NpBadgeKey
+import com.example.data.model.NpTitleAlignment
 import com.example.ui.components.liquidGlassSurface
+import com.example.ui.theme.LocalCustomizations
+import com.example.ui.theme.LocalStudioExt
 import java.util.Locale
 
 @Composable
@@ -91,11 +98,12 @@ internal fun NowPlayingTrackMetaHeader(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 2.dp else 6.dp)
     ) {
+        val custom = LocalCustomizations.current
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (!isCompactHeight) {
+            if (!isCompactHeight && NpBadgeKey.FORMAT.name in custom.visibleNpBadges) {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     shape = RoundedCornerShape(50),
@@ -217,24 +225,32 @@ internal fun NowPlayingTrackMetaHeader(
             },
             label = "np_track_text_crossfade"
         ) { (titleText, artistText) ->
+            val ext = LocalStudioExt.current
+            val alignLeft = ext.npTitleAlignment == NpTitleAlignment.LEFT
+            val titleHorizAlign = if (alignLeft) Alignment.Start else Alignment.CenterHorizontally
+            val textAlign = if (alignLeft) TextAlign.Start else TextAlign.Center
+            val marqueeModifier = if (ext.npMarqueeSpeed != MarqueeSpeed.OFF && !reduceMotion) {
+                Modifier.basicMarquee(velocity = ext.npMarqueeSpeed.velocityDpPerSec.dp)
+            } else Modifier
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                horizontalAlignment = titleHorizAlign,
                 verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 2.dp else 4.dp)
             ) {
                 Text(
                     text = titleText,
                     style = if (isCompactHeight) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onBackground,
-                    textAlign = TextAlign.Center,
-                    maxLines = if (isCompactHeight) 1 else 2,
-                    overflow = TextOverflow.Ellipsis
+                    textAlign = textAlign,
+                    maxLines = if (ext.npMarqueeSpeed != MarqueeSpeed.OFF) 1 else if (isCompactHeight) 1 else 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = marqueeModifier
                 )
                 Text(
                     text = artistText,
                     style = if (isCompactHeight) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
+                    textAlign = textAlign,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -263,6 +279,7 @@ internal fun NowPlayingUtilityStrip(
     onOpenQueue: () -> Unit
 ) {
     val haptics = LocalHapticFeedback.current
+    val custom = LocalCustomizations.current
     AnimatedVisibility(
         visible = !isFullBleedStage,
         enter = if (reduceMotion) EnterTransition.None else fadeIn() + expandVertically(),
@@ -291,6 +308,7 @@ internal fun NowPlayingUtilityStrip(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
+                if (NpActionKey.SPEED.name in custom.visibleNpActions) {
                 IconButton(
                     onClick = onOpenSpeedDialog,
                     modifier = Modifier
@@ -314,6 +332,7 @@ internal fun NowPlayingUtilityStrip(
                         )
                     }
                 }
+                }
 
                 IconButton(
                     onClick = onOpenEqualizer,
@@ -328,6 +347,7 @@ internal fun NowPlayingUtilityStrip(
                     )
                 }
 
+                if (NpActionKey.SLEEP_TIMER.name in custom.visibleNpActions) {
                 IconButton(
                     onClick = onOpenSleepTimer,
                     modifier = Modifier
@@ -339,6 +359,7 @@ internal fun NowPlayingUtilityStrip(
                         contentDescription = stringResource(R.string.cd_sleep_timer),
                         tint = if (playbackState.sleepTimer.isActive) secondaryColor else MaterialTheme.colorScheme.onSurface
                     )
+                }
                 }
 
                 IconButton(
@@ -357,6 +378,7 @@ internal fun NowPlayingUtilityStrip(
                     )
                 }
 
+                if (NpActionKey.BOOKMARKS.name in custom.visibleNpActions) {
                 IconButton(
                     onClick = onOpenBookmarks,
                     modifier = Modifier
@@ -379,7 +401,9 @@ internal fun NowPlayingUtilityStrip(
                         }
                     }
                 }
+                }
 
+                if (NpActionKey.DRIVE_MODE.name in custom.visibleNpActions) {
                 IconButton(
                     onClick = onOpenDriveMode,
                     modifier = Modifier
@@ -391,6 +415,7 @@ internal fun NowPlayingUtilityStrip(
                         contentDescription = stringResource(R.string.cd_drive_mode),
                         tint = MaterialTheme.colorScheme.onSurface
                     )
+                }
                 }
 
                 IconButton(

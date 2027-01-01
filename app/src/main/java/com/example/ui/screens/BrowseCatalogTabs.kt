@@ -67,6 +67,8 @@ import com.example.ui.components.FilterRecoveryChipsRow
 import com.example.ui.components.StudioEmptyState
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.liquidGlassSurface
+import com.example.data.model.LibraryViewMode
+import com.example.ui.theme.LocalStudioExt
 import com.example.ui.util.FolderTreeBuilder
 import com.example.ui.util.formatDurationMs
 import com.example.ui.viewmodel.LibraryUiState
@@ -200,13 +202,20 @@ internal fun BrowseAlbumsTab(
         )
     } else {
         val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+        val ext = LocalStudioExt.current
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val columns = if (!useTwoPane && maxWidth >= 600.dp) 3 else 2
+            val columns = when (ext.browseViewMode) {
+                LibraryViewMode.GRID_3 -> 3
+                LibraryViewMode.GRID_2 -> 2
+                LibraryViewMode.LIST -> if (!useTwoPane && maxWidth >= 600.dp) 3 else 2
+                LibraryViewMode.COMPACT -> if (!useTwoPane && maxWidth >= 600.dp) 3 else 2
+            }
+            val itemGap = if (ext.browseViewMode == LibraryViewMode.COMPACT) 8.dp else 12.dp
             LazyVerticalGrid(
                 columns = GridCells.Fixed(columns),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp + bottomOverlayPadding),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(itemGap),
+                verticalArrangement = Arrangement.spacedBy(itemGap)
             ) {
                 items(filteredAlbums, key = { it.key }) { album ->
                     val isPaneSelected = (effectiveSelection as? BrowseSelection.Album)?.key == album.key
@@ -228,7 +237,8 @@ internal fun BrowseAlbumsTab(
                                     isDark -> 0.72f
                                     else -> 0.88f
                                 },
-                                accentRimAlpha = if (isPaneSelected) 0.34f else 0.08f
+                                accentRimAlpha = if (isPaneSelected) 0.34f else 0.08f,
+                                strokeWidth = ext.borderThicknessDp.dp
                             )
                             .then(
                                 if (isPaneSelected) {

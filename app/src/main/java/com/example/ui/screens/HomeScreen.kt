@@ -52,15 +52,20 @@ import com.example.data.model.SleepTimerState
 import com.example.data.model.SmartPlaylistType
 import com.example.data.model.TrackAnnotation
 import com.example.data.model.computeOnThisDayMemories
+import com.example.data.model.defaultGreetingForHour
 import com.example.data.model.defaultHomeLayout
 import com.example.ui.components.ListeningInsightsCard
 import com.example.ui.components.OnThisDayCard
 import com.example.ui.components.SonicBloomTopBar
 import com.example.ui.components.StudioErrorBanner
 import com.example.ui.components.TrackRowItem
+import com.example.ui.theme.LocalCustomizations
 import com.example.ui.theme.LocalReduceMotion
+import com.example.ui.theme.LocalStudioExt
+import com.example.data.model.HomeHeaderStyle
 import com.example.ui.util.formatDurationMs
 import com.example.ui.viewmodel.LibraryUiState
+import java.util.Calendar
 
 @Composable
 fun HomeScreen(
@@ -103,6 +108,7 @@ fun HomeScreen(
     onInspectSignalChain: ((AudioTrack) -> Unit)? = null
 ) {
     val reduceMotion = LocalReduceMotion.current
+    val ext = LocalStudioExt.current
     val orderedVisibleSections = remember(libraryState.homeLayoutConfig) {
         val base = if (libraryState.homeLayoutConfig.isEmpty()) {
             defaultHomeLayout()
@@ -160,7 +166,7 @@ fun HomeScreen(
             contentAlignment = Alignment.TopCenter
         ) {
             val isWideLayout = maxWidth >= 680.dp
-            val useMultiColGrid = maxWidth >= 600.dp
+            val useMultiColGrid = maxWidth >= 600.dp || ext.homeGridColumns >= 2
             val sectionGap = when (libraryState.homeCardDensity) {
                 com.example.data.model.HomeCardDensity.COMFORTABLE -> 26.dp
                 com.example.data.model.HomeCardDensity.BALANCED -> 20.dp
@@ -190,31 +196,59 @@ fun HomeScreen(
                     }
                 }
 
-                item {
-                    HeroStudioBanner(
-                        trackCount = libraryState.allTracks.size,
-                        albumCount = libraryState.albums.size,
-                        onShuffleAll = onShuffleAll,
-                        totalDurationMs = libraryState.totalDurationMs,
-                        losslessCount = libraryState.losslessVaultTracks.size,
-                        isPlaying = isPlaying
-                    )
+                if (ext.homeHeaderStyle == HomeHeaderStyle.BANNER || ext.homeHeaderStyle == HomeHeaderStyle.GREETING) {
+                    item {
+                        HeroStudioBanner(
+                            trackCount = libraryState.allTracks.size,
+                            albumCount = libraryState.albums.size,
+                            onShuffleAll = onShuffleAll,
+                            totalDurationMs = libraryState.totalDurationMs,
+                            losslessCount = libraryState.losslessVaultTracks.size,
+                            isPlaying = isPlaying
+                        )
+                    }
                 }
 
-                if (onOpenCustomizeHome != null) {
+                if (onOpenCustomizeHome != null && ext.homeHeaderStyle != HomeHeaderStyle.HIDDEN) {
                     item {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = if (ext.homeHeaderStyle == HomeHeaderStyle.BANNER) {
+                                Arrangement.End
+                            } else {
+                                Arrangement.SpaceBetween
+                            },
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "Studio Feed",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            if (ext.homeHeaderStyle != HomeHeaderStyle.BANNER) {
+                                val livePrefs = LocalCustomizations.current
+                                val greetingText = remember(livePrefs.customGreetingName) {
+                                    livePrefs.customGreetingName.ifBlank {
+                                        defaultGreetingForHour(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
+                                    }
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = greetingText,
+                                        style = if (ext.homeHeaderStyle == HomeHeaderStyle.COMPACT) {
+                                            MaterialTheme.typography.titleSmall
+                                        } else {
+                                            MaterialTheme.typography.titleMedium
+                                        },
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.testTag("home_custom_greeting")
+                                    )
+                                    if (ext.homeHeaderStyle != HomeHeaderStyle.COMPACT) {
+                                        Text(
+                                            text = "Studio Feed",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
                             TextButton(
                                 onClick = onOpenCustomizeHome,
                                 modifier = Modifier
@@ -351,6 +385,7 @@ fun HomeScreen(
                                     SmartMixesSection(
                                         libraryState = libraryState,
                                         useMultiColGrid = useMultiColGrid,
+                                        gridColumns = ext.homeGridColumns.coerceIn(1, 3),
                                         onOpenSmartPlaylist = onOpenSmartPlaylist
                                     )
                                 }

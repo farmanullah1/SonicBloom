@@ -378,7 +378,9 @@ internal fun SonicBloomModalHost(
             onSelectCrossfadeCurve = viewModel::setCrossfadeCurvePreset,
             onFadeOnPauseChange = viewModel::setFadeOnPauseEnabled,
             onSilenceAwareTransitionsChange = viewModel::setSilenceAwareTransitionsEnabled,
-            onOpenBatchReplayGain = { showBatchReplayGain = true }
+            onOpenBatchReplayGain = { showBatchReplayGain = true },
+            onPhase25Action = viewModel::dispatchPhase25Action,
+            onPhase26Action = viewModel::dispatchPhase26Action
         )
     }
 

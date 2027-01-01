@@ -69,7 +69,25 @@ import com.example.playback.PlaybackUiState
 import com.example.ui.components.AudiobookChapterBar
 import com.example.ui.components.InteractiveWaveformBar
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
+import com.example.data.model.NpActionKey
+import com.example.data.model.PlayIconStyle
 import com.example.ui.components.liquidGlassSurface
+import com.example.ui.theme.LocalCustomizations
+import android.content.Context
+import android.media.AudioManager
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import com.example.data.model.TimeDisplayMode
+import com.example.ui.theme.LocalStudioExt
+import com.example.ui.theme.StudioHapticKind
+import com.example.ui.theme.performStudioHaptic
+import com.example.ui.theme.shapeForTransportButton
 import com.example.ui.util.WaveformExtractor
 import com.example.ui.util.formatDurationMs
 
@@ -119,6 +137,8 @@ internal fun NowPlayingTransportControls(
     onOpenSavedAbLoops: (() -> Unit)? = null
 ) {
     val haptics = LocalHapticFeedback.current
+    val custom = LocalCustomizations.current
+    val ext = LocalStudioExt.current
     val playInteractionSource = remember { MutableInteractionSource() }
     val isPlayPressed by playInteractionSource.collectIsPressedAsState()
     val playButtonScale by animateFloatAsState(
@@ -243,6 +263,7 @@ internal fun NowPlayingTransportControls(
                     softWrap = false
                 )
 
+                if (NpActionKey.AB_LOOP.name in custom.visibleNpActions) {
                 Row(
                     modifier = Modifier
                         .weight(1f, fill = false)
@@ -320,13 +341,21 @@ internal fun NowPlayingTransportControls(
                         }
                     }
                 }
+                }
 
+                val rightTimeText = if (ext.timeDisplayMode == TimeDisplayMode.REMAINING) {
+                    val remaining = (playbackState.durationMs - displayedPositionMs).coerceAtLeast(0L)
+                    "-${formatDurationMs(remaining)}"
+                } else {
+                    formatDurationMs(playbackState.durationMs)
+                }
                 Text(
-                    text = formatDurationMs(playbackState.durationMs),
+                    text = rightTimeText,
                     style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
-                    softWrap = false
+                    softWrap = false,
+                    modifier = Modifier.testTag("np_time_end_label")
                 )
             }
         }
@@ -401,6 +430,26 @@ internal fun NowPlayingTransportControls(
                 }
             }
 
+            val playShape = shapeForTransportButton(
+                style = custom.transportButtonShape,
+                isPrimaryPlay = true,
+                cornerScale = custom.cornerScale
+            )
+            val playBg = when (custom.playIconStyle) {
+                PlayIconStyle.FILLED -> animatedAccent
+                PlayIconStyle.OUTLINED -> Color.Transparent
+                PlayIconStyle.TONAL -> animatedAccent.copy(alpha = 0.22f)
+            }
+            val playBorder = when (custom.playIconStyle) {
+                PlayIconStyle.FILLED -> animatedAccent.copy(alpha = 0.45f)
+                PlayIconStyle.OUTLINED -> animatedAccent
+                PlayIconStyle.TONAL -> animatedAccent.copy(alpha = 0.35f)
+            }
+            val playIconTint = when (custom.playIconStyle) {
+                PlayIconStyle.FILLED -> onAccentColor
+                PlayIconStyle.OUTLINED -> animatedAccent
+                PlayIconStyle.TONAL -> animatedAccent
+            }
             Box(
                 modifier = Modifier
                     .size(if (isNarrowWidth) 60.dp else 68.dp)
@@ -408,24 +457,30 @@ internal fun NowPlayingTransportControls(
                         scaleX = playButtonScale
                         scaleY = playButtonScale
                     }
-                    .clip(CircleShape)
-                    .background(animatedAccent)
-                    .border(1.5.dp, animatedAccent.copy(alpha = 0.45f), CircleShape)
+                    .clip(playShape)
+                    .background(playBg)
+                    .border(if (custom.playIconStyle == PlayIconStyle.OUTLINED) 2.dp else 1.5.dp, playBorder, playShape)
                     .clickable(
                         interactionSource = playInteractionSource,
                         indication = null,
                         onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            performStudioHaptic(haptics, custom.hapticStrength, StudioHapticKind.CONFIRM)
                             onTogglePlayPause()
                         }
                     )
                     .testTag("now_playing_play_pause"),
                 contentAlignment = Alignment.Center
             ) {
+                val playVec = when {
+                    playbackState.isPlaying && custom.playIconStyle == PlayIconStyle.OUTLINED -> Icons.Outlined.Pause
+                    playbackState.isPlaying -> Icons.Filled.Pause
+                    custom.playIconStyle == PlayIconStyle.OUTLINED -> Icons.Outlined.PlayArrow
+                    else -> Icons.Filled.PlayArrow
+                }
                 Icon(
-                    imageVector = if (playbackState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    imageVector = playVec,
                     contentDescription = stringResource(R.string.cd_play_pause),
-                    tint = onAccentColor,
+                    tint = playIconTint,
                     modifier = Modifier.size(if (isNarrowWidth) 30.dp else 34.dp)
                 )
             }
@@ -500,6 +555,50 @@ internal fun NowPlayingTransportControls(
                     imageVector = icon,
                     contentDescription = stringResource(R.string.cd_repeat),
                     tint = tint
+                )
+            }
+        }
+
+        if (ext.npShowVolumeSlider) {
+            val ctx = LocalContext.current
+            val audioManager = remember(ctx) {
+                ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            }
+            val maxVol = remember(audioManager) {
+                audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 15
+            }
+            var volumeFrac by remember(audioManager, maxVol) {
+                val cur = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: (maxVol / 2)
+                mutableFloatStateOf((cur.toFloat() / maxVol.toFloat()).coerceIn(0f, 1f))
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp)
+                    .testTag("np_inline_volume_row"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                    contentDescription = "Media volume",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+                Slider(
+                    value = volumeFrac,
+                    onValueChange = { next ->
+                        volumeFrac = next
+                        val target = (next * maxVol).toInt().coerceIn(0, maxVol)
+                        runCatching { audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0) }
+                    },
+                    colors = SliderDefaults.colors(
+                        thumbColor = animatedAccent,
+                        activeTrackColor = animatedAccent
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("np_inline_volume_slider")
                 )
             }
         }

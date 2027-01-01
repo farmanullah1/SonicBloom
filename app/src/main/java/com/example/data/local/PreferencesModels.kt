@@ -31,8 +31,28 @@ import com.example.data.model.ThemePresetBundle
 import com.example.data.model.TrackAudioMemory
 import com.example.data.model.TrackSortOption
 import com.example.data.model.VisualizerStyle
+import com.example.data.model.AnimationSpeedPreset
+import com.example.data.model.ArtworkBorderStyle
+import com.example.data.model.ArtworkShadowDepth
+import com.example.data.model.ArtworkTapAction
+import com.example.data.model.BackgroundStyle
+import com.example.data.model.BottomNavTabKey
+import com.example.data.model.FontWeightBias
+import com.example.data.model.HapticStrength
+import com.example.data.model.NowPlayingLayoutPreset
+import com.example.data.model.PlayIconStyle
+import com.example.data.model.StudioProfileBundle
+import com.example.data.model.TrackRowLayoutStyle
+import com.example.data.model.TrackRowSwipeAction
+import com.example.data.model.TransportButtonShape
+import com.example.data.model.VinylLabelStyle
+import com.example.data.model.VinylSpinSpeed
 import com.example.data.model.defaultBottomNavTabs
 import com.example.data.model.defaultHomeLayout
+import com.example.data.model.defaultVisibleNpActions
+import com.example.data.model.defaultVisibleNpBadges
+import com.example.data.model.defaultVisibleTrackRowBadges
+import com.example.data.model.Phase26StudioConfig
 
 data class PlayerPreferences(
     val playbackSpeed: Float = 1.0f,
@@ -148,7 +168,37 @@ data class PlayerPreferences(
     val eqSnapshotSlotB: EqSnapshotSlot? = null,
     val radioMoodLock: String? = null,
     val radioSkippedArtists: Set<String> = emptySet(),
-    val backupExportBaseline: BackupExportBaseline? = null
+    val backupExportBaseline: BackupExportBaseline? = null,
+    // Phase 25 Deep Studio Customizations
+    val glassIntensity: Float = 0.78f,
+    val cornerScale: Float = 1.0f,
+    val backgroundStyle: BackgroundStyle = BackgroundStyle.AURA,
+    val ambientSoftness: Float = 0.55f,
+    val fontWeightBias: FontWeightBias = FontWeightBias.REGULAR,
+    val letterSpacingSp: Float = 0f,
+    val vinylSpinSpeed: VinylSpinSpeed = VinylSpinSpeed.RPM_33,
+    val vinylLabelStyle: VinylLabelStyle = VinylLabelStyle.ARTWORK,
+    val artworkBorderStyle: ArtworkBorderStyle = ArtworkBorderStyle.GLASS_RIM,
+    val artworkShadowDepth: ArtworkShadowDepth = ArtworkShadowDepth.ELEVATED,
+    val artworkTiltParallaxEnabled: Boolean = true,
+    val artworkTapAction: ArtworkTapAction = ArtworkTapAction.FULL_BLEED,
+    val nowPlayingLayoutPreset: NowPlayingLayoutPreset = NowPlayingLayoutPreset.CLASSIC,
+    val visibleNpBadges: Set<String> = defaultVisibleNpBadges(),
+    val visibleNpActions: Set<String> = defaultVisibleNpActions(),
+    val transportButtonShape: TransportButtonShape = TransportButtonShape.CIRCLE,
+    val playIconStyle: PlayIconStyle = PlayIconStyle.FILLED,
+    val trackRowLayoutStyle: TrackRowLayoutStyle = TrackRowLayoutStyle.DETAILED,
+    val visibleTrackRowBadges: Set<String> = defaultVisibleTrackRowBadges(),
+    val trackRowSwipeRightAction: TrackRowSwipeAction = TrackRowSwipeAction.PLAY_NEXT,
+    val trackRowSwipeLeftAction: TrackRowSwipeAction = TrackRowSwipeAction.FAVORITE,
+    val customGreetingName: String = "",
+    val startupTabKey: String = BottomNavTabKey.HOME.name,
+    val hapticStrength: HapticStrength = HapticStrength.MEDIUM,
+    val animationSpeedPreset: AnimationSpeedPreset = AnimationSpeedPreset.NORMAL,
+    val customStudioProfiles: List<StudioProfileBundle> = emptyList(),
+    val activeStudioProfileName: String? = null,
+    // Phase 26 Extended Deep Customizations (nested for clean state ergonomics)
+    val studioExt: Phase26StudioConfig = Phase26StudioConfig()
 ) {
     fun toThemePresetBundle(name: String): ThemePresetBundle = ThemePresetBundle(
         name = name,

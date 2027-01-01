@@ -54,10 +54,14 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.model.AudioTrack
 import com.example.data.model.LyricsAlignment
+import com.example.data.model.LyricsBackdropMode
+import com.example.data.model.LyricsHighlightStyle
 import com.example.data.model.LyricsStylingConfig
 import com.example.data.model.TrackLyrics
+import com.example.ui.theme.LocalStudioExt
 import com.example.ui.util.LyricsParser
 import com.example.ui.util.formatDurationMs
+import androidx.compose.foundation.background
 import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -76,6 +80,7 @@ fun LyricsPanel(
     lyricsStyling: LyricsStylingConfig = LyricsStylingConfig(),
     onShareLyricQuote: ((String) -> Unit)? = null
 ) {
+    val ext = LocalStudioExt.current
     val listState = rememberLazyListState()
     val lines = trackLyrics?.lines.orEmpty()
     val offsetMs = trackLyrics?.offsetMs ?: 0
@@ -89,8 +94,14 @@ fun LyricsPanel(
         }
     }
 
+    val panelBg = when (ext.lyricsBackdropMode) {
+        LyricsBackdropMode.SOLID -> MaterialTheme.colorScheme.surface
+        LyricsBackdropMode.GRADIENT -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.96f)
+        LyricsBackdropMode.AURA -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.88f)
+        LyricsBackdropMode.BLURRED_ART -> MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
+    }
     Surface(
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+        color = panelBg,
         contentColor = MaterialTheme.colorScheme.onSurface,
         shape = RoundedCornerShape(22.dp),
         modifier = modifier
@@ -98,6 +109,7 @@ fun LyricsPanel(
             .testTag("now_playing_lyrics_panel")
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
+            if (!ext.lyricsAutoHideControls || lines.isEmpty()) {
             FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -191,8 +203,9 @@ fun LyricsPanel(
                     }
                 }
             }
+            }
 
-            if (trackLyrics?.isSynced == true) {
+            if (trackLyrics?.isSynced == true && !ext.lyricsAutoHideControls) {
                 val offsetSec = offsetMs / 1000f
                 val offsetText = String.format(Locale.US, "%+.1fs", offsetSec)
                 FlowRow(
@@ -375,21 +388,46 @@ fun LyricsPanel(
                             fontSize = (baseStyle.fontSize.value * safeFontScale).sp,
                             lineHeight = (baseStyle.lineHeight.value * safeFontScale * (0.95f + 0.1f * safeSpacingScale)).sp
                         )
-                        Text(
-                            text = line.text,
-                            style = scaledStyle,
-                            color = textColor,
-                            textAlign = resolvedAlign,
+                        val highlightBg = when {
+                            !isActive -> Color.Transparent
+                            ext.lyricsHighlightStyle == LyricsHighlightStyle.SOFT_FILL -> accentColor.copy(alpha = 0.14f)
+                            ext.lyricsHighlightStyle == LyricsHighlightStyle.GLOW && ext.lyricsActiveGlowEnabled -> accentColor.copy(alpha = 0.20f)
+                            else -> Color.Transparent
+                        }
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(highlightBg)
                                 .then(
                                     if (seekTarget != null) {
                                         Modifier.clickable { onSeekTo(seekTarget) }
                                     } else Modifier
                                 )
-                                .padding(vertical = 4.dp, horizontal = 6.dp)
-                        )
+                                .padding(vertical = 4.dp, horizontal = 8.dp)
+                        ) {
+                            Text(
+                                text = line.text,
+                                style = scaledStyle,
+                                color = textColor,
+                                textAlign = resolvedAlign,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            if (isActive && ext.lyricsHighlightStyle == LyricsHighlightStyle.UNDERLINE) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(top = 3.dp)
+                                        .fillMaxWidth(0.32f)
+                                        .height(2.5.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(accentColor)
+                                        .align(
+                                            if (resolvedAlign == TextAlign.Center) Alignment.CenterHorizontally
+                                            else Alignment.Start
+                                        )
+                                )
+                            }
+                        }
                     }
                 }
             }

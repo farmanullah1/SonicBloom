@@ -89,6 +89,12 @@ class AppContainer(application: Application) {
                     radioSkippedArtists = skippedArtists
                 )
             },
+            restorePhase25 = { payload ->
+                preferencesRepository.restorePhase25PreferencesFromBackup(payload)
+            },
+            restorePhase26 = { payload ->
+                preferencesRepository.restorePhase26PreferencesFromBackup(payload)
+            },
             onBackupExported = { ts -> preferencesRepository.setLastBackupTimestampMs(ts) },
             onBackupBaselineExported = { baseline -> preferencesRepository.setBackupExportBaseline(baseline) }
         )

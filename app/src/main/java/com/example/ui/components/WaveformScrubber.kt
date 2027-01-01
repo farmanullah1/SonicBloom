@@ -31,8 +31,11 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Path
 import com.example.data.model.CrossfadePreviewState
 import com.example.data.model.SeekBarStyle
+import com.example.data.model.SeekThumbStyle
+import com.example.ui.theme.LocalStudioExt
 import kotlin.math.roundToInt
 
 @Composable
@@ -54,6 +57,9 @@ fun InteractiveWaveformBar(
     chapterMarkerColor: Color = MaterialTheme.colorScheme.tertiary
 ) {
     val haptic = LocalHapticFeedback.current
+    val ext = LocalStudioExt.current
+    val thumbStyle = ext.seekThumbStyle
+    val trackThicknessScale = (ext.seekTrackThicknessDp / 4f).coerceIn(0.5f, 2.5f)
     val latestStartOrMove by rememberUpdatedState(onScrubStartOrMove)
     val latestEnd by rememberUpdatedState(onScrubEnd)
     val safeProgress = if (progress.isFinite()) progress else 0f
@@ -238,7 +244,7 @@ fun InteractiveWaveformBar(
             }
 
             SeekBarStyle.SMOOTH_PROGRESS -> {
-                val trackH = 10f
+                val trackH = (10f * trackThicknessScale).coerceIn(5f, 26f)
                 val top = centerY - trackH / 2f
                 drawRoundRect(
                     color = inactiveColor.copy(alpha = 0.55f),
@@ -258,24 +264,46 @@ fun InteractiveWaveformBar(
                     size = Size(playheadX.coerceAtLeast(trackH), trackH),
                     cornerRadius = CornerRadius(trackH / 2f, trackH / 2f)
                 )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(activeColor.copy(alpha = 0.42f), Color.Transparent),
-                        center = Offset(playheadX, centerY),
-                        radius = 20f
-                    ),
-                    radius = 20f,
-                    center = Offset(playheadX, centerY)
-                )
-                drawCircle(
-                    color = activeColor,
-                    radius = 7f,
-                    center = Offset(playheadX, centerY)
-                )
+                if (thumbStyle != SeekThumbStyle.HIDDEN) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(activeColor.copy(alpha = 0.42f), Color.Transparent),
+                            center = Offset(playheadX, centerY),
+                            radius = 20f
+                        ),
+                        radius = 20f,
+                        center = Offset(playheadX, centerY)
+                    )
+                    when (thumbStyle) {
+                        SeekThumbStyle.CIRCLE -> drawCircle(
+                            color = activeColor,
+                            radius = (7f * (0.75f + trackThicknessScale * 0.25f)).coerceIn(6f, 11f),
+                            center = Offset(playheadX, centerY)
+                        )
+                        SeekThumbStyle.PILL -> drawRoundRect(
+                            color = activeColor,
+                            topLeft = Offset(playheadX - 4f, centerY - 12f),
+                            size = Size(8f, 24f),
+                            cornerRadius = CornerRadius(4f, 4f)
+                        )
+                        SeekThumbStyle.DIAMOND -> {
+                            val d = 8.5f
+                            val p = Path().apply {
+                                moveTo(playheadX, centerY - d)
+                                lineTo(playheadX + d, centerY)
+                                lineTo(playheadX, centerY + d)
+                                lineTo(playheadX - d, centerY)
+                                close()
+                            }
+                            drawPath(p, color = activeColor)
+                        }
+                        SeekThumbStyle.HIDDEN -> Unit
+                    }
+                }
             }
 
             SeekBarStyle.MINIMAL_LINE -> {
-                val lineH = 3.5f
+                val lineH = (3.5f * trackThicknessScale).coerceIn(2f, 10f)
                 drawRoundRect(
                     color = inactiveColor.copy(alpha = 0.5f),
                     topLeft = Offset(0f, centerY - lineH / 2f),
@@ -294,20 +322,42 @@ fun InteractiveWaveformBar(
                     size = Size(playheadX.coerceAtLeast(lineH), lineH),
                     cornerRadius = CornerRadius(999f, 999f)
                 )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(activeColor.copy(alpha = 0.38f), Color.Transparent),
-                        center = Offset(playheadX, centerY),
-                        radius = 16f
-                    ),
-                    radius = 16f,
-                    center = Offset(playheadX, centerY)
-                )
-                drawCircle(
-                    color = activeColor,
-                    radius = 5.5f,
-                    center = Offset(playheadX, centerY)
-                )
+                if (thumbStyle != SeekThumbStyle.HIDDEN) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(activeColor.copy(alpha = 0.38f), Color.Transparent),
+                            center = Offset(playheadX, centerY),
+                            radius = 16f
+                        ),
+                        radius = 16f,
+                        center = Offset(playheadX, centerY)
+                    )
+                    when (thumbStyle) {
+                        SeekThumbStyle.CIRCLE -> drawCircle(
+                            color = activeColor,
+                            radius = 5.5f,
+                            center = Offset(playheadX, centerY)
+                        )
+                        SeekThumbStyle.PILL -> drawRoundRect(
+                            color = activeColor,
+                            topLeft = Offset(playheadX - 3.5f, centerY - 10f),
+                            size = Size(7f, 20f),
+                            cornerRadius = CornerRadius(3.5f, 3.5f)
+                        )
+                        SeekThumbStyle.DIAMOND -> {
+                            val d = 7f
+                            val p = Path().apply {
+                                moveTo(playheadX, centerY - d)
+                                lineTo(playheadX + d, centerY)
+                                lineTo(playheadX, centerY + d)
+                                lineTo(playheadX - d, centerY)
+                                close()
+                            }
+                            drawPath(p, color = activeColor)
+                        }
+                        SeekThumbStyle.HIDDEN -> Unit
+                    }
+                }
             }
         }
 
@@ -374,7 +424,9 @@ fun InteractiveWaveformBar(
             )
         }
 
-        if (seekBarStyle == SeekBarStyle.WAVEFORM_BARS || seekBarStyle == SeekBarStyle.MIRROR_WAVE) {
+        if ((seekBarStyle == SeekBarStyle.WAVEFORM_BARS || seekBarStyle == SeekBarStyle.MIRROR_WAVE) &&
+            thumbStyle != SeekThumbStyle.HIDDEN
+        ) {
             drawLine(
                 color = activeColor.copy(alpha = 0.26f),
                 start = Offset(playheadX, 0f),

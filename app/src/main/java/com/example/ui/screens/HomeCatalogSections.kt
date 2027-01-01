@@ -114,66 +114,47 @@ internal fun SectionHeader(
 internal fun SmartMixesSection(
     libraryState: LibraryUiState,
     useMultiColGrid: Boolean,
-    onOpenSmartPlaylist: (SmartPlaylistType) -> Unit
+    onOpenSmartPlaylist: (SmartPlaylistType) -> Unit,
+    gridColumns: Int = 2
 ) {
     SectionHeader(title = "Smart Auto-Mixes")
     Spacer(modifier = Modifier.height(10.dp))
-    if (useMultiColGrid) {
+    val effectiveCols = if (useMultiColGrid) gridColumns.coerceIn(1, 3) else 1
+    if (effectiveCols >= 2) {
+        val entries = listOf(
+            Triple(stringResource(R.string.playlist_lossless_vault), libraryState.losslessVaultTracks.size, Triple(Icons.Filled.HighQuality, MaterialTheme.colorScheme.secondary, SmartPlaylistType.LOSSLESS_VAULT to "home_mix_lossless")),
+            Triple(stringResource(R.string.playlist_unplayed_gems), libraryState.unplayedGemsTracks.size, Triple(Icons.Filled.AutoAwesome, MaterialTheme.colorScheme.tertiary, SmartPlaylistType.UNPLAYED_GEMS to "home_mix_unplayed")),
+            Triple(stringResource(R.string.playlist_most_played), libraryState.mostPlayedTracks.size, Triple(Icons.AutoMirrored.Filled.TrendingUp, MaterialTheme.colorScheme.primary, SmartPlaylistType.MOST_PLAYED to "home_mix_most_played")),
+            Triple(stringResource(R.string.playlist_recently_added), libraryState.recentlyAddedTracks.size, Triple(Icons.Filled.History, MaterialTheme.colorScheme.secondary, SmartPlaylistType.RECENTLY_ADDED to "home_mix_recent"))
+        )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                HomeMixCard(
-                    title = stringResource(R.string.playlist_lossless_vault),
-                    count = libraryState.losslessVaultTracks.size,
-                    icon = Icons.Filled.HighQuality,
-                    accentColor = MaterialTheme.colorScheme.secondary,
-                    smartType = SmartPlaylistType.LOSSLESS_VAULT,
-                    testTag = "home_mix_lossless",
-                    onClick = { onOpenSmartPlaylist(SmartPlaylistType.LOSSLESS_VAULT) },
-                    modifier = Modifier.weight(1f)
-                )
-                HomeMixCard(
-                    title = stringResource(R.string.playlist_unplayed_gems),
-                    count = libraryState.unplayedGemsTracks.size,
-                    icon = Icons.Filled.AutoAwesome,
-                    accentColor = MaterialTheme.colorScheme.tertiary,
-                    smartType = SmartPlaylistType.UNPLAYED_GEMS,
-                    testTag = "home_mix_unplayed",
-                    onClick = { onOpenSmartPlaylist(SmartPlaylistType.UNPLAYED_GEMS) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                HomeMixCard(
-                    title = stringResource(R.string.playlist_most_played),
-                    count = libraryState.mostPlayedTracks.size,
-                    icon = Icons.AutoMirrored.Filled.TrendingUp,
-                    accentColor = MaterialTheme.colorScheme.primary,
-                    smartType = SmartPlaylistType.MOST_PLAYED,
-                    testTag = "home_mix_most_played",
-                    onClick = { onOpenSmartPlaylist(SmartPlaylistType.MOST_PLAYED) },
-                    modifier = Modifier.weight(1f)
-                )
-                HomeMixCard(
-                    title = stringResource(R.string.playlist_recently_added),
-                    count = libraryState.recentlyAddedTracks.size,
-                    icon = Icons.Filled.History,
-                    accentColor = MaterialTheme.colorScheme.secondary,
-                    smartType = SmartPlaylistType.RECENTLY_ADDED,
-                    testTag = "home_mix_recent",
-                    onClick = { onOpenSmartPlaylist(SmartPlaylistType.RECENTLY_ADDED) },
-                    modifier = Modifier.weight(1f)
-                )
+            entries.chunked(effectiveCols).forEach { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    rowItems.forEach { (title, count, meta) ->
+                        val (icon, color, pair) = meta
+                        HomeMixCard(
+                            title = title,
+                            count = count,
+                            icon = icon,
+                            accentColor = color,
+                            smartType = pair.first,
+                            testTag = pair.second,
+                            onClick = { onOpenSmartPlaylist(pair.first) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    repeat(effectiveCols - rowItems.size) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
             }
         }
     } else {

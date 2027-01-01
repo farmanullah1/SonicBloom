@@ -56,8 +56,10 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
+import com.example.data.model.NpBackdropMode
 import com.example.data.model.SmartPlaylistType
 import com.example.ui.theme.LocalReduceMotion
+import com.example.ui.theme.LocalStudioExt
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -395,17 +397,23 @@ fun BlurredArtworkBackdrop(
     reduceMotion: Boolean = LocalReduceMotion.current
 ) {
     val context = LocalContext.current
+    val backdropMode = LocalStudioExt.current.npBackdropMode
     val background = MaterialTheme.colorScheme.background
     val surface = MaterialTheme.colorScheme.surface
     val isDark = background.luminance() < 0.5f
-    val canHardwareBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !albumArtUri.isNullOrBlank()
+    val canHardwareBlur = backdropMode == NpBackdropMode.BLURRED_ART &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        !albumArtUri.isNullOrBlank()
     val safeGlow = ambientGlowStrength.takeIf { it.isFinite() }?.coerceIn(0f, 0.55f) ?: 0.2f
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(background)
+            .background(if (isAmoledBlack) Color.Black else background)
     ) {
+        if (backdropMode == NpBackdropMode.SOLID) {
+            return@Box
+        }
         if (canHardwareBlur) {
             AnimatedContent(
                 targetState = albumArtUri,
@@ -469,7 +477,7 @@ fun BlurredArtworkBackdrop(
                         center = Offset(size.width * 0.5f, size.height * 0.30f),
                         radius = size.maxDimension * 0.58f
                     )
-                    if (!canHardwareBlur && safeGlow > 0.01f) {
+                    if (backdropMode == NpBackdropMode.MESH || (!canHardwareBlur && safeGlow > 0.01f)) {
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(surfaceTint.copy(alpha = (safeGlow * 1.15f).coerceIn(0f, 0.42f)), Color.Transparent),
@@ -479,6 +487,17 @@ fun BlurredArtworkBackdrop(
                             center = Offset(size.width * 0.18f, size.height * 0.14f),
                             radius = size.maxDimension * 0.52f
                         )
+                        if (backdropMode == NpBackdropMode.MESH) {
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(accentColor.copy(alpha = (safeGlow * 0.8f).coerceIn(0f, 0.32f)), Color.Transparent),
+                                    center = Offset(size.width * 0.85f, size.height * 0.72f),
+                                    radius = size.maxDimension * 0.48f
+                                ),
+                                center = Offset(size.width * 0.85f, size.height * 0.72f),
+                                radius = size.maxDimension * 0.48f
+                            )
+                        }
                     }
                 }
         )

@@ -33,11 +33,32 @@ import com.example.data.model.SpatialSoundstagePreset
 import com.example.data.model.StudioAccentPreset
 import com.example.data.model.ThemeMode
 import com.example.data.model.ThemePresetBundle
+import com.example.data.model.AnimationSpeedPreset
+import com.example.data.model.ArtworkBorderStyle
+import com.example.data.model.ArtworkShadowDepth
+import com.example.data.model.ArtworkTapAction
+import com.example.data.model.BackgroundStyle
+import com.example.data.model.BottomNavTabKey
+import com.example.data.model.FontWeightBias
+import com.example.data.model.HapticStrength
+import com.example.data.model.NowPlayingLayoutPreset
+import com.example.data.model.PlayIconStyle
+import com.example.data.model.StudioProfileBundle
 import com.example.data.model.TrackFilterOption
+import com.example.data.model.TrackRowLayoutStyle
+import com.example.data.model.TrackRowSwipeAction
 import com.example.data.model.TrackSortOption
+import com.example.data.model.TransportButtonShape
+import com.example.data.model.VinylLabelStyle
+import com.example.data.model.VinylSpinSpeed
 import com.example.data.model.VisualizerStyle
 import com.example.data.model.defaultBottomNavTabs
 import com.example.data.model.defaultHomeLayout
+import com.example.data.model.defaultVisibleNpActions
+import com.example.data.model.defaultVisibleNpBadges
+import com.example.data.model.defaultVisibleTrackRowBadges
+import com.example.data.model.Phase26StudioConfig
+import com.example.ui.theme.StudioLiveCustomizations
 
 sealed interface UiEvent {
     data class ShowMessage(
@@ -164,7 +185,37 @@ data class LibraryUiState(
     val eqSnapshotSlotB: EqSnapshotSlot? = null,
     val radioMoodLock: String? = null,
     val radioSkippedArtists: Set<String> = emptySet(),
-    val backupExportBaseline: BackupExportBaseline? = null
+    val backupExportBaseline: BackupExportBaseline? = null,
+    // Phase 25 Deep Customizations
+    val glassIntensity: Float = 0.78f,
+    val cornerScale: Float = 1.0f,
+    val backgroundStyle: BackgroundStyle = BackgroundStyle.AURA,
+    val ambientSoftness: Float = 0.55f,
+    val fontWeightBias: FontWeightBias = FontWeightBias.REGULAR,
+    val letterSpacingSp: Float = 0f,
+    val vinylSpinSpeed: VinylSpinSpeed = VinylSpinSpeed.RPM_33,
+    val vinylLabelStyle: VinylLabelStyle = VinylLabelStyle.ARTWORK,
+    val artworkBorderStyle: ArtworkBorderStyle = ArtworkBorderStyle.GLASS_RIM,
+    val artworkShadowDepth: ArtworkShadowDepth = ArtworkShadowDepth.ELEVATED,
+    val artworkTiltParallaxEnabled: Boolean = true,
+    val artworkTapAction: ArtworkTapAction = ArtworkTapAction.FULL_BLEED,
+    val nowPlayingLayoutPreset: NowPlayingLayoutPreset = NowPlayingLayoutPreset.CLASSIC,
+    val visibleNpBadges: Set<String> = defaultVisibleNpBadges(),
+    val visibleNpActions: Set<String> = defaultVisibleNpActions(),
+    val transportButtonShape: TransportButtonShape = TransportButtonShape.CIRCLE,
+    val playIconStyle: PlayIconStyle = PlayIconStyle.FILLED,
+    val trackRowLayoutStyle: TrackRowLayoutStyle = TrackRowLayoutStyle.DETAILED,
+    val visibleTrackRowBadges: Set<String> = defaultVisibleTrackRowBadges(),
+    val trackRowSwipeRightAction: TrackRowSwipeAction = TrackRowSwipeAction.PLAY_NEXT,
+    val trackRowSwipeLeftAction: TrackRowSwipeAction = TrackRowSwipeAction.FAVORITE,
+    val customGreetingName: String = "",
+    val startupTabKey: String = BottomNavTabKey.HOME.name,
+    val hapticStrength: HapticStrength = HapticStrength.MEDIUM,
+    val animationSpeedPreset: AnimationSpeedPreset = AnimationSpeedPreset.NORMAL,
+    val customStudioProfiles: List<StudioProfileBundle> = emptyList(),
+    val activeStudioProfileName: String? = null,
+    // Phase 26 Extended Deep Customizations
+    val studioExt: Phase26StudioConfig = Phase26StudioConfig()
 ) {
     val hasActiveTrackFilters: Boolean
         get() = searchQuery.isNotBlank() || filterOption != TrackFilterOption.ALL
@@ -208,6 +259,63 @@ data class LibraryUiState(
         miniPlayerSwipeAction = miniPlayerSwipeAction,
         nowPlayingArtworkSwipeEnabled = nowPlayingArtworkSwipeEnabled,
         nowPlayingDoubleTapSeekEnabled = nowPlayingDoubleTapSeekEnabled
+    ).sanitized()
+
+    fun toStudioLiveCustomizations(): StudioLiveCustomizations = StudioLiveCustomizations(
+        glassIntensity = glassIntensity,
+        cornerScale = cornerScale,
+        backgroundStyle = backgroundStyle,
+        ambientSoftness = ambientSoftness,
+        fontWeightBias = fontWeightBias,
+        letterSpacingSp = letterSpacingSp,
+        vinylSpinSpeed = vinylSpinSpeed,
+        vinylLabelStyle = vinylLabelStyle,
+        artworkBorderStyle = artworkBorderStyle,
+        artworkShadowDepth = artworkShadowDepth,
+        artworkTiltParallaxEnabled = artworkTiltParallaxEnabled,
+        artworkTapAction = artworkTapAction,
+        nowPlayingLayoutPreset = nowPlayingLayoutPreset,
+        visibleNpBadges = visibleNpBadges,
+        visibleNpActions = visibleNpActions,
+        transportButtonShape = transportButtonShape,
+        playIconStyle = playIconStyle,
+        trackRowLayoutStyle = trackRowLayoutStyle,
+        visibleTrackRowBadges = visibleTrackRowBadges,
+        trackRowSwipeRightAction = trackRowSwipeRightAction,
+        trackRowSwipeLeftAction = trackRowSwipeLeftAction,
+        customGreetingName = customGreetingName,
+        startupTabKey = startupTabKey,
+        hapticStrength = hapticStrength,
+        animationSpeedPreset = animationSpeedPreset
+    )
+
+    fun toStudioProfileBundle(name: String): StudioProfileBundle = StudioProfileBundle(
+        name = name,
+        isBuiltIn = false,
+        themeMode = themeMode,
+        amoledBlackEnabled = amoledBlackEnabled,
+        highContrastEnabled = highContrastEnabled,
+        studioAccentPreset = studioAccentPreset,
+        appFontPreset = appFontPreset,
+        glassIntensity = glassIntensity,
+        cornerScale = cornerScale,
+        backgroundStyle = backgroundStyle,
+        ambientSoftness = ambientSoftness,
+        fontWeightBias = fontWeightBias,
+        letterSpacingSp = letterSpacingSp,
+        vinylSpinSpeed = vinylSpinSpeed,
+        vinylLabelStyle = vinylLabelStyle,
+        artworkBorderStyle = artworkBorderStyle,
+        artworkShadowDepth = artworkShadowDepth,
+        artworkTiltParallaxEnabled = artworkTiltParallaxEnabled,
+        artworkTapAction = artworkTapAction,
+        nowPlayingLayoutPreset = nowPlayingLayoutPreset,
+        transportButtonShape = transportButtonShape,
+        playIconStyle = playIconStyle,
+        trackRowLayoutStyle = trackRowLayoutStyle,
+        homeCardDensity = homeCardDensity,
+        hapticStrength = hapticStrength,
+        animationSpeedPreset = animationSpeedPreset
     ).sanitized()
 }
 
@@ -391,6 +499,34 @@ internal fun computeLibraryUiState(
         eqSnapshotSlotB = prefs.eqSnapshotSlotB,
         radioMoodLock = prefs.radioMoodLock,
         radioSkippedArtists = prefs.radioSkippedArtists,
-        backupExportBaseline = prefs.backupExportBaseline
+        backupExportBaseline = prefs.backupExportBaseline,
+        glassIntensity = prefs.glassIntensity,
+        cornerScale = prefs.cornerScale,
+        backgroundStyle = prefs.backgroundStyle,
+        ambientSoftness = prefs.ambientSoftness,
+        fontWeightBias = prefs.fontWeightBias,
+        letterSpacingSp = prefs.letterSpacingSp,
+        vinylSpinSpeed = prefs.vinylSpinSpeed,
+        vinylLabelStyle = prefs.vinylLabelStyle,
+        artworkBorderStyle = prefs.artworkBorderStyle,
+        artworkShadowDepth = prefs.artworkShadowDepth,
+        artworkTiltParallaxEnabled = prefs.artworkTiltParallaxEnabled,
+        artworkTapAction = prefs.artworkTapAction,
+        nowPlayingLayoutPreset = prefs.nowPlayingLayoutPreset,
+        visibleNpBadges = prefs.visibleNpBadges,
+        visibleNpActions = prefs.visibleNpActions,
+        transportButtonShape = prefs.transportButtonShape,
+        playIconStyle = prefs.playIconStyle,
+        trackRowLayoutStyle = prefs.trackRowLayoutStyle,
+        visibleTrackRowBadges = prefs.visibleTrackRowBadges,
+        trackRowSwipeRightAction = prefs.trackRowSwipeRightAction,
+        trackRowSwipeLeftAction = prefs.trackRowSwipeLeftAction,
+        customGreetingName = prefs.customGreetingName,
+        startupTabKey = prefs.startupTabKey,
+        hapticStrength = prefs.hapticStrength,
+        animationSpeedPreset = prefs.animationSpeedPreset,
+        customStudioProfiles = prefs.customStudioProfiles,
+        activeStudioProfileName = prefs.activeStudioProfileName,
+        studioExt = prefs.studioExt
     )
 }

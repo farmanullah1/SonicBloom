@@ -49,6 +49,7 @@ fun Modifier.studioGlassBorder(
     } else {
         (if (isDark) Color.White else Color.Black).copy(alpha = if (isDark) bottomAlpha else 0.06f)
     }
+    if (strokeWidth <= 0.dp) return this
     return this.border(
         width = strokeWidth,
         brush = Brush.verticalGradient(
@@ -70,14 +71,29 @@ fun Modifier.liquidGlassSurface(
     surfaceAlpha: Float = if (isDark) 0.74f else 0.80f,
     accentColor: Color = Color.Transparent,
     accentRimAlpha: Float = 0f,
-    strokeWidth: Dp = 1.dp
+    strokeWidth: Dp = 1.dp,
+    glassIntensity: Float = 0.78f
 ): Modifier {
-    val topSheen = if (isDark) Color.White.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.62f)
-    val midSheen = if (isDark) Color.White.copy(alpha = 0.02f) else Color.White.copy(alpha = 0.18f)
-    val botSheen = if (isDark) Color.Black.copy(alpha = 0.14f) else Color(0xFF111114).copy(alpha = 0.025f)
+    val intensityRatio = (glassIntensity.coerceIn(0.35f, 1.0f) / 0.78f).coerceIn(0.45f, 1.28f)
+    val topSheen = if (isDark) {
+        Color.White.copy(alpha = (0.09f * intensityRatio).coerceIn(0.02f, 0.16f))
+    } else {
+        Color.White.copy(alpha = (0.62f * intensityRatio).coerceIn(0.20f, 0.84f))
+    }
+    val midSheen = if (isDark) {
+        Color.White.copy(alpha = (0.02f * intensityRatio).coerceIn(0f, 0.06f))
+    } else {
+        Color.White.copy(alpha = (0.18f * intensityRatio).coerceIn(0.05f, 0.34f))
+    }
+    val botSheen = if (isDark) {
+        Color.Black.copy(alpha = (0.14f * intensityRatio).coerceIn(0.04f, 0.24f))
+    } else {
+        Color(0xFF111114).copy(alpha = (0.025f * intensityRatio).coerceIn(0.01f, 0.06f))
+    }
+    val effectiveAlpha = (surfaceAlpha * (0.68f + 0.32f * (glassIntensity.coerceIn(0.35f, 1.0f)))).coerceIn(0.22f, 0.98f)
     return this
         .clip(shape)
-        .background(baseColor.copy(alpha = surfaceAlpha.coerceIn(0f, 1f)))
+        .background(baseColor.copy(alpha = effectiveAlpha))
         .drawBehind {
             drawRect(
                 brush = Brush.verticalGradient(

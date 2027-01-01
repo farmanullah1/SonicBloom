@@ -8,6 +8,8 @@ import com.example.data.model.AudioTrack
 import com.example.data.model.BackupExportBaseline
 import com.example.data.model.BackupPreviewSummary
 import com.example.data.model.PlaylistInfo
+import com.example.data.model.Phase25BackupCustomizations
+import com.example.data.model.Phase26StudioConfig
 import com.example.data.model.PlaylistPlaybackOverride
 import com.example.data.model.SavedAbLoop
 import com.example.data.model.ThemePresetBundle
@@ -54,6 +56,8 @@ data class BackupPreferenceHooks(
         radioMoodLock: String?,
         radioSkippedArtists: List<String>
     ) -> Unit)? = null,
+    val restorePhase25: (suspend (Phase25BackupCustomizations?) -> Unit)? = null,
+    val restorePhase26: (suspend (Phase26StudioConfig?) -> Unit)? = null,
     val onBackupExported: (suspend (Long) -> Unit)? = null,
     val onBackupBaselineExported: (suspend (BackupExportBaseline) -> Unit)? = null
 )
@@ -82,6 +86,8 @@ internal class LibraryBackupCoordinator(
         restorePhase22Preferences = hooks.restorePhase22,
         restorePhase23Preferences = hooks.restorePhase23,
         restorePhase24Preferences = hooks.restorePhase24,
+        restorePhase25Preferences = hooks.restorePhase25,
+        restorePhase26Preferences = hooks.restorePhase26,
         onBackupExported = hooks.onBackupExported,
         onBackupBaselineExported = hooks.onBackupBaselineExported
     )

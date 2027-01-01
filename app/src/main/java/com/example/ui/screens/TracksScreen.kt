@@ -95,7 +95,16 @@ import com.example.ui.components.StudioEmptyState
 import com.example.ui.components.StudioErrorBanner
 import com.example.ui.components.TrackRowItem
 import com.example.ui.components.liquidGlassSurface
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import com.example.data.model.FastScrollerStyle
+import com.example.data.model.LibraryViewMode
+import com.example.ui.components.TrackArtwork
 import com.example.ui.theme.LocalReduceMotion
+import com.example.ui.theme.LocalStudioExt
 import com.example.ui.viewmodel.LibraryUiState
 import androidx.compose.ui.graphics.luminance
 
@@ -140,6 +149,7 @@ fun TracksScreen(
     onSelectAlbumMoodTag: (String?) -> Unit = {}
 ) {
     val reduceMotion = LocalReduceMotion.current
+    val ext = LocalStudioExt.current
     var multiSelectToggle by remember { mutableStateOf(false) }
     var hadSelectedItems by remember { mutableStateOf(false) }
     LaunchedEffect(selectedTrackIds) {
@@ -194,7 +204,7 @@ fun TracksScreen(
                 } else null
             )
 
-            if (!showInlineTopActions && !isSelectionMode) {
+            if (ext.showScreenHeaderBanner && !showInlineTopActions && !isSelectionMode) {
                 TracksCompactActionsRow(
                     onImportAudioFiles = onImportAudioFiles,
                     onImportAudioFolder = onImportAudioFolder,
@@ -220,58 +230,67 @@ fun TracksScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        TracksFilterAndHeaderBar(
-            libraryState = libraryState,
-            isSelectionMode = isSelectionMode,
-            onSearchQueryChange = onSearchQueryChange,
-            onFilterOptionChange = onFilterOptionChange,
-            onSortOptionChange = onSortOptionChange,
-            onToggleSortDirection = onToggleSortDirection,
-            onToggleSelectMode = {
-                if (isSelectionMode) {
-                    multiSelectToggle = false
-                    onClearSelection()
-                } else {
-                    multiSelectToggle = true
-                }
-            }
-        )
+        val filterControlsBlock: @Composable () -> Unit = {
+            Column {
+                TracksFilterAndHeaderBar(
+                    libraryState = libraryState,
+                    isSelectionMode = isSelectionMode,
+                    onSearchQueryChange = onSearchQueryChange,
+                    onFilterOptionChange = onFilterOptionChange,
+                    onSortOptionChange = onSortOptionChange,
+                    onToggleSortDirection = onToggleSortDirection,
+                    onToggleSelectMode = {
+                        if (isSelectionMode) {
+                            multiSelectToggle = false
+                            onClearSelection()
+                        } else {
+                            multiSelectToggle = true
+                        }
+                    }
+                )
 
-        if (availableAlbumTags.isNotEmpty() || !selectedAlbumMoodTag.isNullOrBlank()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                    .testTag("tracks_mood_tag_filter_row"),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (!selectedAlbumMoodTag.isNullOrBlank()) {
-                    FilterChip(
-                        selected = true,
-                        onClick = { onSelectAlbumMoodTag(null) },
-                        leadingIcon = {
-                            Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(16.dp))
-                        },
-                        label = { Text(selectedAlbumMoodTag, maxLines = 1, softWrap = false) },
-                        shape = CircleShape,
-                        modifier = Modifier.testTag("tracks_mood_tag_clear_chip")
-                    )
-                }
-                availableAlbumTags.filterNot { it.equals(selectedAlbumMoodTag, ignoreCase = true) }.forEach { tag ->
-                    FilterChip(
-                        selected = false,
-                        onClick = { onSelectAlbumMoodTag(tag) },
-                        label = { Text(tag, maxLines = 1, softWrap = false) },
-                        shape = CircleShape,
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.82f)
-                        ),
-                        modifier = Modifier.testTag("tracks_mood_tag_chip_${tag.lowercase().replace(" ", "_")}")
-                    )
+                if (availableAlbumTags.isNotEmpty() || !selectedAlbumMoodTag.isNullOrBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .testTag("tracks_mood_tag_filter_row"),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (!selectedAlbumMoodTag.isNullOrBlank()) {
+                            FilterChip(
+                                selected = true,
+                                onClick = { onSelectAlbumMoodTag(null) },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                                },
+                                label = { Text(selectedAlbumMoodTag, maxLines = 1, softWrap = false) },
+                                shape = CircleShape,
+                                modifier = Modifier.testTag("tracks_mood_tag_clear_chip")
+                            )
+                        }
+                        availableAlbumTags.filterNot { it.equals(selectedAlbumMoodTag, ignoreCase = true) }.forEach { tag ->
+                            FilterChip(
+                                selected = false,
+                                onClick = { onSelectAlbumMoodTag(tag) },
+                                label = { Text(tag, maxLines = 1, softWrap = false) },
+                                shape = CircleShape,
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.82f)
+                                ),
+                                modifier = Modifier.testTag("tracks_mood_tag_chip_${tag.lowercase().replace(" ", "_")}")
+                            )
+                        }
+                    }
                 }
             }
+        }
+
+        val showStickyFilters = ext.stickyFilterBarEnabled || displayedTracks.isEmpty() || isSelectionMode
+        if (showStickyFilters) {
+            filterControlsBlock()
         }
 
         AnimatedVisibility(visible = isSelectionMode && displayedTracks.isNotEmpty()) {
@@ -356,7 +375,10 @@ fun TracksScreen(
                 modifier = Modifier.weight(1f)
             )
         } else {
-            val showFastScroll = displayedTracks.size >= 8 &&
+            val isGridMode = ext.tracksViewMode == LibraryViewMode.GRID_2 || ext.tracksViewMode == LibraryViewMode.GRID_3
+            val showFastScroll = !isGridMode &&
+                ext.fastScrollerStyle != FastScrollerStyle.OFF &&
+                displayedTracks.size >= 8 &&
                 (libraryState.sortOption == TrackSortOption.TITLE || libraryState.sortOption == TrackSortOption.ARTIST)
             val sectionIndexMap = remember(displayedTracks, libraryState.sortOption) {
                 val map = LinkedHashMap<Char, Int>()
@@ -380,44 +402,111 @@ fun TracksScreen(
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        top = 4.dp,
-                        bottom = (if (playingIndex >= 0) 84.dp else 28.dp) + bottomOverlayPadding,
-                        end = if (showFastScroll) 26.dp else 0.dp
-                    )
-                ) {
-                    itemsIndexed(
-                        displayedTracks,
-                        key = { _, item -> item.id }
-                    ) { index, track ->
-                        val selected = selectedTrackIds.contains(track.id)
-                        TrackRowItem(
-                            track = track,
-                            isCurrentTrack = track.id == currentTrackId,
-                            isPlaying = isPlaying && track.id == currentTrackId,
-                            onClick = {
-                                if (isSelectionMode) {
-                                    onToggleSelectTrack(track.id)
-                                } else {
-                                    onPlayTracks(displayedTracks, index)
-                                }
-                            },
-                            onToggleFavorite = { onToggleFavorite(track) },
-                            onMoreClick = { onTrackMoreClick(track) },
-                            modifier = if (!reduceMotion) Modifier.animateItem() else Modifier,
-                            selectionMode = isSelectionMode,
-                            isSelected = selected,
-                            onLongPress = {
-                                multiSelectToggle = true
-                                onToggleSelectTrack(track.id)
-                            },
-                            onSwipeQueueNext = onSwipeQueueNext?.let { fn -> { fn(track) } },
-                            onSwipeSecondaryAction = onSwipeToggleFavorite?.let { fn -> { fn(track) } },
-                            onInspectSignalChain = onInspectSignalChain
+                if (isGridMode) {
+                    val cols = ext.tracksViewMode.columns.coerceIn(2, 3)
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(cols),
+                        modifier = Modifier.fillMaxSize().testTag("tracks_grid_view"),
+                        contentPadding = PaddingValues(
+                            start = 12.dp,
+                            end = 12.dp,
+                            top = 6.dp,
+                            bottom = (if (playingIndex >= 0) 84.dp else 28.dp) + bottomOverlayPadding
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (!showStickyFilters) {
+                            item(key = "tracks_inline_filters", span = { GridItemSpan(cols) }) {
+                                filterControlsBlock()
+                            }
+                        }
+                        gridItemsIndexed(displayedTracks, key = { _, item -> item.id }) { index, track ->
+                            val isCurrent = track.id == currentTrackId
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(
+                                        if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+                                        else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f)
+                                    )
+                                    .clickable {
+                                        if (isSelectionMode) onToggleSelectTrack(track.id)
+                                        else onPlayTracks(displayedTracks, index)
+                                    }
+                                    .padding(8.dp)
+                                    .testTag("track_grid_item_${track.id}"),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                TrackArtwork(
+                                    albumArtUri = track.albumArtUri,
+                                    size = if (cols == 3) 88.dp else 132.dp,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                                )
+                                Text(
+                                    text = track.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = track.artist,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            top = 4.dp,
+                            bottom = (if (playingIndex >= 0) 84.dp else 28.dp) + bottomOverlayPadding,
+                            end = if (showFastScroll) 26.dp else 0.dp
                         )
+                    ) {
+                        if (!showStickyFilters) {
+                            item(key = "tracks_inline_filters") {
+                                filterControlsBlock()
+                            }
+                        }
+                        itemsIndexed(
+                            displayedTracks,
+                            key = { _, item -> item.id }
+                        ) { index, track ->
+                            val selected = selectedTrackIds.contains(track.id)
+                            TrackRowItem(
+                                track = track,
+                                isCurrentTrack = track.id == currentTrackId,
+                                isPlaying = isPlaying && track.id == currentTrackId,
+                                onClick = {
+                                    if (isSelectionMode) {
+                                        onToggleSelectTrack(track.id)
+                                    } else {
+                                        onPlayTracks(displayedTracks, index)
+                                    }
+                                },
+                                onToggleFavorite = { onToggleFavorite(track) },
+                                onMoreClick = { onTrackMoreClick(track) },
+                                modifier = if (!reduceMotion) Modifier.animateItem() else Modifier,
+                                selectionMode = isSelectionMode,
+                                isSelected = selected,
+                                onLongPress = {
+                                    multiSelectToggle = true
+                                    onToggleSelectTrack(track.id)
+                                },
+                                onSwipeQueueNext = onSwipeQueueNext?.let { fn -> { fn(track) } },
+                                onSwipeSecondaryAction = onSwipeToggleFavorite?.let { fn -> { fn(track) } },
+                                onInspectSignalChain = onInspectSignalChain
+                            )
+                        }
                     }
                 }
 
@@ -439,7 +528,7 @@ fun TracksScreen(
                 }
 
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = activeScrollLetter != null,
+                    visible = activeScrollLetter != null && ext.fastScrollerStyle == FastScrollerStyle.BUBBLE,
                     enter = fadeIn(),
                     exit = fadeOut(),
                     modifier = Modifier

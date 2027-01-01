@@ -117,6 +117,12 @@ class SonicBloomViewModel(
         viewModelScope, preferencesRepository, audioEffectManager, playbackController,
         { libraryState.value }, { _events.emit(it) }, { _events.tryEmit(it) }
     )
+    private val phase25Delegate = Phase25CustomizationDelegate(
+        viewModelScope, preferencesRepository, { libraryState.value }
+    ) { msg -> _events.tryEmit(UiEvent.ShowMessage(msg)) }
+    private val phase26Delegate = Phase26CustomizationDelegate(
+        preferencesRepository, viewModelScope
+    ) { msg -> _events.tryEmit(UiEvent.ShowMessage(msg)) }
     private val playbackCommandsDelegate = PlaybackCommandsDelegate(
         viewModelScope, libraryRepository, playbackController, { playbackState.value },
         { libraryState.value.allTracks }, { libraryCatalogDelegate.isPlaylistNameDuplicate(it) },
@@ -430,6 +436,8 @@ class SonicBloomViewModel(
     fun setRadioMoodLock(mood: String?) = phase24Delegate.setRadioMoodLock(mood)
     fun toggleRadioSkippedArtist(artist: String) = phase24Delegate.toggleRadioSkippedArtist(artist)
     fun clearRadioSkippedArtists() = phase24Delegate.clearRadioSkippedArtists()
+    fun dispatchPhase25Action(action: Phase25Action) = phase25Delegate.dispatch(action)
+    fun dispatchPhase26Action(action: Phase26Action) = phase26Delegate.dispatch(action)
 
     companion object {
         fun provideFactory(container: AppContainer): ViewModelProvider.Factory = object : ViewModelProvider.Factory {

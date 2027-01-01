@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -18,6 +19,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import com.example.R
 import com.example.data.model.AudioTrack
+import com.example.data.model.BottomNavTabKey
 import com.example.data.model.CustomSmartPlaylist
 import com.example.data.model.SmartPlaylistType
 import com.example.playback.PlaybackHeaderState
@@ -66,11 +68,20 @@ internal fun SonicBloomNavGraph(
     modifier: Modifier = Modifier,
     reduceMotion: Boolean = LocalReduceMotion.current,
     bottomOverlayPadding: Dp = 0.dp,
-    onInspectSignalChain: ((AudioTrack) -> Unit)? = null
+    onInspectSignalChain: ((AudioTrack) -> Unit)? = null,
+    startupTabKey: String = BottomNavTabKey.HOME.name
 ) {
+    val startDestination = remember {
+        when (BottomNavTabKey.entries.find { it.name.equals(startupTabKey, ignoreCase = true) }) {
+            BottomNavTabKey.TRACKS -> TracksRoute
+            BottomNavTabKey.BROWSE -> BrowseRoute
+            BottomNavTabKey.PLAYLISTS -> PlaylistsRoute
+            else -> HomeRoute
+        }
+    }
     NavHost(
         navController = navController,
-        startDestination = HomeRoute,
+        startDestination = startDestination,
         enterTransition = {
             if (reduceMotion) EnterTransition.None else fadeIn(tween(220))
         },
